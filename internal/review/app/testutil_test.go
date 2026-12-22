@@ -43,6 +43,9 @@ func newHarness(t *testing.T, ref *domain.Referential, files ...string) *harness
 		LoadFn: func(ctx context.Context) (*domain.Referential, error) {
 			return h.ref, nil
 		},
+		CheckErrorsFn: func(ctx context.Context) ([]domain.CheckError, error) {
+			return nil, nil
+		},
 		SaveRuleStateFn: func(ctx context.Context, state domain.RuleState) error {
 			h.ruleSaves = append(h.ruleSaves, state)
 			for i, rule := range h.ref.Rules {

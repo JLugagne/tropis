@@ -305,6 +305,15 @@
       payload = null;
     }
     if (!response.ok) {
+      if (response.status === 401 && method !== 'GET' && opts.token === undefined && !opts._retriedAuth) {
+        state.reviewAuthRequired = true;
+        storeToken('');
+        var nextToken = await askToken('This write action needs the terminal review token printed by tropis serve.');
+        if (nextToken) {
+          var retryOpts = Object.assign({}, opts, { token: nextToken, _retriedAuth: true });
+          return api(path, retryOpts);
+        }
+      }
       var body = payload && payload.error ? payload.error : {};
       throw new ApiError(
         response.status,

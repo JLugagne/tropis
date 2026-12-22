@@ -1,11 +1,11 @@
 id: WEB-SEC-001
 domain: web
 title: Web requests stay inside the repository and reject cross-site mutations
-status: validated
+status: draft
 rev: 2
 validated_hash: 3545d982
 glossary_hash: da83befd
-statement: The local server resolves each request path through symbolic links and limits reads to non-excluded paths in the repository root. It limits writes to the tropis root. It checks Host, Origin and JSON content type on requests. It requires a terminal Bearer token on review mutations on loopback unless started with --no-token, and on all mutations outside loopback. It validates each mutation before an atomic write, serializes concurrent mutations and detects file conflicts.
+statement: The local server resolves each request path through symbolic links and limits reads to non-excluded paths in the repository root. It limits writes to the tropis root. It checks Host, Origin and JSON content type on requests. It requires a terminal Bearer token on all mutations on loopback unless started with --no-token, and on all mutations outside loopback. It validates each mutation before an atomic write, serializes concurrent mutations and detects file conflicts.
 terms:
   - Path confinement
   - Mutation
@@ -18,7 +18,7 @@ invariants:
   - id: WEB-SEC-001.I3
     text: The server serializes concurrent mutations. `PUT /api/files` requires an expected ETag or file hash and returns HTTP 409 when the file changed since load, so no accepted update is lost.
   - id: WEB-SEC-001.I4
-    text: 'Review endpoints (rule validate and reject, decision accept and reject) require a valid `Authorization: Bearer <token>` header by default, even on loopback. On loopback without `--token` and without `--no-token`, `serve` generates a random session token and prints it only in the terminal, never in HTML or JavaScript assets. On loopback with `--no-token`, the server disables Bearer authentication on review endpoints while Host, Origin and JSON content type checks stay active. Outside loopback, `--token` is mandatory, `--no-token` is refused and the token protects all mutations.'
+    text: 'All mutation endpoints (rules, decisions, inbox, comments and file saves) require a valid `Authorization: Bearer <token>` header by default, even on loopback. On loopback without `--token` and without `--no-token`, `serve` generates a random session token and prints it only in the terminal, never in HTML or JavaScript assets. On loopback with `--no-token`, the server disables Bearer authentication on mutations while Host, Origin and JSON content type checks stay active. Outside loopback, `--token` is mandatory, `--no-token` is refused and the token protects all mutations.'
   - id: WEB-SEC-001.I5
     text: The server checks the Host header on each request. It accepts a loopback host such as `localhost`, `127.0.0.1` or `[::1]` and the host in `--addr` when `--addr` is not loopback. It rejects other Host values with HTTP 403.
   - id: WEB-SEC-001.I6

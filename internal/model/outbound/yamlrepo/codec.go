@@ -69,7 +69,7 @@ type decisionYAML struct {
 	Kind          string            `yaml:"kind"`
 	Title         string            `yaml:"title"`
 	Status        string            `yaml:"status"`
-	Date          string            `yaml:"date"`
+	Date          string            `yaml:"date,omitempty"`
 	Rev           int               `yaml:"rev"`
 	ValidatedHash string            `yaml:"validated_hash,omitempty"`
 	Context       string            `yaml:"context"`
@@ -105,8 +105,8 @@ type inboxYAML struct {
 type optionYAML struct {
 	ID          string `yaml:"id"`
 	Text        string `yaml:"text"`
-	Consequence string `yaml:"consequence"`
-	Recommended bool   `yaml:"recommended"`
+	Consequence string `yaml:"consequence,omitempty"`
+	Recommended bool   `yaml:"recommended,omitempty"`
 }
 
 type threadYAML struct {
@@ -117,7 +117,7 @@ type threadYAML struct {
 
 type resolutionYAML struct {
 	Action string `yaml:"action"`
-	Ref    string `yaml:"ref"`
+	Ref    string `yaml:"ref,omitempty"`
 }
 
 type commentYAML struct {

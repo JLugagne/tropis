@@ -42,6 +42,28 @@ func (a *App) Ready(ctx context.Context, id string) (*domain.ReadyReport, error)
 	report.Rules = append([]string(nil), scopeIDs...)
 
 	var reasons []domain.ReadyReason
+	checkErrs, err := a.port.CheckErrors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, ce := range checkErrs {
+		msg := ce.Message
+		if ce.File != "" {
+			if ce.Field != "" {
+				msg = fmt.Sprintf("%s (%s): %s", ce.File, ce.Field, ce.Message)
+			} else {
+				msg = fmt.Sprintf("%s: %s", ce.File, ce.Message)
+			}
+		}
+		if ce.Code != "" {
+			msg = fmt.Sprintf("[%s] %s", ce.Code, msg)
+		}
+		reasons = append(reasons, domain.ReadyReason{
+			Code:    "check_failed",
+			Message: msg,
+		})
+	}
+
 	for _, ruleID := range scopeIDs {
 		rule := ref.RuleByID(ruleID)
 		if rule == nil {

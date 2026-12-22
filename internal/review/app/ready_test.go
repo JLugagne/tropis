@@ -63,6 +63,45 @@ func TestReadyRepositoryAllClear(t *testing.T) {
 	}
 }
 
+// @test(CLI-RDY-001.S7#5158064a)
+func TestReadyFailsWhenCheckReportsErrors(t *testing.T) {
+	ref := &domain.Referential{
+		Rules: []*domain.RuleState{
+			rule("REV-A-001", domain.RuleStatusValidated, "s1", "g1", "s1", "g1"),
+		},
+	}
+	h := newHarness(t, ref)
+	h.port.CheckErrorsFn = func(ctx context.Context) ([]domain.CheckError, error) {
+		return []domain.CheckError{
+			{
+				Code:    "SCHEMA_ERROR",
+				File:    "docs/specs/inbox/INB-0001.yaml",
+				Field:   "/resolution/ref",
+				Message: "length must be >= 1, but got 0",
+			},
+		}, nil
+	}
+
+	rep, err := h.app.Ready(context.Background(), "")
+	if err != nil {
+		t.Fatalf("ready: %v", err)
+	}
+	if rep.Ready {
+		t.Fatalf("expected ready=false when check fails, got ready=true")
+	}
+	if !hasReason(rep.Reasons, "check_failed", "") {
+		t.Fatalf("expected check_failed reason, got %+v", rep.Reasons)
+	}
+
+	repScoped, err := h.app.Ready(context.Background(), "REV-A-001")
+	if err != nil {
+		t.Fatalf("scoped ready: %v", err)
+	}
+	if repScoped.Ready || !hasReason(repScoped.Reasons, "check_failed", "") {
+		t.Fatalf("expected scoped ready=false with check_failed, got %+v", repScoped)
+	}
+}
+
 // @test(REV-INB-002.E1#ff3aa2e8)
 func TestReadyRepositoryReportsEveryCondition(t *testing.T) {
 	ref := &domain.Referential{

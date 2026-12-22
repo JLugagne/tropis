@@ -72,7 +72,7 @@ func (r *runner) checkCmd() *cobra.Command {
 	return cmd
 }
 
-// @implements(CLI-RDY-001#0c6e476c, CLI-IN-004#3225c50c)
+// @implements(CLI-RDY-001#5aefcf9a, CLI-IN-004#3225c50c)
 func (r *runner) readyCmd() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{

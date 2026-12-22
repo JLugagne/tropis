@@ -11,6 +11,7 @@ import (
 
 type MockModelPort struct {
 	LoadFn           func(ctx context.Context) (*domain.Referential, error)
+	CheckErrorsFn    func(ctx context.Context) ([]domain.CheckError, error)
 	SaveRuleStateFn  func(ctx context.Context, state domain.RuleState) error
 	SaveDecisionFn   func(ctx context.Context, d *domain.Decision) error
 	SaveInboxItemFn  func(ctx context.Context, it *domain.InboxItem) error
@@ -26,6 +27,13 @@ func (m *MockModelPort) Load(ctx context.Context) (*domain.Referential, error) {
 		panic("MockModelPort.LoadFn not set")
 	}
 	return m.LoadFn(ctx)
+}
+
+func (m *MockModelPort) CheckErrors(ctx context.Context) ([]domain.CheckError, error) {
+	if m.CheckErrorsFn == nil {
+		panic("MockModelPort.CheckErrorsFn not set")
+	}
+	return m.CheckErrorsFn(ctx)
 }
 
 func (m *MockModelPort) SaveRuleState(ctx context.Context, state domain.RuleState) error {

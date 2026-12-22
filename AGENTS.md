@@ -62,10 +62,12 @@ are mechanical fields. Only the CLI or the web API writes them.
 - Validation and rejection are human acts. Agents never run `tropis validate`,
   `tropis reject` or `tropis serve` and never mark a document validated or
   accepted.
-- Agent permission settings and the agent skill deny `validate`, `reject` and
-  `serve`. Web review endpoints always require the terminal token of `tropis
-  serve`. CI needs a human code owner approval for changes to validation
-  fields. The agent uses a separate account from the human.
+- Agent permission settings and the agent skill deny `validate`, `reject`,
+  `serve`, `inbox resolve` and `inbox wontfix`. All Web mutations require the
+  terminal token of `tropis serve` by default, even on loopback, unless started
+  with `--no-token` on loopback. CI needs a human code owner approval for
+  changes to validation fields. The agent uses a separate account from the
+  human.
 - A rejected or changed document returns to `draft`. Do not change its status
   back by hand.
 - Rewrite stale tags only with `tropis ack <id|unit> --file <path>` after you

@@ -110,3 +110,62 @@ func TestSaveRuleCreatesCanonicalDomainPath(t *testing.T) {
 		t.Fatalf("unexpected listed docs: %+v", docs)
 	}
 }
+
+func TestSaveInboxOmitsEmptyResolutionRefAndOptionConsequence(t *testing.T) {
+	dir := t.TempDir()
+	tropisRoot := "docs/specs"
+	if err := os.MkdirAll(filepath.Join(dir, tropisRoot), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := yamlrepo.New(dir)
+
+	item := domain.ReconstituteInboxItem(domain.InboxData{
+		ID:         "INB-0001",
+		Kind:       "question",
+		Targets:    []string{"MDL-ID-001"},
+		Status:     domain.InboxResolved,
+		Blocking:   false,
+		OpenedBy:   "human",
+		AssignedTo: "human",
+		Title:      "Resolved with action none",
+		Options: []domain.Option{
+			{ID: "A", Text: "Keep current behavior"},
+		},
+		Resolution: &domain.Resolution{Action: "none", Ref: ""},
+	})
+	if err := repo.SaveInboxItem(context.Background(), tropisRoot, item); err != nil {
+		t.Fatalf("SaveInboxItem: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, tropisRoot, "inbox", "INB-0001.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if strings.Contains(text, "ref:") {
+		t.Fatalf("expected empty resolution.ref to be omitted, got:\n%s", text)
+	}
+	if strings.Contains(text, "consequence:") {
+		t.Fatalf("expected empty option.consequence to be omitted, got:\n%s", text)
+	}
+
+	dec := domain.ReconstituteDecision(domain.DecisionData{
+		ID:           "ADR-0001",
+		Kind:         "adr",
+		Title:        "Decision without date",
+		Status:       domain.DecisionProposed,
+		Rev:          1,
+		Context:      "Context text.",
+		Decision:     "Decision text.",
+		Consequences: "Consequence text.",
+	})
+	if err := repo.SaveDecision(context.Background(), tropisRoot, dec); err != nil {
+		t.Fatalf("SaveDecision: %v", err)
+	}
+	rawDec, err := os.ReadFile(filepath.Join(dir, tropisRoot, "decisions", "ADR-0001.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawDec), "date:") {
+		t.Fatalf("expected empty decision.date to be omitted, got:\n%s", string(rawDec))
+	}
+}

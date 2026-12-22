@@ -44,8 +44,8 @@ Markdown page, diagram or web view by hand.
 are mechanical fields. Only the CLI or the web API writes them.
 
 - Validation and rejection are human acts. Never run `tropis validate`,
-  `tropis reject` or `tropis serve` and never mark a document validated or
-  accepted.
+  `tropis reject`, `tropis serve`, `tropis inbox resolve` or `tropis inbox
+  wontfix` as a human, and never mark a document validated or accepted.
 - A rejected or changed document returns to `draft`. Do not change its status
   back by hand.
 - Rewrite stale tags only with `tropis ack <id|unit> --file <path>` after you

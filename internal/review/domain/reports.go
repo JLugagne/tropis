@@ -1,5 +1,13 @@
 package domain
 
+// CheckError is one error finding returned by a referential check.
+type CheckError struct {
+	Code    string
+	File    string
+	Field   string
+	Message string
+}
+
 // ReadyReason is one unmet condition of the ready command.
 type ReadyReason struct {
 	Code     string

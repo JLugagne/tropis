@@ -34,6 +34,8 @@ type stubApp struct {
 	openInboxFn      func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error)
 	replyInboxFn     func(ctx context.Context, id string, in domain.ReplyInboxInput) (*domain.InboxItem, error)
 	resolveInboxFn   func(ctx context.Context, id string, in domain.ResolveInboxInput) (*domain.InboxItem, error)
+	wontfixInboxFn   func(ctx context.Context, id string, in domain.WontfixInboxInput) (*domain.InboxItem, error)
+	createDecisionFn func(ctx context.Context, kind, title string) (*domain.Decision, error)
 	readFileFn       func(ctx context.Context, path string) (*domain.FileContent, error)
 	saveFileFn       func(ctx context.Context, in domain.FileSaveInput) (*domain.FileSaveResult, error)
 	listDomainsFn    func(ctx context.Context) ([]domain.DomainSummary, error)
@@ -56,6 +58,20 @@ func (s *stubApp) AcceptDecision(ctx context.Context, id string) (*domain.Decisi
 		panic("unexpected AcceptDecision call")
 	}
 	return s.acceptDecisionFn(ctx, id)
+}
+
+func (s *stubApp) CreateDecision(ctx context.Context, kind, title string) (*domain.Decision, error) {
+	if s.createDecisionFn == nil {
+		panic("unexpected CreateDecision call")
+	}
+	return s.createDecisionFn(ctx, kind, title)
+}
+
+func (s *stubApp) WontfixInbox(ctx context.Context, id string, in domain.WontfixInboxInput) (*domain.InboxItem, error) {
+	if s.wontfixInboxFn == nil {
+		panic("unexpected WontfixInbox call")
+	}
+	return s.wontfixInboxFn(ctx, id, in)
 }
 
 func (s *stubApp) RejectDecision(ctx context.Context, id, reason string) (*domain.Decision, error) {
@@ -393,7 +409,9 @@ func TestContentTypeChecks(t *testing.T) {
 		t.Fatalf("missing Content-Type status = %d, want 415", rec.Code)
 	}
 
-	rec = doRequest(t, handler, http.MethodPost, "/api/comments", `{"target":"X-A-001","text":"hi"}`, map[string]string{"Content-Type": "application/json; charset=utf-8"})
+	rec = doRequest(t, handler, http.MethodPost, "/api/comments", `{"target":"X-A-001","text":"hi"}`, map[string]string{
+		"Content-Type": "application/json; charset=utf-8", "Authorization": "Bearer tok",
+	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("json with charset status = %d, want 201: %s", rec.Code, rec.Body.String())
 	}
@@ -443,6 +461,61 @@ func TestReviewEndpointsRequireTokenOnLoopback(t *testing.T) {
 	}
 	if detail.ID != "X-A-001" || detail.Status != "validated" || !detail.Fresh || detail.Statement != "S" {
 		t.Fatalf("detail = %+v", detail)
+	}
+}
+
+func TestAllMutationsRequireTokenOnLoopback(t *testing.T) {
+	app := &stubApp{
+		openInboxFn: func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
+			return &domain.InboxItem{ID: "INB-0001", Status: "open"}, nil
+		},
+		replyInboxFn: func(ctx context.Context, id string, in domain.ReplyInboxInput) (*domain.InboxItem, error) {
+			return &domain.InboxItem{ID: id, Status: "answered"}, nil
+		},
+		resolveInboxFn: func(ctx context.Context, id string, in domain.ResolveInboxInput) (*domain.InboxItem, error) {
+			return &domain.InboxItem{ID: id, Status: "resolved"}, nil
+		},
+		wontfixInboxFn: func(ctx context.Context, id string, in domain.WontfixInboxInput) (*domain.InboxItem, error) {
+			return &domain.InboxItem{ID: id, Status: "wontfix"}, nil
+		},
+		createDecisionFn: func(ctx context.Context, kind, title string) (*domain.Decision, error) {
+			return &domain.Decision{ID: "ADR-0009", Kind: kind, Title: title, Status: "proposed"}, nil
+		},
+		addCommentFn: func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error) {
+			return &domain.Comment{ID: "CMT-0001", Target: in.Target, Text: in.Text, Status: "open"}, nil
+		},
+		saveFileFn: func(ctx context.Context, in domain.FileSaveInput) (*domain.FileSaveResult, error) {
+			return &domain.FileSaveResult{Path: in.Path, Content: in.Content, ETag: "v2"}, nil
+		},
+	}
+	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
+	noAuth := map[string]string{"Content-Type": "application/json"}
+	withAuth := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer tok"}
+
+	mutations := []struct {
+		method string
+		path   string
+		body   string
+		wantOK int
+	}{
+		{http.MethodPost, "/api/inbox", `{"kind":"question","target":["X-A-001"],"blocking":true,"title":"Q","text":"T"}`, http.StatusCreated},
+		{http.MethodPost, "/api/inbox/INB-0001/reply", `{"text":"Answer"}`, http.StatusOK},
+		{http.MethodPost, "/api/inbox/INB-0001/resolve", `{"action":"none"}`, http.StatusOK},
+		{http.MethodPost, "/api/inbox/INB-0001/wontfix", `{"text":"No"}`, http.StatusOK},
+		{http.MethodPost, "/api/decisions", `{"kind":"adr","title":"New ADR"}`, http.StatusCreated},
+		{http.MethodPost, "/api/comments", `{"target":"X-A-001","text":"hi"}`, http.StatusCreated},
+		{http.MethodPut, "/api/files", `{"path":"docs/specs/domains/x/domain.yaml","content":"x","etag":"v1"}`, http.StatusOK},
+	}
+
+	for _, m := range mutations {
+		rec := doRequest(t, handler, m.method, m.path, m.body, noAuth)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s %s without token status = %d, want 401", m.method, m.path, rec.Code)
+		}
+		rec = doRequest(t, handler, m.method, m.path, m.body, withAuth)
+		if rec.Code != m.wantOK {
+			t.Fatalf("%s %s with token status = %d, want %d: %s", m.method, m.path, rec.Code, m.wantOK, rec.Body.String())
+		}
 	}
 }
 
@@ -659,7 +732,7 @@ func TestValidationDetailsAndConflictErrors(t *testing.T) {
 	}
 
 	rec = doRequest(t, handler, http.MethodPut, "/api/files", `{"path":"a","content":"b","etag":"old"}`, map[string]string{
-		"Content-Type": "application/json",
+		"Content-Type": "application/json", "Authorization": "Bearer tok",
 	})
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("conflict status = %d, want 409", rec.Code)
@@ -844,7 +917,7 @@ func TestFileEndpointsAndErrors(t *testing.T) {
 		},
 	}
 	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
-	jsonHeaders := map[string]string{"Content-Type": "application/json"}
+	jsonHeaders := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer tok"}
 
 	// Path outside root returns 403 JSON error with no file content.
 	rec := doRequest(t, handler, http.MethodGet, "/api/files/content?path=../../etc/passwd", "", nil)
@@ -921,7 +994,7 @@ func TestInboxEndpointsAndClosedRefusal(t *testing.T) {
 		},
 	}
 	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
-	jsonHeaders := map[string]string{"Content-Type": "application/json"}
+	jsonHeaders := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer tok"}
 
 	rec := doRequest(t, handler, http.MethodGet, "/api/inbox?status=open&assigned=human&blocking=true", "", nil)
 	if rec.Code != http.StatusOK {

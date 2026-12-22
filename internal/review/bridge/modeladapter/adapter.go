@@ -308,6 +308,27 @@ func (a *Adapter) FileExists(ctx context.Context, relPath string) (bool, error) 
 	return exists, nil
 }
 
+// CheckErrors runs the model check and returns every error finding.
+func (a *Adapter) CheckErrors(ctx context.Context) ([]domain.CheckError, error) {
+	rep, err := a.queries.Check(ctx)
+	if err != nil {
+		return nil, translateError(err)
+	}
+	if rep == nil || len(rep.Findings) == 0 {
+		return nil, nil
+	}
+	out := make([]domain.CheckError, 0, len(rep.Findings))
+	for _, f := range rep.Findings {
+		out = append(out, domain.CheckError{
+			Code:    f.Code,
+			File:    f.File,
+			Field:   f.Field,
+			Message: f.Message,
+		})
+	}
+	return out, nil
+}
+
 func translateError(err error) error {
 	if err == nil {
 		return nil

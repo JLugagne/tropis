@@ -14,7 +14,7 @@ import (
 
 // withSecurity applies the security checks in order: Host, Origin on
 // mutations, JSON Content-Type on API mutations and Bearer authentication.
-// @implements(WEB-SEC-001#3545d982)
+// @implements(WEB-SEC-001#2acd5dc1)
 func withSecurity(next http.Handler, cfg domain.SecurityConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !cfg.AllowedHost(r.Host) {
@@ -86,31 +86,13 @@ func originAllowed(origin, host string) bool {
 }
 
 func authRequired(r *http.Request, cfg domain.SecurityConfig) bool {
-	if cfg.RequireAllAuth && isMutation(r.Method) {
-		return true
-	}
-	if cfg.DisableReviewAuth && cfg.Loopback {
+	if !isMutation(r.Method) {
 		return false
 	}
-	return isReviewEndpoint(r)
-}
-
-func isReviewEndpoint(r *http.Request) bool {
-	if r.Method != http.MethodPost {
+	if cfg.DisableReviewAuth && cfg.Loopback && !cfg.RequireAllAuth {
 		return false
 	}
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if len(parts) != 4 || parts[0] != "api" || parts[2] == "" {
-		return false
-	}
-	switch parts[1] {
-	case "rules":
-		return parts[3] == "validate" || parts[3] == "reject"
-	case "decisions":
-		return parts[3] == "accept" || parts[3] == "reject"
-	default:
-		return false
-	}
+	return true
 }
 
 func bearerValid(header, expected string) bool {

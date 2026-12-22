@@ -390,6 +390,8 @@ func TestWebServeEndToEnd(t *testing.T) {
 		t.Fatal("GET /api/decisions returned no decisions")
 	}
 	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions", "", map[string]string{"kind": "adr", "title": "E2E architecture decision"})
+	expectStatus(t, "create decision without token", resp, body, http.StatusUnauthorized)
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions", env.token, map[string]string{"kind": "adr", "title": "E2E architecture decision"})
 	expectStatus(t, "create decision", resp, body, http.StatusCreated)
 	createdDecision := decodeBody[v1.Decision](t, "created decision", body)
 	if !strings.HasPrefix(createdDecision.ID, "ADR-") || createdDecision.Status != "proposed" || createdDecision.SemanticHash == "" {
@@ -435,12 +437,16 @@ func TestWebServeEndToEnd(t *testing.T) {
 	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", "", map[string]string{
 		"path": filePath, "content": edited, "etag": fileContent.ETag,
 	})
+	expectStatus(t, "save file without token", resp, body, http.StatusUnauthorized)
+	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", env.token, map[string]string{
+		"path": filePath, "content": edited, "etag": fileContent.ETag,
+	})
 	expectStatus(t, "save file", resp, body, http.StatusOK)
 	saved := decodeBody[v1.FileSaveResponse](t, "saved file", body)
 	if saved.ETag == fileContent.ETag || !strings.Contains(saved.Content, "(e2e)") {
 		t.Fatalf("saved file = %+v", saved)
 	}
-	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", "", map[string]string{
+	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", env.token, map[string]string{
 		"path": filePath, "content": edited + "\n", "etag": fileContent.ETag,
 	})
 	expectStatus(t, "save file conflict", resp, body, http.StatusConflict)
@@ -476,8 +482,8 @@ func TestWebServeEndToEnd(t *testing.T) {
 	}
 	resp, body = env.sendJSON(t, http.MethodGet, "/api/inbox?blocking=maybe", "", nil)
 	expectStatus(t, "GET inbox invalid blocking", resp, body, http.StatusBadRequest)
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox", "", map[string]any{
-		"kind": "question", "target": []string{"MDL-HASH-003"}, "blocking": false,
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox", env.token, map[string]any{
+		"kind": "question", "target": []string{"MDL-HASH-003"}, "blocking": true,
 		"title": "E2E question", "text": "What does the rule require?",
 	})
 	expectStatus(t, "open inbox", resp, body, http.StatusCreated)
@@ -487,35 +493,56 @@ func TestWebServeEndToEnd(t *testing.T) {
 	}
 	resp, body = env.sendJSON(t, http.MethodGet, "/api/inbox/"+opened.ID, "", nil)
 	expectStatus(t, "GET inbox item", resp, body, http.StatusOK)
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+opened.ID+"/reply", "", map[string]string{"text": "It requires validation."})
+	// Unauthenticated reply and resolve on blocking inbox item must be rejected with 401.
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+opened.ID+"/reply", "", map[string]string{"text": "Unauthorized answer."})
+	expectStatus(t, "reply inbox without token", resp, body, http.StatusUnauthorized)
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+opened.ID+"/resolve", "", map[string]string{"action": "none"})
+	expectStatus(t, "resolve inbox without token", resp, body, http.StatusUnauthorized)
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+opened.ID+"/reply", env.token, map[string]string{"text": "It requires validation."})
 	expectStatus(t, "reply inbox", resp, body, http.StatusOK)
 	replied := decodeBody[v1.InboxItem](t, "replied inbox", body)
 	if replied.Status != "answered" || len(replied.Thread) != 2 || replied.Thread[1].Text != "It requires validation." {
 		t.Fatalf("replied inbox = %+v", replied)
 	}
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+opened.ID+"/resolve", "", map[string]string{"action": "none"})
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+opened.ID+"/resolve", env.token, map[string]string{"action": "none"})
 	expectStatus(t, "resolve inbox", resp, body, http.StatusOK)
 	resolved := decodeBody[v1.InboxItem](t, "resolved inbox", body)
-	if resolved.Status != "resolved" || resolved.Resolution == nil || resolved.Resolution.Action != "none" {
+	if resolved.Status != "resolved" || resolved.Resolution == nil || resolved.Resolution.Action != "none" || resolved.Resolution.Ref != "" {
 		t.Fatalf("resolved inbox = %+v", resolved)
+	}
+	// Resolved inbox YAML with action:none must omit empty ref and pass tropis check.
+	inboxYAMLBytes, err := os.ReadFile(filepath.Join(env.root, "docs", "specs", "inbox", opened.ID+".yaml"))
+	if err != nil {
+		t.Fatalf("read resolved inbox YAML: %v", err)
+	}
+	if strings.Contains(string(inboxYAMLBytes), "ref:") {
+		t.Fatalf("resolved inbox YAML contains empty ref field:\n%s", string(inboxYAMLBytes))
+	}
+	checkMod, err := model.New(model.Deps{RepoRoot: env.root})
+	if err != nil {
+		t.Fatalf("model.New for check: %v", err)
+	}
+	checkRep, err := checkMod.Queries().Check(context.Background())
+	if err != nil || !checkRep.OK {
+		t.Fatalf("model check after action:none resolve: err=%v findings=%+v", err, checkRep)
 	}
 	resp, body = env.sendJSON(t, http.MethodGet, "/api/inbox/INB-9999", "", nil)
 	expectStatus(t, "GET unknown inbox", resp, body, http.StatusNotFound)
 
 	// Comments.
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", "", map[string]string{"target": validateRule, "text": "E2E comment"})
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", env.token, map[string]string{"target": validateRule, "text": "E2E comment"})
 	expectStatus(t, "add comment", resp, body, http.StatusCreated)
 	comment := decodeBody[v1.Comment](t, "added comment", body)
 	if !strings.HasPrefix(comment.ID, "CMT-") || comment.Status != "open" || comment.Author != "human" || comment.Target != validateRule {
 		t.Fatalf("comment = %+v", comment)
 	}
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments/"+comment.ID+"/reply", "", map[string]string{"text": "E2E reply"})
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments/"+comment.ID+"/reply", env.token, map[string]string{"text": "E2E reply"})
 	expectStatus(t, "reply comment", resp, body, http.StatusOK)
 	repliedComment := decodeBody[v1.Comment](t, "replied comment", body)
 	if len(repliedComment.Replies) != 1 || repliedComment.Replies[0].Text != "E2E reply" || repliedComment.Replies[0].By != "human" {
 		t.Fatalf("replied comment = %+v", repliedComment)
 	}
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments/"+comment.ID+"/resolve", "", map[string]string{"text": "Done"})
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments/"+comment.ID+"/resolve", env.token, map[string]string{"text": "Done"})
 	expectStatus(t, "resolve comment", resp, body, http.StatusOK)
 	resolvedComment := decodeBody[v1.Comment](t, "resolved comment", body)
 	if resolvedComment.Status != "resolved" || len(resolvedComment.Replies) != 2 {
@@ -524,7 +551,7 @@ func TestWebServeEndToEnd(t *testing.T) {
 	resp, body = env.sendJSON(t, http.MethodGet, "/api/comments?target="+url.QueryEscape(validateRule), "", nil)
 	expectStatus(t, "GET comments", resp, body, http.StatusOK)
 	_ = decodeBody[[]v1.Comment](t, "comments", body)
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", "", map[string]string{
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", env.token, map[string]string{
 		"target": "file:" + filePath, "text": "File comment",
 	})
 	expectStatus(t, "add file comment", resp, body, http.StatusCreated)
@@ -711,7 +738,7 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 		t.Fatalf("read before bad save: %v", err)
 	}
 	withoutStatement := strings.Replace(fc.Content, "statement:", "removed_statement:", 1)
-	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", "", map[string]string{
+	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", env.token, map[string]string{
 		"path": ruleRel, "content": withoutStatement, "etag": fc.ETag,
 	})
 	expectStatus(t, "save rule without statement", resp, body, http.StatusUnprocessableEntity)
@@ -738,7 +765,7 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 		t.Fatalf("read draft rule before mechanical edit: %v", err)
 	}
 	mechEdit := strings.Replace(draftFC.Content, "status: draft", "status: validated\nvalidated_hash: aaaaaaaa", 1)
-	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", "", map[string]string{
+	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", env.token, map[string]string{
 		"path": ruleRel, "content": mechEdit, "etag": draftFC.ETag,
 	})
 	expectStatus(t, "save draft rule with mechanical edits", resp, body, http.StatusUnprocessableEntity)
@@ -752,7 +779,7 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 	}
 
 	// WEB-ADR-001.S2: Rejecting a proposed ADR records status=rejected and adds reason as an open comment.
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions", "", map[string]string{"kind": "adr", "title": "Decision to reject"})
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions", env.token, map[string]string{"kind": "adr", "title": "Decision to reject"})
 	expectStatus(t, "create ADR for rejection", resp, body, http.StatusCreated)
 	decToReject := decodeBody[v1.Decision](t, "ADR to reject", body)
 	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions/"+decToReject.ID+"/reject", env.token, map[string]string{"reason": "Needs alternatives analysis."})
@@ -772,7 +799,7 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 	}
 
 	// WEB-ADR-001.S3 & WEB-CMT-001.S4: Accepted ADR edited via file save returns to proposed (fresh=false); comment targets ADR ID.
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions", "", map[string]string{"kind": "adr", "title": "Decision to accept and edit"})
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions", env.token, map[string]string{"kind": "adr", "title": "Decision to accept and edit"})
 	expectStatus(t, "create ADR to accept", resp, body, http.StatusCreated)
 	decToAccept := decodeBody[v1.Decision](t, "ADR to accept", body)
 	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions/"+decToAccept.ID+"/accept", env.token, nil)
@@ -795,7 +822,7 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 		}
 	}
 	editedADR = strings.Join(lines, "\n")
-	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", "", map[string]string{
+	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", env.token, map[string]string{
 		"path": adrFileRel, "content": editedADR, "etag": adrFC.ETag,
 	})
 	expectStatus(t, "save edited accepted ADR", resp, body, http.StatusOK)
@@ -807,7 +834,7 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 		t.Fatalf("edited accepted ADR = status:%q fresh:%v, want proposed/false", reopenedADR.Status, reopenedADR.Fresh)
 	}
 
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", "", map[string]string{
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", env.token, map[string]string{
 		"target": decToAccept.ID, "text": "Comment on decision record",
 	})
 	expectStatus(t, "add comment on ADR", resp, body, http.StatusCreated)
@@ -825,15 +852,15 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 	}
 
 	// WEB-INB-001.S3 & WEB-INB-001.E1: Resolve answered inbox item with rule_updated + ref; closed item refuses reply/resolve.
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox", "", map[string]any{
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox", env.token, map[string]any{
 		"kind": "question", "target": []string{"MDL-HASH-003"}, "blocking": false,
 		"title": "Resolve rule_updated test", "text": "Should we update the rule?",
 	})
 	expectStatus(t, "open inbox for rule_updated", resp, body, http.StatusCreated)
 	inb := decodeBody[v1.InboxItem](t, "opened inbox", body)
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+inb.ID+"/reply", "", map[string]string{"text": "Yes, update MDL-HASH-003."})
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+inb.ID+"/reply", env.token, map[string]string{"text": "Yes, update MDL-HASH-003."})
 	expectStatus(t, "reply inbox", resp, body, http.StatusOK)
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+inb.ID+"/resolve", "", map[string]string{
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+inb.ID+"/resolve", env.token, map[string]string{
 		"action": "rule_updated", "ref": "MDL-HASH-003",
 	})
 	expectStatus(t, "resolve inbox with rule_updated", resp, body, http.StatusOK)
@@ -842,14 +869,14 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 		resolvedInb.Resolution.Action != "rule_updated" || resolvedInb.Resolution.Ref != "MDL-HASH-003" {
 		t.Fatalf("resolved inbox = %+v", resolvedInb)
 	}
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+inb.ID+"/reply", "", map[string]string{"text": "After close"})
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+inb.ID+"/reply", env.token, map[string]string{"text": "After close"})
 	if resp.StatusCode != http.StatusConflict && resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("reply to resolved inbox status = %d, want 409 or 422: %s", resp.StatusCode, body)
 	}
 	decodeAPIError(t, "reply resolved inbox", body)
 
 	// WEB-SEC-001.S3: Two concurrent HTTP mutations to the same comment both succeed with neither update lost.
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", "", map[string]string{
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", env.token, map[string]string{
 		"target": "MDL-HASH-003", "text": "Concurrent test comment",
 	})
 	expectStatus(t, "create comment for concurrency test", resp, body, http.StatusCreated)
@@ -868,6 +895,7 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 				return
 			}
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+env.token)
 			r, err := env.client.Do(req)
 			if err != nil {
 				errs[idx] = err

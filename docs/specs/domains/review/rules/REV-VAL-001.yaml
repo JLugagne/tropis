@@ -1,20 +1,20 @@
 id: REV-VAL-001
 domain: review
 title: Agent permissions and CI protect human validation
-status: validated
+status: draft
 rev: 2
 validated_hash: f4743787
 glossary_hash: f1a13a21
 traceable: false
-statement: Human validation needs protection from changes by an agent. The project denies `tropis validate`, `tropis reject` and `tropis serve` in the agent permission settings and in the agent skill. Web review mutations always require a session token printed in the terminal of `tropis serve`, even on loopback. CI requires a human code owner approval for each change to `validated_hash`, `glossary_hash` or a validated status. The CI guard needs a separate account for the agent. Without a separate account, permission denials and the local token are guardrails and not a guarantee.
+statement: Human validation needs protection from changes by an agent. The project denies `tropis validate`, `tropis reject`, `tropis serve`, `tropis inbox resolve` and `tropis inbox wontfix` in the agent permission settings and in the agent skill. Web mutations require a session token printed in the terminal of `tropis serve` by default, even on loopback. CI requires a human code owner approval for each change to `validated_hash`, `glossary_hash` or a validated status. The CI guard needs a separate account for the agent. Without a separate account, permission denials and the local token are guardrails and not a guarantee.
 terms:
   - Human review
   - Review status
 invariants:
   - id: REV-VAL-001.I1
-    text: The agent permission settings deny the `validate`, `reject` and `serve` subcommands. The agent skill also tells an agent never to run these commands.
+    text: The agent permission settings deny the `validate`, `reject`, `serve`, `inbox resolve` and `inbox wontfix` subcommands. The agent skill also tells an agent never to run human validation commands.
   - id: REV-VAL-001.I2
-    text: Web endpoints for validate, reject and accept always require a Bearer token printed in the `tropis serve` terminal, even on loopback. The server never serves this token in HTML or JavaScript assets. File save (`PUT /api/files`) rejects any direct edit to mechanical fields.
+    text: All Web mutation endpoints require a Bearer token printed in the `tropis serve` terminal by default, even on loopback, unless started with `--no-token` on loopback. The server never serves this token in HTML or JavaScript assets. File save (`PUT /api/files`) rejects any direct edit to mechanical fields.
   - id: REV-VAL-001.I3
     text: A CODEOWNERS rule or equivalent CI policy requires approval from a human code owner for each change to `validated_hash`, `glossary_hash` or a validated status.
   - id: REV-VAL-001.I4

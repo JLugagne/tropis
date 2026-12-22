@@ -1,0 +1,135 @@
+name: Tropis CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  test-and-verify:
+    name: Test, Check, Sync & Verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js for embedded Web UI tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build tropis CLI
+        run: go build -o ./tropis .
+
+      - name: Run tropis check
+        run: ./tropis check --format md
+
+      - name: Run tropis sync --check
+        run: ./tropis sync --check --format md
+
+      - name: Run tropis verify
+        run: ./tropis verify --format md
+
+      - name: Run Go test suite with race detector
+        run: go test -race -failfast ./...
+
+  human-validation-guard:
+    name: Human Validation Guard (REV-VAL-001)
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with base history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changes to human validation fields or guardrails
+        id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          SPEC_DIFF=$(git diff -U0 "$BASE_SHA" "$HEAD_SHA" -- docs/specs/ || true)
+          GUARD_FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- .github/CODEOWNERS .github/workflows/tropis-ci.yml .claude/settings.json || true)
+
+          NEEDS_OWNER=false
+          if echo "$SPEC_DIFF" | grep -Eq '^[+-][[:space:]]*(validated_hash:|glossary_hash:|status:[[:space:]]*(validated|accepted))'; then
+            NEEDS_OWNER=true
+          fi
+          if [ -n "$GUARD_FILES" ]; then
+            NEEDS_OWNER=true
+          fi
+          echo "needs_owner=$NEEDS_OWNER" >> "$GITHUB_OUTPUT"
+
+      - name: Require human CODEOWNER approval distinct from PR author
+        if: steps.detect.outputs.needs_owner == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const pr = context.payload.pull_request;
+            if (!pr) {
+              core.setFailed('Missing pull_request payload.');
+              return;
+            }
+            const author = (pr.user && pr.user.login ? pr.user.login : '').toLowerCase();
+
+            // Extract @handles from .github/CODEOWNERS
+            const codeownersText = fs.existsSync('.github/CODEOWNERS')
+              ? fs.readFileSync('.github/CODEOWNERS', 'utf8')
+              : '';
+            const owners = new Set();
+            for (const line of codeownersText.split(/\r?\n/)) {
+              const trimmed = line.trim();
+              if (!trimmed || trimmed.startsWith('#')) continue;
+              const matches = trimmed.match(/@[A-Za-z0-9_-]+/g) || [];
+              for (const m of matches) {
+                owners.add(m.slice(1).toLowerCase());
+              }
+            }
+
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: pr.number,
+              per_page: 100
+            });
+
+            // Keep latest decisive review per reviewer
+            const latestByUser = new Map();
+            for (const r of reviews) {
+              if (!r.user || !r.user.login) continue;
+              const state = (r.state || '').toUpperCase();
+              if (state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'DISMISSED') {
+                latestByUser.set(r.user.login.toLowerCase(), state);
+              }
+            }
+
+            const validApprovers = [];
+            for (const [reviewer, state] of latestByUser.entries()) {
+              if (state !== 'APPROVED') continue;
+              if (reviewer === author) continue;
+              if (owners.size > 0 && !owners.has(reviewer)) continue;
+              validApprovers.push(reviewer);
+            }
+
+            if (validApprovers.length === 0) {
+              core.setFailed(
+                'REV-VAL-001: This PR modifies validated_hash, glossary_hash, validated/accepted status, or CI/permission guardrails. ' +
+                'An APPROVED review from a human CODEOWNER distinct from the PR author is required before merge.'
+              );
+              return;
+            }
+            core.info(`Human validation guard satisfied by CODEOWNER approval from: ${validApprovers.join(', ')}`);

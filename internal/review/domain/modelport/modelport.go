@@ -15,6 +15,7 @@ import (
 // the stored document does not exist and wrap model errors in review errors.
 type ModelPort interface {
 	Load(ctx context.Context) (*domain.Referential, error)
+	CheckErrors(ctx context.Context) ([]domain.CheckError, error)
 	SaveRuleState(ctx context.Context, state domain.RuleState) error
 	SaveDecision(ctx context.Context, d *domain.Decision) error
 	SaveInboxItem(ctx context.Context, it *domain.InboxItem) error
