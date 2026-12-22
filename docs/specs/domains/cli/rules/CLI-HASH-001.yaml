@@ -1,34 +1,29 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: CLI-HASH-001
 domain: cli
 title: The hash command prints current semantic hashes for agents and humans
-status: draft
-rev: 1
-statement: >-
-  The hash command prints the current semantic hash of a rule, ingress point or
-  decision record. For a rule, it also prints the glossary hash and the unit
-  hashes. The CLI computes each hash without a file change, so agents and
-  humans do not compute hashes.
-terms: [Subcommand, Compact JSON, Report format]
+status: validated
+rev: 2
+validated_hash: 5fc55a85
+glossary_hash: 9e5bf90a
+statement: The hash command prints the current semantic hash of a rule, ingress point or decision record. For a rule, it also prints the glossary hash and the unit hashes. The CLI computes each hash without a file change, so agents and humans do not compute hashes.
+terms:
+  - Subcommand
+  - Compact JSON
+  - Report format
 invariants:
   - id: CLI-HASH-001.I1
     text: hash computes the semantic hash and all unit hashes from the current content on each call. The command accepts no hash from the caller.
   - id: CLI-HASH-001.I2
     text: hash never writes a file. It never changes validated_hash, rev or status.
   - id: CLI-HASH-001.I3
-    text: >-
-      The default output is compact JSON with id, hash, units and, for a rule,
-      glossary_hash. --format md prints a readable list. An unknown identifier
-      exits 1.
+    text: The default output is compact JSON with id, hash, units and, for a rule, glossary_hash. --format md prints a readable list. An unknown identifier exits 1.
 scenarios:
   - id: CLI-HASH-001.S1
-    verify: [test]
     given: A rule with invariants, scenarios and errors.
     when: A caller runs tropis hash on the rule.
-    then: >-
-      The JSON gives the rule semantic hash, glossary_hash and one hash for
-      each invariant, scenario and error. Each unit hash uses the unit suffix
-      as key.
+    then: The JSON gives the rule semantic hash, glossary_hash and one hash for each invariant, scenario and error. Each unit hash uses the unit suffix as key.
+    verify:
+      - test
   - id: CLI-HASH-001.S2
     given: A decision record.
     when: tropis hash runs on it.
@@ -49,9 +44,15 @@ errors:
     when: The target YAML is not valid.
     response: Exit code 1 and a diagnostic that names the file.
 links:
-  - { type: depends_on, target: MDL-HASH-001 }
-  - { type: depends_on, target: MDL-HASH-002 }
-  - { type: depends_on, target: MDL-HASH-004 }
-  - { type: depends_on, target: MDL-ING-001 }
-  - { type: depends_on, target: REV-ADR-001 }
-  - { type: depends_on, target: CLI-OUT-001 }
+  - type: depends_on
+    target: MDL-HASH-001
+  - type: depends_on
+    target: MDL-HASH-002
+  - type: depends_on
+    target: MDL-HASH-004
+  - type: depends_on
+    target: MDL-ING-001
+  - type: depends_on
+    target: REV-ADR-001
+  - type: depends_on
+    target: CLI-OUT-001

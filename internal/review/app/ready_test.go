@@ -24,6 +24,7 @@ func hasReason(reasons []domain.ReadyReason, code, document string) bool {
 	return false
 }
 
+// @test(REV-INB-002.S3#9291b4c0)
 func TestReadyRepositoryAllClear(t *testing.T) {
 	ref := &domain.Referential{
 		Rules: []*domain.RuleState{
@@ -62,6 +63,7 @@ func TestReadyRepositoryAllClear(t *testing.T) {
 	}
 }
 
+// @test(REV-INB-002.E1#ff3aa2e8)
 func TestReadyRepositoryReportsEveryCondition(t *testing.T) {
 	ref := &domain.Referential{
 		Rules: []*domain.RuleState{
@@ -150,33 +152,36 @@ func TestReadyRuleScopeChecksDependenciesOnly(t *testing.T) {
 	h := newHarness(t, ref)
 	ctx := context.Background()
 
-	reportA, err := h.app.Ready(ctx, "REV-A-001")
-	if err != nil {
-		t.Fatalf("ready A: %v", err)
-	}
-	if reportA.Scope != "REV-A-001" {
-		t.Fatalf("scope = %q, want REV-A-001", reportA.Scope)
-	}
-	if reportA.Ready {
-		t.Fatalf("ready A must fail because blocking item INB-0010 targets dependency REV-B-002")
-	}
-	if len(reportA.Rules) != 2 || reportA.Rules[0] != "REV-A-001" || reportA.Rules[1] != "REV-B-002" {
-		t.Fatalf("scope rules for A = %v", reportA.Rules)
-	}
-	var inboxIDs []string
-	for _, reason := range reportA.Reasons {
-		if reason.Code == "blocking_inbox" {
-			inboxIDs = append(inboxIDs, reason.InboxID)
+	// @test(REV-INB-002.S4#1f1b1c28)
+	t.Run("blocking item on dependency rule blocks dependent rule", func(t *testing.T) {
+		reportA, err := h.app.Ready(ctx, "REV-A-001")
+		if err != nil {
+			t.Fatalf("ready A: %v", err)
 		}
-	}
-	if len(inboxIDs) != 1 || inboxIDs[0] != "INB-0010" {
-		t.Fatalf("blocking inbox reasons for A = %v, want [INB-0010]", inboxIDs)
-	}
-	for _, reason := range reportA.Reasons {
-		if reason.Code == "decision_open" {
-			t.Fatalf("rule scope must not check decisions: %+v", reportA.Reasons)
+		if reportA.Scope != "REV-A-001" {
+			t.Fatalf("scope = %q, want REV-A-001", reportA.Scope)
 		}
-	}
+		if reportA.Ready {
+			t.Fatalf("ready A must fail because blocking item INB-0010 targets dependency REV-B-002")
+		}
+		if len(reportA.Rules) != 2 || reportA.Rules[0] != "REV-A-001" || reportA.Rules[1] != "REV-B-002" {
+			t.Fatalf("scope rules for A = %v", reportA.Rules)
+		}
+		var blockingReasons []domain.ReadyReason
+		for _, reason := range reportA.Reasons {
+			if reason.Code == "blocking_inbox" {
+				blockingReasons = append(blockingReasons, reason)
+			}
+		}
+		if len(blockingReasons) != 1 || blockingReasons[0].InboxID != "INB-0010" || len(blockingReasons[0].Targets) != 1 || blockingReasons[0].Targets[0] != "REV-B-002" {
+			t.Fatalf("blocking inbox reasons for A = %+v, want INB-0010 targeting REV-B-002", blockingReasons)
+		}
+		for _, reason := range reportA.Reasons {
+			if reason.Code == "decision_open" {
+				t.Fatalf("rule scope must not check decisions: %+v", reportA.Reasons)
+			}
+		}
+	})
 
 	reportC, err := h.app.Ready(ctx, "REV-C-003")
 	if err != nil {
@@ -233,5 +238,70 @@ func TestReadyRuleScopeIgnoresUnrelatedBlockingItem(t *testing.T) {
 	}
 	if !report.Ready || len(report.Reasons) != 0 {
 		t.Fatalf("expected ready, got %+v", report)
+	}
+}
+
+// @test(REV-INB-002.S1#fba34b48)
+func TestReadyBlocksRuleTargetedByOpenBlockingInbox(t *testing.T) {
+	ref := &domain.Referential{
+		Rules: []*domain.RuleState{
+			rule("REV-A-001", domain.RuleStatusValidated, "sa", "ga", "sa", "ga"),
+		},
+		InboxItems: []*domain.InboxItem{
+			inboxItem("INB-0001", domain.InboxKindQuestion, domain.InboxStatusOpen, true, []string{"REV-A-001"}, domain.AuthorHuman),
+		},
+	}
+	h := newHarness(t, ref)
+
+	report, err := h.app.Ready(context.Background(), "REV-A-001")
+	if err != nil {
+		t.Fatalf("ready: %v", err)
+	}
+	if report.Ready {
+		t.Fatalf("open blocking inbox item must block rule readiness")
+	}
+	if len(report.Reasons) != 1 || report.Reasons[0].Code != "blocking_inbox" || report.Reasons[0].InboxID != "INB-0001" {
+		t.Fatalf("unexpected reasons: %+v", report.Reasons)
+	}
+	if len(report.Reasons[0].Targets) != 1 || report.Reasons[0].Targets[0] != "REV-A-001" {
+		t.Fatalf("unexpected targets: %+v", report.Reasons[0].Targets)
+	}
+}
+
+// @test(REV-INB-002.S2#26fd9ef6)
+func TestReadyClearsAfterBlockingInboxIsResolved(t *testing.T) {
+	ref := &domain.Referential{
+		Rules: []*domain.RuleState{
+			rule("REV-A-001", domain.RuleStatusValidated, "sa", "ga", "sa", "ga"),
+		},
+		InboxItems: []*domain.InboxItem{
+			inboxItem("INB-0001", domain.InboxKindQuestion, domain.InboxStatusOpen, true, []string{"REV-A-001"}, domain.AuthorHuman),
+		},
+	}
+	h := newHarness(t, ref)
+	ctx := context.Background()
+
+	before, err := h.app.Ready(ctx, "REV-A-001")
+	if err != nil {
+		t.Fatalf("ready before resolve: %v", err)
+	}
+	if before.Ready {
+		t.Fatalf("expected blocked before resolution")
+	}
+
+	if _, err := h.app.ResolveInbox(ctx, "INB-0001", domain.ResolveInboxInput{
+		By:     domain.AuthorHuman,
+		Action: domain.ResolutionActionNone,
+		Text:   "Clarified.",
+	}); err != nil {
+		t.Fatalf("resolve inbox: %v", err)
+	}
+
+	after, err := h.app.Ready(ctx, "REV-A-001")
+	if err != nil {
+		t.Fatalf("ready after resolve: %v", err)
+	}
+	if !after.Ready || len(after.Reasons) != 0 {
+		t.Fatalf("resolved blocking item must no longer block readiness: %+v", after)
 	}
 }

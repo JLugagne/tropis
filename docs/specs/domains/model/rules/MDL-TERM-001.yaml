@@ -1,14 +1,15 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: MDL-TERM-001
 domain: model
 title: Each term in a rule is in the glossary of its domain
-status: draft
-rev: 1
-statement: >-
-  Each term in the terms list of a rule must be in the glossary of the rule
-  domain. Each term has one definition in that domain. A term can also give
-  explicit exclusions.
-terms: [Glossary term, Rule, Domain]
+status: validated
+rev: 2
+validated_hash: 73e11a3a
+glossary_hash: 38d63b16
+statement: Each term in the terms list of a rule must be in the glossary of the rule domain. Each term has one definition in that domain. A term can also give explicit exclusions.
+terms:
+  - Glossary term
+  - Rule
+  - Domain
 invariants:
   - id: MDL-TERM-001.I1
     text: Each term in a rule terms list is in the glossary of the rule domain.
@@ -32,5 +33,7 @@ errors:
     when: A rule lists a term that is not in its domain glossary.
     response: check fails. The error gives the rule identifier and the term.
 links:
-  - { type: depends_on, target: MDL-DOM-001 }
-  - { type: relates_to, target: CLI-CHK-001 }
+  - type: depends_on
+    target: MDL-DOM-001
+  - type: relates_to
+    target: CLI-CHK-001

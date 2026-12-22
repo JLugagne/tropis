@@ -45,6 +45,7 @@ func (a *App) GetInbox(ctx context.Context, id string) (*domain.InboxItem, error
 }
 
 // OpenInbox creates an open inbox item with the next INB identifier.
+// @implements(REV-INB-001#f4862724, REV-INB-003#2aaae470, REV-INB-004#53262c8b)
 func (a *App) OpenInbox(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
 	if !domain.ValidInboxKind(in.Kind) {
 		return nil, domain.Wrap(domain.ErrInvalidKind, "INVALID_INBOX_KIND", "unknown inbox kind")
@@ -152,6 +153,9 @@ func (a *App) ResolveInbox(ctx context.Context, id string, in domain.ResolveInbo
 	}
 	if item.IsClosed() {
 		return nil, domain.ErrClosedItem
+	}
+	if in.By == domain.AuthorAgent && item.IsSubstantive() {
+		return nil, domain.Wrap(domain.ErrForbidden, "AGENT_RESOLVE_FORBIDDEN", "only a human can resolve substantive or blocking inbox items")
 	}
 	if !domain.ValidResolutionAction(in.Action) {
 		return nil, domain.Wrap(domain.ErrInvalidAction, "INVALID_ACTION", "resolution action is required or invalid")

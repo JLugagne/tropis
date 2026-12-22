@@ -1,46 +1,31 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: WEB-API-001
 domain: web
 title: The JSON API covers rules, inbox, decisions, comments, files and verification
-status: draft
-rev: 1
-statement: >-
-  The local server has JSON API endpoints to read the overview, rules, inbox
-  items, decision records, comments and files. It also runs verification. Other
-  endpoints perform review, inbox, comment and file mutations with explicit
-  errors.
-terms: [API endpoint, Mutation, Verification view]
+status: validated
+rev: 2
+validated_hash: 3bbead9a
+glossary_hash: e1bb4a29
+statement: The local server has JSON API endpoints to read the overview, domains, rules, inbox items, decision records, comments, files and implementation report. It also runs verification. Other endpoints perform review, inbox, comment and file mutations with explicit errors.
+terms:
+  - API endpoint
+  - Mutation
+  - Verification view
 invariants:
   - id: WEB-API-001.I1
-    text: >-
-      The read endpoints cover overview counts, rule list and detail, ingress
-      list and detail, inbox list and detail, and decision list and detail.
-      They also cover comment lists, file list and content, and the
-      verification report.
+    text: The read endpoints cover overview counts, domain list and detail, rule list and detail, ingress list and detail, inbox list and detail, and decision list and detail. They also cover comment lists, file list and content, the verification report and the implementation mapping report.
   - id: WEB-API-001.I2
-    text: >-
-      The mutation endpoints cover rule validate and reject, and decision
-      create, accept and reject. They also cover inbox open, reply, resolve and
-      wontfix, comment create, reply and resolve, and file save.
+    text: The mutation endpoints cover rule validate and reject, and decision create, accept and reject. They also cover inbox open, reply, resolve and wontfix, comment create, reply and resolve, and file save.
   - id: WEB-API-001.I3
-    text: >-
-      An unknown route or identifier returns 404 with a JSON error object. A bad
-      request body returns 400, an unauthenticated mutation returns 401 and a
-      file conflict returns 409. A non-JSON mutation returns 415 and a
-      validation failure returns 422 with a list of messages.
+    text: An unknown route or identifier returns 404 with a JSON error object. A bad request body returns 400, an unauthenticated mutation returns 401 and a file conflict returns 409. A non-JSON mutation returns 415 and a validation failure returns 422 with a list of messages.
 scenarios:
   - id: WEB-API-001.S1
     given: An active local server with rules.
     when: A client requests GET /api/rules.
-    then: >-
-      The client receives a JSON list. Each item gives identifier, domain,
-      title, status, revision and freshness.
+    then: The client receives a JSON list. Each item gives identifier, domain, title, status, revision and freshness.
   - id: WEB-API-001.S2
     given: An active local server.
     when: A client requests GET /api/rules/MDL-ID-001.
-    then: >-
-      The client receives the rule, its glossary terms with definitions, its
-      links, its comments and its verification status.
+    then: The client receives the rule, its glossary terms with definitions, its links, its comments and its verification status.
   - id: WEB-API-001.S3
     given: An active local server.
     when: A client sends a mutation with bad content.
@@ -57,6 +42,9 @@ errors:
     when: A mutation body is not valid JSON or has no required field.
     response: HTTP 400 or 422 with a JSON error object. No file changes.
 links:
-  - { type: depends_on, target: WEB-SRV-001 }
-  - { type: depends_on, target: WEB-SEC-001 }
-  - { type: relates_to, target: WEB-VERIFY-001 }
+  - type: depends_on
+    target: WEB-SRV-001
+  - type: depends_on
+    target: WEB-SEC-001
+  - type: relates_to
+    target: WEB-VERIFY-001

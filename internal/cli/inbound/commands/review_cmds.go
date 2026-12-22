@@ -8,6 +8,7 @@ import (
 	"github.com/JLugagne/tropis/internal/cli/domain"
 )
 
+// @implements(CLI-SYNC-001#dde633fa, CLI-IN-014#72d64faf)
 func (r *runner) syncCmd() *cobra.Command {
 	var check bool
 	var format string
@@ -47,6 +48,7 @@ func (r *runner) syncCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-INBOX-001#0b6b1859, CLI-IN-010#f21d7703)
 func (r *runner) inboxCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "inbox",
@@ -255,6 +257,7 @@ func (r *runner) inboxWontfixCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-CMT-001#ee8bec9b, CLI-IN-015#086ecb4b)
 func (r *runner) commentCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "comment",

@@ -54,6 +54,7 @@ func newApp(fs *scaffoldfstest.MockFileSystem, root string) *app.App {
 	})
 }
 
+// @test(CLI-INIT-001.S1#5000e823, CLI-INIT-001.S3#5c83bc2d)
 func TestInitCreatesLayoutAndIsIdempotent(t *testing.T) {
 	fs, files, dirs := newFakeFS()
 	root := t.TempDir()
@@ -103,6 +104,7 @@ func TestInitRefusesFileTarget(t *testing.T) {
 	}
 }
 
+// @test(CLI-SKILL-001.S3#36620fd6)
 func TestInstallSkillSkipsExistingUnlessForced(t *testing.T) {
 	fs, files, _ := newFakeFS()
 	root := t.TempDir()
@@ -134,6 +136,7 @@ func TestInstallSkillSkipsExistingUnlessForced(t *testing.T) {
 	}
 }
 
+// @test(CLI-SKILL-001.S4#8e1c7f53)
 func TestInstallSkillCustomPath(t *testing.T) {
 	fs, files, _ := newFakeFS()
 	root := t.TempDir()

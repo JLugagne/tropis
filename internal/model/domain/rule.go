@@ -3,6 +3,7 @@ package domain
 import "time"
 
 // RuleStatus is the review state of a rule.
+// @implements(MDL-STAT-001#b5fb9a31, MDL-HASH-003#053fa1b5)
 type RuleStatus string
 
 const (

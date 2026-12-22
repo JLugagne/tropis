@@ -19,6 +19,7 @@ type pathOverride struct {
 }
 
 // Check validates the referential structure and returns every finding.
+// @implements(MDL-DOM-001#c9f659c3, MDL-TERM-001#73e11a3a)
 func (a *App) Check(ctx context.Context) (*domain.CheckReport, error) {
 	return a.check(ctx, nil)
 }
@@ -146,7 +147,38 @@ func (a *App) check(ctx context.Context, override *pathOverride) (*domain.CheckR
 		}
 		return findings[i].Message < findings[j].Message
 	})
-	return &domain.CheckReport{OK: len(findings) == 0, Findings: findings}, nil
+	return &domain.CheckReport{
+		OK:       len(findings) == 0,
+		Findings: findings,
+		Warnings: validationWarnings(ref),
+	}, nil
+}
+
+func validationWarnings(ref *domain.Referential) []domain.Finding {
+	active, draft, validated := 0, 0, 0
+	for _, r := range ref.Rules {
+		if r.Status() == domain.RuleDeprecated {
+			continue
+		}
+		active++
+		switch r.Status() {
+		case domain.RuleDraft:
+			draft++
+		case domain.RuleValidated:
+			validated++
+		}
+	}
+	if draft == 0 {
+		return nil
+	}
+	code := "DRAFT_RULES"
+	if validated == 0 {
+		code = "NO_VALIDATED_RULES"
+	}
+	return []domain.Finding{{
+		Code:    code,
+		Message: fmt.Sprintf("%d of %d active rules are not validated (%d draft, %d validated); run tropis ready before implementation", draft, active, draft, validated),
+	}}
 }
 
 func addDecoded(ref *domain.Referential, doc tropisrepo.Document) {

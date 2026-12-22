@@ -1,33 +1,22 @@
-# yaml-language-server: $schema=../schema/decision.json
 id: ADR-0006
 kind: adr
 title: Normative text follows ASD-STE100 concepts
-status: proposed
+status: accepted
 date: "2026-12-21"
-rev: 1
-context: >-
-  Humans and agents with different first languages read the specifications. Long
-  sentences, passive voice and inconsistent terms cause different
-  interpretations. The project needs a small, well-known set of style rules for
-  each normative document.
-decision: >-
-  Write each normative document with the concepts of ASD-STE100 Simplified
-  Technical English. Use short sentences, one topic per sentence, active voice
-  and simple tenses. Use an imperative verb for each instruction. Use one
-  glossary term for each concept. Never use "shall", "should", verb forms with
-  "-ing" or Latin abbreviations in normative text. The tropis skill includes these
-  style rules for agents.
-consequences: >-
-  Normative text is easier to translate and to parse. Reviewers must give
-  attention to sentence structure as well as to behavior. The project can add a
-  style check to check in a later phase. The full ASD-STE100 dictionary is a
-  separate decision.
+rev: 2
+validated_hash: 8b491b87
+context: Humans and agents with different first languages read the specifications. Long sentences, passive voice and inconsistent terms cause different interpretations. The project needs a small, well-known set of style rules for each normative document.
+decision: Write each normative document with the concepts of ASD-STE100 Simplified Technical English. Use short sentences, one topic per sentence, active voice and simple tenses. Use an imperative verb for each instruction. Use one glossary term for each concept. Never use "shall", "should", verb forms with "-ing" or Latin abbreviations in normative text. The tropis skill includes these style rules for agents.
+consequences: Normative text is easier to translate and to parse. Reviewers must give attention to sentence structure as well as to behavior. The project can add a style check to check in a later phase. The full ASD-STE100 dictionary is a separate decision.
 alternatives:
   - option: No shared style standard
     reason: Different authors produce different styles and different interpretations.
   - option: The full ASD-STE100 dictionary with approved words
     reason: The dictionary needs more review effort and is wider than the first scope.
 links:
-  - { type: relates_to, target: MDL-TEXT-001 }
-  - { type: relates_to, target: CLI-SKILL-001 }
-  - { type: relates_to, target: MDL-TERM-001 }
+  - type: relates_to
+    target: MDL-TEXT-001
+  - type: relates_to
+    target: CLI-SKILL-001
+  - type: relates_to
+    target: MDL-TERM-001

@@ -8,6 +8,7 @@ import (
 	"github.com/JLugagne/tropis/internal/cli/domain"
 )
 
+// @implements(CLI-INIT-001#e660acb4, CLI-IN-001#c2d48018)
 func (r *runner) initCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "init [dir]",
@@ -30,6 +31,7 @@ func (r *runner) initCmd() *cobra.Command {
 	}
 }
 
+// @implements(CLI-SKILL-001#37a52f6e, CLI-IN-011#4b15274f)
 func (r *runner) skillCmd() *cobra.Command {
 	var install bool
 	var path string
@@ -57,20 +59,26 @@ func (r *runner) skillCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-IN-012#9d64166b)
 func (r *runner) serveCmd() *cobra.Command {
 	var addr, token string
+	var noToken bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve the review web interface and API",
 		Args:  cobra.NoArgs,
 		RunE: run(func(cmd *cobra.Command, args []string) error {
 			return r.c.Serve(cmd.Context(), domain.ServeInput{
-				Addr:  addr,
-				Token: token,
+				Addr:    addr,
+				Token:   token,
+				NoToken: noToken,
 				OnReady: func(url, token string) {
-					if token != "" {
+					switch {
+					case noToken:
+						_, _ = fmt.Fprintf(r.out, "listening on %s\nreview token: disabled (--no-token)\n", url)
+					case token != "":
 						_, _ = fmt.Fprintf(r.out, "listening on %s\nreview token: %s\n", url, token)
-					} else {
+					default:
 						_, _ = fmt.Fprintf(r.out, "listening on %s\n", url)
 					}
 				},
@@ -79,5 +87,6 @@ func (r *runner) serveCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:8080", "listen address")
 	cmd.Flags().StringVar(&token, "token", "", "review terminal token")
+	cmd.Flags().BoolVar(&noToken, "no-token", false, "disable review token authentication on loopback addresses")
 	return cmd
 }

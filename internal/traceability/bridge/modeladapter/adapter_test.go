@@ -46,6 +46,8 @@ func (f *fakeQueries) FileExists(ctx context.Context, relPath string) (bool, err
 func TestSnapshotTranslatesReferentialAndHashes(t *testing.T) {
 	rule := modeldomain.ReconstituteRule(modeldomain.RuleData{
 		ID:         "SHR-ACL-012",
+		Domain:     "sharing",
+		Title:      "Readers cannot write",
 		Status:     modeldomain.RuleValidated,
 		Rev:        3,
 		Traceable:  true,
@@ -82,7 +84,7 @@ func TestSnapshotTranslatesReferentialAndHashes(t *testing.T) {
 		t.Fatalf("snapshot = %+v", snap)
 	}
 	rv := snap.Rules[0]
-	if rv.ID != "SHR-ACL-012" || rv.Kind != "rule" || rv.Status != "validated" || rv.Rev != 3 || !rv.Traceable {
+	if rv.ID != "SHR-ACL-012" || rv.Kind != "rule" || rv.Domain != "sharing" || rv.Title != "Readers cannot write" || rv.Status != "validated" || rv.Rev != 3 || !rv.Traceable {
 		t.Fatalf("rule view = %+v", rv)
 	}
 	if rv.Hash != modeldomain.HashRule(rule) {
@@ -91,10 +93,10 @@ func TestSnapshotTranslatesReferentialAndHashes(t *testing.T) {
 	if len(rv.Units) != 2 {
 		t.Fatalf("units = %+v", rv.Units)
 	}
-	if rv.Units[0].ID != "SHR-ACL-012.I1" || rv.Units[0].Suffix != "I1" || rv.Units[0].Kind != "invariant" {
+	if rv.Units[0].ID != "SHR-ACL-012.I1" || rv.Units[0].Suffix != "I1" || rv.Units[0].Kind != "invariant" || rv.Units[0].Description != "Reader implies no write." {
 		t.Fatalf("invariant view = %+v", rv.Units[0])
 	}
-	if rv.Units[1].ID != "SHR-ACL-012.S1" || rv.Units[1].Suffix != "S1" || rv.Units[1].Kind != "scenario" || len(rv.Units[1].Verify) != 1 {
+	if rv.Units[1].ID != "SHR-ACL-012.S1" || rv.Units[1].Suffix != "S1" || rv.Units[1].Kind != "scenario" || rv.Units[1].Description != "Given A reader; when writes; then it fails" || len(rv.Units[1].Verify) != 1 {
 		t.Fatalf("scenario view = %+v", rv.Units[1])
 	}
 	wantS1, _ := modeldomain.UnitHashFor(rule, "S1")
@@ -102,7 +104,7 @@ func TestSnapshotTranslatesReferentialAndHashes(t *testing.T) {
 		t.Fatalf("S1 hash = %q, want %q", rv.Units[1].Hash, wantS1)
 	}
 	iv := snap.Ingresses[0]
-	if iv.ID != "SHR-IN-001" || iv.Kind != "ingress" || iv.Status != "validated" {
+	if iv.ID != "SHR-IN-001" || iv.Kind != "ingress" || iv.IngressKind != "http" || iv.Operation != "update" || iv.Actor != "member" || iv.Status != "validated" {
 		t.Fatalf("ingress view = %+v", iv)
 	}
 	if iv.Hash != modeldomain.HashIngress(ingress) {

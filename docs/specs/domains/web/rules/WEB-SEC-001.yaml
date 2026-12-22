@@ -1,62 +1,38 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: WEB-SEC-001
 domain: web
 title: Web requests stay inside the repository and reject cross-site mutations
-status: draft
-rev: 1
-statement: >-
-  The local server resolves each request path through symbolic links and limits
-  reads to non-excluded paths in the repository root. It limits writes to the
-  tropis root. It checks Host, Origin and JSON content type on requests. It
-  requires a terminal Bearer token on review mutations even on loopback, and on
-  all mutations outside loopback. It validates each mutation before an atomic
-  write, serializes concurrent mutations and detects file conflicts.
-terms: [Path confinement, Mutation, Local server]
+status: validated
+rev: 2
+validated_hash: 3545d982
+glossary_hash: da83befd
+statement: The local server resolves each request path through symbolic links and limits reads to non-excluded paths in the repository root. It limits writes to the tropis root. It checks Host, Origin and JSON content type on requests. It requires a terminal Bearer token on review mutations on loopback unless started with --no-token, and on all mutations outside loopback. It validates each mutation before an atomic write, serializes concurrent mutations and detects file conflicts.
+terms:
+  - Path confinement
+  - Mutation
+  - Local server
 invariants:
   - id: WEB-SEC-001.I1
-    text: >-
-      Each request path is cleaned and resolved through symbolic links inside
-      the repository root for a read and inside the tropis root for a write. The
-      server rejects traversal attempts, external symlinks and reads under
-      `.git` or `scan.exclude`.
+    text: Each request path is cleaned and resolved through symbolic links inside the repository root for a read and inside the tropis root for a write. The server rejects traversal attempts, external symlinks and reads under `.git` or `scan.exclude`.
   - id: WEB-SEC-001.I2
-    text: >-
-      A mutation rejects direct edits to mechanical fields (`id`, `status`,
-      `rev`, `validated_hash`, `glossary_hash`) via file save. It validates the
-      changed documents, runs related checks and stores only after success with
-      a temporary file and an atomic rename.
+    text: A mutation rejects direct edits to mechanical fields (`id`, `status`, `rev`, `validated_hash`, `glossary_hash`) via file save. It validates the changed documents, runs related checks and stores only after success with a temporary file and an atomic rename.
   - id: WEB-SEC-001.I3
-    text: >-
-      The server serializes concurrent mutations. `PUT /api/files` requires an
-      expected ETag or file hash and returns HTTP 409 when the file changed
-      since load, so no accepted update is lost.
+    text: The server serializes concurrent mutations. `PUT /api/files` requires an expected ETag or file hash and returns HTTP 409 when the file changed since load, so no accepted update is lost.
   - id: WEB-SEC-001.I4
-    text: >-
-      Review endpoints (rule validate and reject, decision accept and reject)
-      always require a valid `Authorization: Bearer <token>` header, even on
-      loopback. On loopback without `--token`, `serve` generates a random
-      session token and prints it only in the terminal, never in HTML or
-      JavaScript assets. Outside loopback, `--token` is mandatory and protects
-      all mutations.
+    text: 'Review endpoints (rule validate and reject, decision accept and reject) require a valid `Authorization: Bearer <token>` header by default, even on loopback. On loopback without `--token` and without `--no-token`, `serve` generates a random session token and prints it only in the terminal, never in HTML or JavaScript assets. On loopback with `--no-token`, the server disables Bearer authentication on review endpoints while Host, Origin and JSON content type checks stay active. Outside loopback, `--token` is mandatory, `--no-token` is refused and the token protects all mutations.'
   - id: WEB-SEC-001.I5
-    text: >-
-      The server checks the Host header on each request. It accepts a loopback
-      host such as `localhost`, `127.0.0.1` or `[::1]` and the host in `--addr`
-      when `--addr` is not loopback. It rejects other Host values with HTTP 403.
+    text: The server checks the Host header on each request. It accepts a loopback host such as `localhost`, `127.0.0.1` or `[::1]` and the host in `--addr` when `--addr` is not loopback. It rejects other Host values with HTTP 403.
   - id: WEB-SEC-001.I6
-    text: >-
-      The server checks the Origin header on each mutation that has one and
-      rejects `Origin: null` or a cross-origin value with HTTP 403. A request
-      without Origin stays accepted when Host is valid. Each JSON mutation
-      requires `Content-Type: application/json`.
+    text: 'The server checks the Origin header on each mutation that has one and rejects `Origin: null` or a cross-origin value with HTTP 403. A request without Origin stays accepted when Host is valid. Each JSON mutation requires `Content-Type: application/json`.'
   - id: WEB-SEC-001.I7
     text: The server rejects a cross-origin, unauthenticated or non-JSON mutation and makes no file change.
 scenarios:
   - id: WEB-SEC-001.S1
-    verify: [test, e2e]
     given: An active local server.
     when: A client requests a file with a path that uses .. segments to leave the repository.
     then: The server rejects the request with an error and returns no file content.
+    verify:
+      - test
+      - e2e
   - id: WEB-SEC-001.S2
     given: A valid rule file in an edit.
     when: A save adds a schema error.
@@ -91,12 +67,16 @@ scenarios:
     then: The server returns HTTP 409 Conflict and keeps v2 unchanged.
   - id: WEB-SEC-001.S10
     given: An active local server.
-    when: "A client sends a mutation with `Origin: null` or `Content-Type: text/plain`."
+    when: 'A client sends a mutation with `Origin: null` or `Content-Type: text/plain`.'
     then: The server rejects the request with HTTP 403 or 415 and makes no file change.
   - id: WEB-SEC-001.S11
     given: A loopback server started with no `--token` flag.
     when: A client sends POST /api/rules/MDL-ID-001/validate without the terminal Bearer token.
     then: The server returns HTTP 401 and makes no file change.
+  - id: WEB-SEC-001.S12
+    given: A loopback server started with `--no-token`.
+    when: A local client sends POST /api/rules/MDL-ID-001/validate with a valid Host and JSON Content-Type and no Bearer token.
+    then: The server accepts the review mutation and still rejects cross-origin or invalid Host requests with HTTP 403.
 errors:
   - id: WEB-SEC-001.E1
     when: A request path resolves outside the repository root or outside the tropis root for a write.
@@ -108,12 +88,15 @@ errors:
     when: A request has a Host value that is not allowed, a cross-origin or null Origin value, or a non-JSON Content-Type on a mutation.
     response: HTTP 403 or 415 with a JSON error object. The server makes no file change.
   - id: WEB-SEC-001.E4
-    when: A server listens outside loopback without `--token`, or a protected mutation lacks a valid Bearer token.
+    when: A server listens outside loopback without `--token`, sets `--no-token` outside loopback or with `--token`, or a protected mutation lacks a valid Bearer token.
     response: Startup fails with exit code 1, or the mutation returns HTTP 401 with no file change.
   - id: WEB-SEC-001.E5
     when: A PUT /api/files request supplies an outdated ETag or file hash.
     response: HTTP 409 Conflict with a JSON error object and no file change.
 links:
-  - { type: relates_to, target: WEB-SRV-001 }
-  - { type: relates_to, target: WEB-FILE-001 }
-  - { type: relates_to, target: ADR-0004 }
+  - type: relates_to
+    target: WEB-SRV-001
+  - type: relates_to
+    target: WEB-FILE-001
+  - type: relates_to
+    target: ADR-0004

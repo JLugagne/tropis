@@ -1,23 +1,21 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: REV-INB-003
 domain: review
 title: Humans resolve substantive questions and agents resolve only mechanical items
-status: draft
-rev: 1
-statement: >-
-  A human resolves questions, contradictions and change requests that change
-  normative content. An agent can resolve only mechanical items and appends a
-  thread entry that records the change. Each resolution gives an action and a
-  reference when a document changes.
-terms: [Inbox item, Human review, Resolution, Thread entry]
+status: validated
+rev: 2
+validated_hash: 2aaae470
+glossary_hash: c127ae0d
+statement: A human resolves questions, contradictions and change requests that change normative content. An agent can resolve only mechanical items and appends a thread entry that records the change. Each resolution gives an action and a reference when a document changes.
+terms:
+  - Inbox item
+  - Human review
+  - Resolution
+  - Thread entry
 invariants:
   - id: REV-INB-003.I1
     text: A human resolves questions, contradictions and change requests that change normative content.
   - id: REV-INB-003.I2
-    text: >-
-      An agent resolves only mechanical items such as typo or reference fixes
-      and appends a thread entry. CLI inbox commands identify the actor with
-      `--by human|agent` and default to `human`.
+    text: An agent resolves only mechanical items such as typo or reference fixes and appends a thread entry. CLI inbox commands identify the actor with `--by human|agent` and default to `human`.
   - id: REV-INB-003.I3
     text: A resolution sets an action among rule_updated, adr_updated, new_rule and none. It sets a reference when a document is created or changed.
 scenarios:
@@ -38,6 +36,9 @@ errors:
     when: A resolution has no action or gives a document that does not exist.
     response: The resolve operation fails and leaves the item unchanged.
 links:
-  - { type: depends_on, target: REV-INB-004 }
-  - { type: relates_to, target: MDL-VAL-001 }
-  - { type: relates_to, target: ADR-0005 }
+  - type: depends_on
+    target: REV-INB-004
+  - type: relates_to
+    target: MDL-VAL-001
+  - type: relates_to
+    target: ADR-0005

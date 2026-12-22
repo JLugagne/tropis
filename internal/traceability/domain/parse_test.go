@@ -9,6 +9,7 @@ import (
 
 var allKinds = []string{"implements", "test", "integration", "e2e", "contract"}
 
+// @test(TRC-TAG-001.S1#1779568e)
 func TestParseCommentLineLanguages(t *testing.T) {
 	cases := []struct {
 		name string
@@ -46,6 +47,7 @@ func TestParseCommentLineLanguages(t *testing.T) {
 	}
 }
 
+// @test(TRC-TAG-001.S3#0f98cda3)
 func TestParseCommentLineMultipleTargets(t *testing.T) {
 	line := `// @e2e(MDL-ID-001.S1, MDL-ID-001.E1#c91d0e2f)`
 	tags, malformed := domain.ParseCommentLine(allKinds, "e2e.tropis.ts", 7, line)
@@ -55,14 +57,15 @@ func TestParseCommentLineMultipleTargets(t *testing.T) {
 	if len(tags) != 2 {
 		t.Fatalf("want 2 tags, got %d", len(tags))
 	}
-	if tags[0].Unit != "S1" || tags[0].Hash != "" || tags[0].Line != 7 {
+	if tags[0].Kind != "e2e" || tags[0].Unit != "S1" || tags[0].Hash != "" || tags[0].Line != 7 {
 		t.Fatalf("first tag = %+v", tags[0])
 	}
-	if tags[1].Document != "MDL-ID-001" || tags[1].Unit != "E1" || tags[1].Hash != "c91d0e2f" || tags[1].Line != 7 {
+	if tags[1].Kind != "e2e" || tags[1].Document != "MDL-ID-001" || tags[1].Unit != "E1" || tags[1].Hash != "c91d0e2f" || tags[1].Line != 7 {
 		t.Fatalf("second tag = %+v", tags[1])
 	}
 }
 
+// @test(TRC-TAG-001.S2#35556626)
 func TestParseCommentLineIgnoresUnknownKindAndNonComment(t *testing.T) {
 	tags, malformed := domain.ParseCommentLine(allKinds, "a.go", 1, `// @other(MDL-ID-001.S1)`)
 	if len(tags) != 0 || len(malformed) != 0 {
@@ -76,6 +79,7 @@ func TestParseCommentLineIgnoresUnknownKindAndNonComment(t *testing.T) {
 }
 
 func TestParseCommentLineMalformed(t *testing.T) {
+	// @test(TRC-TAG-001.S5#1fee991a)
 	t.Run("six character hash", func(t *testing.T) {
 		tags, malformed := domain.ParseCommentLine(allKinds, "a.go", 3, `// @test(MDL-ID-001.S1#7be204)`)
 		if len(tags) != 0 {
@@ -89,6 +93,7 @@ func TestParseCommentLineMalformed(t *testing.T) {
 		}
 	})
 
+	// @test(TRC-TAG-001.E1#280e558a)
 	t.Run("bad target", func(t *testing.T) {
 		tags, malformed := domain.ParseCommentLine(allKinds, "a.go", 4, `// @test(not-a-target, MDL-ID-001.S1)`)
 		if len(tags) != 1 || tags[0].Unit != "S1" {
@@ -129,5 +134,34 @@ func TestParseCommentLineMatchesHashOffsets(t *testing.T) {
 	}
 	if matches[1].HashStart != -1 || matches[1].HashEnd != -1 {
 		t.Fatalf("second match hash offsets = %d,%d", matches[1].HashStart, matches[1].HashEnd)
+	}
+}
+
+// @test(TRC-TAG-001.S4#a9dc33ae)
+func TestParseCommentLineDeclaredContractKind(t *testing.T) {
+	declared := []string{"implements", "test", "contract"}
+	line := `// @contract(MDL-ID-001.S1)`
+	tags, malformed := domain.ParseCommentLine(declared, "contract_test.go", 12, line)
+	if len(malformed) != 0 {
+		t.Fatalf("unexpected malformed tags: %+v", malformed)
+	}
+	if len(tags) != 1 {
+		t.Fatalf("want 1 tag, got %d: %+v", len(tags), tags)
+	}
+	want := domain.Tag{
+		Kind:     "contract",
+		Document: "MDL-ID-001",
+		Unit:     "S1",
+		File:     "contract_test.go",
+		Line:     12,
+	}
+	if !reflect.DeepEqual(tags[0], want) {
+		t.Fatalf("tag = %+v, want %+v", tags[0], want)
+	}
+
+	withoutContract := []string{"implements", "test"}
+	ignored, malformed := domain.ParseCommentLine(withoutContract, "contract_test.go", 12, line)
+	if len(ignored) != 0 || len(malformed) != 0 {
+		t.Fatalf("undeclared contract kind must be ignored: tags=%+v malformed=%+v", ignored, malformed)
 	}
 }

@@ -178,6 +178,7 @@ func TestListDecisionsSortedFreshAndBlocking(t *testing.T) {
 	}
 }
 
+// @test(WEB-RULE-001.S1#f0a5e60e)
 func TestGetRuleDetail(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -237,6 +238,7 @@ func TestGetRuleUnknown(t *testing.T) {
 	}
 }
 
+// @test(WEB-INB-001.S1#f041a5ff)
 func TestGetDynamicDetailsAndFilters(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -354,5 +356,106 @@ func TestListFilesReadFileAndVerify(t *testing.T) {
 	report, err := a.Verify(ctx)
 	if err != nil || !report.OK || report.StaleCount != 1 || report.Documents == nil {
 		t.Fatalf("Verify = %+v, %v", report, err)
+	}
+}
+
+func TestListDomainsGetDomainAndReport(t *testing.T) {
+	ctx := context.Background()
+	model := &modelporttest.MockModel{
+		SnapshotFn: func(ctx context.Context) (*domain.Snapshot, error) {
+			return &domain.Snapshot{
+				Domains: []string{"cli", "model"},
+				DomainDefs: []domain.DomainDef{
+					{
+						Domain:      "model",
+						Prefix:      "MDL",
+						Title:       "Specification model",
+						Description: "Core normative documents.",
+						Glossary:    []domain.Term{{Term: "Rule", Definition: "Normative statement", Not: []string{"Ticket"}}},
+					},
+					{
+						Domain:      "cli",
+						Prefix:      "CLI",
+						Title:       "Command line interface",
+						Description: "CLI subcommands.",
+						DependsOn:   []string{"model"},
+					},
+				},
+				Rules: []domain.RuleView{
+					{
+						ID: "MDL-ID-001", Domain: "model", Title: "Stable IDs", Status: "validated",
+						Rev: 1, SemanticHash: "h1", ValidatedHash: "h1", GlossaryHash: "g1", CurrentGlossaryHash: "g1",
+					},
+					{
+						ID: "CLI-CHK-001", Domain: "cli", Title: "Check command", Status: "draft",
+						Rev: 1, SemanticHash: "h2", CurrentGlossaryHash: "g2",
+						Links: []domain.Link{{Type: "depends_on", Target: "MDL-ID-001"}},
+					},
+				},
+				Ingresses: []domain.IngressView{
+					{ID: "CLI-IN-001", Domain: "cli", Kind: "cli", Operation: "tropis check", Actor: "human", Rules: []string{"CLI-CHK-001"}},
+				},
+			}, nil
+		},
+	}
+	review := &reviewporttest.MockReview{
+		ListInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+			return []domain.InboxItem{}, nil
+		},
+	}
+	trace := &traceporttest.MockVerify{
+		ReportFn: func(ctx context.Context, id string) (*domain.MappingReport, error) {
+			if id != "MDL-ID-001" {
+				t.Fatalf("Report id = %q, want MDL-ID-001", id)
+			}
+			return &domain.MappingReport{
+				Rules: []domain.RuleMapping{{ID: "MDL-ID-001", Domain: "model", Traceable: true}},
+			}, nil
+		},
+	}
+	a := newApp(model, review, trace, &filestoretest.MockFileStore{})
+
+	domains, err := a.ListDomains(ctx)
+	if err != nil {
+		t.Fatalf("ListDomains: %v", err)
+	}
+	if len(domains) != 2 || domains[0].Domain != "cli" || domains[1].Domain != "model" {
+		t.Fatalf("ListDomains = %+v", domains)
+	}
+	if domains[0].RulesDraft != 1 || domains[0].IngressCount != 1 || len(domains[0].DependsOn) != 1 {
+		t.Errorf("cli domain summary = %+v", domains[0])
+	}
+	if domains[1].RulesValidated != 1 || domains[1].GlossaryCount != 1 || len(domains[1].DependedBy) != 1 || domains[1].DependedBy[0] != "cli" {
+		t.Errorf("model domain summary = %+v", domains[1])
+	}
+
+	detail, err := a.GetDomain(ctx, "cli")
+	if err != nil {
+		t.Fatalf("GetDomain(cli): %v", err)
+	}
+	if detail.Prefix != "CLI" || len(detail.Rules) != 1 || len(detail.Ingresses) != 1 || len(detail.RuleLinks) != 1 {
+		t.Fatalf("GetDomain(cli) = %+v", detail)
+	}
+	if _, err := a.GetDomain(ctx, "missing"); !errors.Is(err, domain.ErrDomainNotFound) {
+		t.Fatalf("GetDomain(missing) error = %v, want ErrDomainNotFound", err)
+	}
+
+	rep, err := a.Report(ctx, "MDL-ID-001")
+	if err != nil || len(rep.Rules) != 1 || rep.Ingresses == nil {
+		t.Fatalf("Report = %+v, %v", rep, err)
+	}
+}
+
+// @test(WEB-VERIFY-001.E1#18478d75)
+func TestVerifyReturnsDiagnosticErrorOnUnreadableDocument(t *testing.T) {
+	trace := &traceporttest.MockVerify{
+		VerifyFn: func(ctx context.Context) (*domain.VerificationReport, error) {
+			return nil, domain.NewValidationError("UNREADABLE_DOCUMENT", "cannot read rule YAML", "docs/specs/domains/web/rules/WEB-API-001.yaml: invalid YAML")
+		},
+	}
+	a := newApp(&modelporttest.MockModel{}, &reviewporttest.MockReview{}, trace, &filestoretest.MockFileStore{})
+	_, err := a.Verify(context.Background())
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("Verify error = %v, want validation error", err)
 	}
 }

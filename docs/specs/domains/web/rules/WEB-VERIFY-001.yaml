@@ -1,15 +1,15 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: WEB-VERIFY-001
 domain: web
 title: The verification view shows coverage and freshness gaps by document
-status: draft
-rev: 1
-statement: >-
-  The verification view shows the current verification report by document. It
-  gives the status for each unit and the file and line of each tag. The overview
-  gives the count of tags with STALE, MISSING or UNKNOWN status and malformed
-  tags.
-terms: [Verification view, UI view]
+status: validated
+rev: 2
+validated_hash: 9895091c
+glossary_hash: 6b7c8243
+statement: The verification view shows the current verification report by document. It gives the status for each unit and the file and line of each tag. The implementation report view shows code and test tag coverage across domains, rules, units and ingress points. It separates pinned fresh tags, outdated tags with an old hash, and unpinned tags without a hash. The overview gives the count of tags with STALE, MISSING or UNKNOWN status and malformed tags.
+terms:
+  - Verification view
+  - Implementation report
+  - UI view
 invariants:
   - id: WEB-VERIFY-001.I1
     text: The verification view gives status ok, STALE, MISSING or UNKNOWN for each document and unit. It gives file and line references for tags.
@@ -17,6 +17,8 @@ invariants:
     text: The server recomputes the report when the view opens or refreshes. It never serves the report from an old cache.
   - id: WEB-VERIFY-001.I3
     text: The overview and navigation show the number of verification gaps from the latest report.
+  - id: WEB-VERIFY-001.I4
+    text: The implementation report separates pinned fresh tags, outdated tags with an old hash, unpinned tags without a hash and absent tags.
 scenarios:
   - id: WEB-VERIFY-001.S1
     given: Each validated rule and unit has fresh tags.
@@ -34,11 +36,18 @@ scenarios:
     given: A tag location in the verification view.
     when: The human selects the file and line.
     then: The file view opens the referenced file.
+  - id: WEB-VERIFY-001.S5
+    given: A rule has an outdated tag with an old hash and another tag without a hash.
+    when: The human opens the implementation report view.
+    then: The report marks the first tag outdated with old and current hashes and marks the second tag not pinned.
 errors:
   - id: WEB-VERIFY-001.E1
     when: The verification report cannot run because a document is unreadable.
     response: The view shows the diagnostic error and does not crash.
 links:
-  - { type: relates_to, target: TRC-REPORT-001 }
-  - { type: relates_to, target: TRC-COV-001 }
-  - { type: relates_to, target: WEB-API-001 }
+  - type: relates_to
+    target: TRC-REPORT-001
+  - type: relates_to
+    target: TRC-COV-001
+  - type: relates_to
+    target: WEB-API-001

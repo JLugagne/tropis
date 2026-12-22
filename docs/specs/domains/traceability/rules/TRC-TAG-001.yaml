@@ -1,49 +1,43 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: TRC-TAG-001
 domain: traceability
 title: Verification tags use comment lines and a documented syntax
-status: draft
-rev: 1
-statement: >-
-  A verification tag has the form @kind(target, ...) in a comment line. Each
-  target is a document identifier. A target can also have a unit suffix and a
-  hash suffix. The scanner reads comment lines only.
-terms: [Verification tag, Tag kind, Verification unit, Tag hash, Scanner]
+status: validated
+rev: 2
+validated_hash: 8d31a908
+glossary_hash: 0e5168a1
+statement: A verification tag has the form @kind(target, ...) in a comment line. Each target is a document identifier. A target can also have a unit suffix and a hash suffix. The scanner reads comment lines only.
+terms:
+  - Verification tag
+  - Tag kind
+  - Verification unit
+  - Tag hash
+  - Scanner
 invariants:
   - id: TRC-TAG-001.I1
-    text: >-
-      The scanner accepts a verification tag only when the trimmed line starts
-      with a comment prefix: `//`, `#`, `--`, `/*`, `*` or `;`.
+    text: 'The scanner accepts a verification tag only when the trimmed line starts with a comment prefix: `//`, `#`, `--`, `/*`, `*` or `;`.'
   - id: TRC-TAG-001.I2
-    text: >-
-      A target has the form `DOCUMENT[.UNIT][#HASH]`. `DOCUMENT` matches
-      `[A-Z]{3}-[A-Z]{2,}-[0-9]{3}`. `UNIT` is a dot and `[A-Z][0-9]+`. `HASH` is
-      8 lowercase hexadecimal characters.
+    text: A target has the form `DOCUMENT[.UNIT][#HASH]`. `DOCUMENT` matches `[A-Z]{3}-[A-Z]{2,}-[0-9]{3}`. `UNIT` is a dot and `[A-Z][0-9]+`. `HASH` is 8 lowercase hexadecimal characters.
   - id: TRC-TAG-001.I3
-    text: >-
-      Multiple comma-separated targets in one tag become separate verification
-      tags. Each tag keeps the same file and line.
+    text: Multiple comma-separated targets in one tag become separate verification tags. Each tag keeps the same file and line.
 scenarios:
   - id: TRC-TAG-001.S1
-    given: "A Go source line contains `// @test(TRC-COV-002.S1#7be20411)`."
+    given: A Go source line contains `// @test(TRC-COV-002.S1#7be20411)`.
     when: The scanner reads the line.
-    then: >-
-      One tag has the kind test, targets TRC-COV-002.S1 and has hash 7be20411
-      at that file and line.
+    then: One tag has the kind test, targets TRC-COV-002.S1 and has hash 7be20411 at that file and line.
   - id: TRC-TAG-001.S2
-    given: "A string literal contains `// @test(TRC-COV-002.S1)` but is not a comment line."
+    given: A string literal contains `// @test(TRC-COV-002.S1)` but is not a comment line.
     when: The scanner reads the source file.
     then: The scanner ignores the text.
   - id: TRC-TAG-001.S3
-    given: "A comment line is `// @e2e(TRC-COV-002.S1, TRC-COV-002.E1)`."
+    given: A comment line is `// @e2e(TRC-COV-002.S1, TRC-COV-002.E1)`.
     when: The scanner reads the line.
     then: The scanner records two e2e tags, one for each target.
   - id: TRC-TAG-001.S4
     given: The configuration declares the tag kinds implements, test and contract.
-    when: "A comment has the tag `@contract(TRC-COV-002.S1)`."
+    when: A comment has the tag `@contract(TRC-COV-002.S1)`.
     then: The scanner accepts the contract tag because the configuration declares that tag kind.
   - id: TRC-TAG-001.S5
-    given: "A comment line contains `// @test(TRC-COV-002.S1#7be204)`."
+    given: A comment line contains `// @test(TRC-COV-002.S1#7be204)`.
     when: The scanner reads the line.
     then: verify fails with a malformed tag error for the six-character hash.
 errors:
@@ -51,8 +45,13 @@ errors:
     when: A target in a valid verification tag has a bad format.
     response: verify fails. The error names the file, the line and the bad element.
 links:
-  - { type: relates_to, target: MDL-HASH-001 }
-  - { type: relates_to, target: MDL-HASH-002 }
-  - { type: relates_to, target: TRC-SCAN-001 }
-  - { type: relates_to, target: TRC-ORPHAN-001 }
-  - { type: relates_to, target: ADR-0003 }
+  - type: relates_to
+    target: MDL-HASH-001
+  - type: relates_to
+    target: MDL-HASH-002
+  - type: relates_to
+    target: TRC-SCAN-001
+  - type: relates_to
+    target: TRC-ORPHAN-001
+  - type: relates_to
+    target: ADR-0003

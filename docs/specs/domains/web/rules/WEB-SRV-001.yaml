@@ -1,23 +1,21 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: WEB-SRV-001
 domain: web
 title: The serve command starts an embedded dynamic UI and JSON API over HTTP
-status: draft
-rev: 1
-statement: >-
-  The serve command starts a local HTTP server. The server binds to loopback by
-  default. It serves a single-page UI and a JSON API from assets in the binary.
-  It reads the repository from disk on demand.
-terms: [Web UI, Local server, Embedded asset, Mutation]
+status: validated
+rev: 2
+validated_hash: f7ec2190
+glossary_hash: 72dea525
+statement: The serve command starts a local HTTP server. The server binds to loopback by default. It serves a single-page UI and a JSON API from assets in the binary. It reads the repository from disk on demand.
+terms:
+  - Web UI
+  - Local server
+  - Embedded asset
+  - Mutation
 invariants:
   - id: WEB-SRV-001.I1
-    text: >-
-      The server listens on the address in --addr and defaults to
-      127.0.0.1:8080. On loopback without `--token`, `serve` generates a random
-      review token and prints it in the terminal. A non-loopback address
-      requires `--token`.
+    text: The server listens on the address in --addr and defaults to 127.0.0.1:8080. On loopback without `--token` and without `--no-token`, `serve` generates a random review token and prints it in the terminal. With `--no-token` on loopback, `serve` disables the review token. A non-loopback address requires `--token` and refuses `--no-token`.
   - id: WEB-SRV-001.I2
-    text: HTML, CSS and JavaScript assets are in the binary. They need no build step and no CDN at runtime.
+    text: HTML, CSS, JavaScript, SVG and Mermaid diagram assets are in the binary. They need no build step and no CDN at runtime.
   - id: WEB-SRV-001.I3
     text: The server reads documents from disk for each request. It shows edits from other tools without a restart.
 scenarios:
@@ -33,11 +31,21 @@ scenarios:
     given: A machine with no network access.
     when: A user opens the UI.
     then: Styles and scripts load from the binary assets. No external resource is necessary.
+  - id: WEB-SRV-001.S4
+    given: A repository initialized with tropis init.
+    when: A human runs tropis serve --no-token.
+    then: The server binds to 127.0.0.1:8080 with the review token disabled and prints that state in the terminal.
 errors:
   - id: WEB-SRV-001.E1
     when: The requested listen address is in use.
     response: serve exits with code 1 and a diagnostic on standard error.
+  - id: WEB-SRV-001.E2
+    when: A user sets --no-token with --token or with a non-loopback --addr.
+    response: serve exits with code 1 and a diagnostic on standard error.
 links:
-  - { type: relates_to, target: WEB-API-001 }
-  - { type: relates_to, target: WEB-SEC-001 }
-  - { type: relates_to, target: ADR-0004 }
+  - type: relates_to
+    target: WEB-API-001
+  - type: relates_to
+    target: WEB-SEC-001
+  - type: relates_to
+    target: ADR-0004

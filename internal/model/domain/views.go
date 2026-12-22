@@ -12,6 +12,7 @@ type Finding struct {
 type CheckReport struct {
 	OK       bool
 	Findings []Finding
+	Warnings []Finding
 }
 
 // HashView is the output of the hash use case.

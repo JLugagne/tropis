@@ -374,3 +374,85 @@ type CommentResolveRequest struct {
 	Text   string `json:"text,omitempty"`
 	Author string `json:"author,omitempty"`
 }
+
+type DomainSummary struct {
+	Domain          string   `json:"domain"`
+	Prefix          string   `json:"prefix"`
+	Title           string   `json:"title"`
+	Description     string   `json:"description,omitempty"`
+	DependsOn       []string `json:"depends_on,omitempty"`
+	DependedBy      []string `json:"depended_by,omitempty"`
+	GlossaryCount   int      `json:"glossary_count"`
+	RulesTotal      int      `json:"rules_total"`
+	RulesValidated  int      `json:"rules_validated"`
+	RulesDraft      int      `json:"rules_draft"`
+	RulesDeprecated int      `json:"rules_deprecated"`
+	IngressCount    int      `json:"ingress_count"`
+}
+
+type DomainRuleLink struct {
+	From string `json:"from"`
+	Type string `json:"type"`
+	To   string `json:"to"`
+}
+
+type DomainDetail struct {
+	Domain      string           `json:"domain"`
+	Prefix      string           `json:"prefix"`
+	Title       string           `json:"title"`
+	Description string           `json:"description,omitempty"`
+	DependsOn   []string         `json:"depends_on,omitempty"`
+	DependedBy  []string         `json:"depended_by,omitempty"`
+	Glossary    []Term           `json:"glossary"`
+	Rules       []RuleSummary    `json:"rules"`
+	RuleLinks   []DomainRuleLink `json:"rule_links"`
+	Ingresses   []IngressSummary `json:"ingresses"`
+}
+
+type TagUsage struct {
+	Kind        string `json:"kind"`
+	File        string `json:"file"`
+	Line        int    `json:"line"`
+	Status      string `json:"status"`
+	Hash        string `json:"hash,omitempty"`
+	CurrentHash string `json:"current_hash,omitempty"`
+}
+
+type UnitMapping struct {
+	ID          string     `json:"id"`
+	Suffix      string     `json:"suffix"`
+	Kind        string     `json:"kind"`
+	Description string     `json:"description,omitempty"`
+	Verify      []string   `json:"verify,omitempty"`
+	Hash        string     `json:"hash,omitempty"`
+	Tags        []TagUsage `json:"tags"`
+}
+
+type RuleMapping struct {
+	ID        string        `json:"id"`
+	Domain    string        `json:"domain"`
+	Title     string        `json:"title"`
+	Status    string        `json:"status"`
+	Rev       int           `json:"rev"`
+	Traceable bool          `json:"traceable"`
+	Hash      string        `json:"hash"`
+	Ingresses []string      `json:"ingresses,omitempty"`
+	Tags      []TagUsage    `json:"tags"`
+	Units     []UnitMapping `json:"units"`
+}
+
+type IngressMapping struct {
+	ID          string     `json:"id"`
+	IngressKind string     `json:"ingress_kind"`
+	Operation   string     `json:"operation"`
+	Actor       string     `json:"actor"`
+	Status      string     `json:"status"`
+	Hash        string     `json:"hash"`
+	Rules       []string   `json:"rules,omitempty"`
+	Tags        []TagUsage `json:"tags"`
+}
+
+type MappingReport struct {
+	Rules     []RuleMapping    `json:"rules"`
+	Ingresses []IngressMapping `json:"ingresses"`
+}

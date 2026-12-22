@@ -61,6 +61,7 @@ func readMock(path, content, etag string, editable bool) *filestoretest.MockFile
 	}
 }
 
+// @test(WEB-FILE-001.S5#977ee727, WEB-FILE-001.E1#ceea3655)
 func TestSaveFileRejectsMechanicalFieldChanges(t *testing.T) {
 	ctx := context.Background()
 	model := configMock()
@@ -87,6 +88,7 @@ func TestSaveFileRejectsMechanicalFieldChanges(t *testing.T) {
 	}
 }
 
+// @test(WEB-SEC-001.S9#6713621b, WEB-SEC-001.E5#59f0259f)
 func TestSaveFileETagConflict(t *testing.T) {
 	ctx := context.Background()
 	files := readMock(rulePath, oldDraftRule, "v1", true)
@@ -209,6 +211,7 @@ func TestSaveFileReopensValidatedRuleOnGlossaryChange(t *testing.T) {
 	}
 }
 
+// @test(WEB-ADR-001.S3#bf5c2e57)
 func TestSaveFileReopensAcceptedDecision(t *testing.T) {
 	ctx := context.Background()
 	decisionPath := "docs/specs/decisions/ADR-0001.yaml"
@@ -253,6 +256,7 @@ func TestSaveFileReopensAcceptedDecision(t *testing.T) {
 	}
 }
 
+// @test(WEB-FILE-001.S2#5b4a0a69)
 func TestSaveFileKeepsValidatedRuleFreshWhenHashesMatch(t *testing.T) {
 	ctx := context.Background()
 	newContent := strings.Replace(oldValidatedRule, "Example rule", "Renamed rule", 1)
@@ -287,6 +291,7 @@ func TestSaveFileKeepsValidatedRuleFreshWhenHashesMatch(t *testing.T) {
 	}
 }
 
+// @test(WEB-FILE-001.S3#4f0f14f7, WEB-FILE-001.E1#ceea3655, WEB-SEC-001.S2#f31bb7c1)
 func TestSaveFileValidationFailureLeavesFileUnchanged(t *testing.T) {
 	ctx := context.Background()
 	newContent := strings.Replace(oldDraftRule, "Original statement.", "", 1)
@@ -312,6 +317,7 @@ func TestSaveFileValidationFailureLeavesFileUnchanged(t *testing.T) {
 	}
 }
 
+// @test(WEB-FILE-001.E1#ceea3655)
 func TestSaveFileInvalidYAML(t *testing.T) {
 	ctx := context.Background()
 	files := readMock(rulePath, oldDraftRule, "e1", true)
@@ -361,6 +367,7 @@ func TestSaveFileJSONValidationAndWrite(t *testing.T) {
 	}
 }
 
+// @test(WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.E1#0b00cbb5)
 func TestSaveFileRejectsWriteOutsideTropisRoot(t *testing.T) {
 	ctx := context.Background()
 	files := readMock("README.md", "readme", "e1", false)

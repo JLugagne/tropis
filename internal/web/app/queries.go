@@ -426,3 +426,155 @@ func (a *App) Verify(ctx context.Context) (*domain.VerificationReport, error) {
 	}
 	return report, nil
 }
+
+// ListDomains returns every bounded domain summary sorted by name.
+func (a *App) ListDomains(ctx context.Context) ([]domain.DomainSummary, error) {
+	snap, err := a.model.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	dependedBy := map[string][]string{}
+	for _, d := range snap.DomainDefs {
+		for _, dep := range d.DependsOn {
+			dependedBy[dep] = append(dependedBy[dep], d.Domain)
+		}
+	}
+	out := make([]domain.DomainSummary, 0, len(snap.DomainDefs))
+	for _, d := range snap.DomainDefs {
+		s := domain.DomainSummary{
+			Domain:        d.Domain,
+			Prefix:        d.Prefix,
+			Title:         d.Title,
+			Description:   d.Description,
+			DependsOn:     append([]string(nil), d.DependsOn...),
+			DependedBy:    append([]string(nil), dependedBy[d.Domain]...),
+			GlossaryCount: len(d.Glossary),
+		}
+		sort.Strings(s.DependedBy)
+		for _, r := range snap.Rules {
+			if r.Domain != d.Domain {
+				continue
+			}
+			s.RulesTotal++
+			switch r.Status {
+			case "validated":
+				s.RulesValidated++
+			case "draft":
+				s.RulesDraft++
+			case "deprecated":
+				s.RulesDeprecated++
+			}
+		}
+		for _, ing := range snap.Ingresses {
+			if ing.Domain == d.Domain {
+				s.IngressCount++
+			}
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Domain < out[j].Domain })
+	return out, nil
+}
+
+// GetDomain returns the detail of one bounded domain.
+func (a *App) GetDomain(ctx context.Context, name string) (*domain.DomainDetail, error) {
+	snap, err := a.model.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inbox, err := a.review.ListInbox(ctx, domain.InboxFilter{})
+	if err != nil {
+		return nil, err
+	}
+	var def *domain.DomainDef
+	var dependedBy []string
+	for i := range snap.DomainDefs {
+		d := &snap.DomainDefs[i]
+		if d.Domain == name {
+			def = d
+		}
+		for _, dep := range d.DependsOn {
+			if dep == name {
+				dependedBy = append(dependedBy, d.Domain)
+			}
+		}
+	}
+	if def == nil {
+		return nil, domain.Wrap(domain.ErrDomainNotFound, "DOMAIN_NOT_FOUND", "domain "+name+" does not exist")
+	}
+	sort.Strings(dependedBy)
+	rules := make([]domain.RuleSummary, 0)
+	ruleLinks := make([]domain.DomainRuleLink, 0)
+	for _, r := range snap.Rules {
+		if r.Domain != name {
+			continue
+		}
+		rules = append(rules, domain.RuleSummary{
+			ID:            r.ID,
+			Domain:        r.Domain,
+			Title:         r.Title,
+			Status:        r.Status,
+			Rev:           r.Rev,
+			Fresh:         ruleFresh(r),
+			SemanticHash:  r.SemanticHash,
+			ValidatedHash: r.ValidatedHash,
+			GlossaryHash:  r.GlossaryHash,
+			Blocking:      isBlocking(inbox, r.ID),
+		})
+		for _, l := range r.Links {
+			ruleLinks = append(ruleLinks, domain.DomainRuleLink{
+				From: r.ID,
+				Type: l.Type,
+				To:   l.Target,
+			})
+		}
+	}
+	sort.Slice(rules, func(i, j int) bool { return rules[i].ID < rules[j].ID })
+	ingresses := make([]domain.IngressSummary, 0)
+	for _, ing := range snap.Ingresses {
+		if ing.Domain != name {
+			continue
+		}
+		ingresses = append(ingresses, domain.IngressSummary{
+			ID:            ing.ID,
+			Domain:        ing.Domain,
+			Kind:          ing.Kind,
+			Operation:     ing.Operation,
+			Actor:         ing.Actor,
+			SemanticHash:  ing.SemanticHash,
+			Rules:         ing.Rules,
+			Authorization: ing.Authorization,
+		})
+	}
+	sort.Slice(ingresses, func(i, j int) bool { return ingresses[i].ID < ingresses[j].ID })
+	return &domain.DomainDetail{
+		Domain:      def.Domain,
+		Prefix:      def.Prefix,
+		Title:       def.Title,
+		Description: def.Description,
+		DependsOn:   append([]string(nil), def.DependsOn...),
+		DependedBy:  dependedBy,
+		Glossary:    append([]domain.Term(nil), def.Glossary...),
+		Rules:       rules,
+		RuleLinks:   ruleLinks,
+		Ingresses:   ingresses,
+	}, nil
+}
+
+// Report returns the live implementation and test mapping report.
+func (a *App) Report(ctx context.Context, id string) (*domain.MappingReport, error) {
+	rep, err := a.trace.Report(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if rep == nil {
+		rep = &domain.MappingReport{}
+	}
+	if rep.Rules == nil {
+		rep.Rules = []domain.RuleMapping{}
+	}
+	if rep.Ingresses == nil {
+		rep.Ingresses = []domain.IngressMapping{}
+	}
+	return rep, nil
+}

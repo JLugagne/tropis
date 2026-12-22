@@ -1,42 +1,24 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: REV-VAL-001
 domain: review
 title: Agent permissions and CI protect human validation
-status: draft
-rev: 1
+status: validated
+rev: 2
+validated_hash: f4743787
+glossary_hash: f1a13a21
 traceable: false
-statement: >-
-  Human validation needs protection from changes by an agent. The project denies
-  `tropis validate`, `tropis reject` and `tropis serve` in the agent permission
-  settings and in the agent skill. Web review mutations always require a
-  session token printed in the terminal of `tropis serve`, even on loopback. CI
-  requires a human code owner approval for each change to `validated_hash`,
-  `glossary_hash` or a validated status. The CI guard needs a separate account
-  for the agent. Without a separate account, permission denials and the local
-  token are guardrails and not a guarantee.
-terms: [Human review, Review status]
+statement: Human validation needs protection from changes by an agent. The project denies `tropis validate`, `tropis reject` and `tropis serve` in the agent permission settings and in the agent skill. Web review mutations always require a session token printed in the terminal of `tropis serve`, even on loopback. CI requires a human code owner approval for each change to `validated_hash`, `glossary_hash` or a validated status. The CI guard needs a separate account for the agent. Without a separate account, permission denials and the local token are guardrails and not a guarantee.
+terms:
+  - Human review
+  - Review status
 invariants:
   - id: REV-VAL-001.I1
-    text: >-
-      The agent permission settings deny the `validate`, `reject` and `serve`
-      subcommands. The agent skill also tells an agent never to run these
-      commands.
+    text: The agent permission settings deny the `validate`, `reject` and `serve` subcommands. The agent skill also tells an agent never to run these commands.
   - id: REV-VAL-001.I2
-    text: >-
-      Web endpoints for validate, reject and accept always require a Bearer
-      token printed in the `tropis serve` terminal, even on loopback. The server
-      never serves this token in HTML or JavaScript assets. File save (`PUT
-      /api/files`) rejects any direct edit to mechanical fields.
+    text: Web endpoints for validate, reject and accept always require a Bearer token printed in the `tropis serve` terminal, even on loopback. The server never serves this token in HTML or JavaScript assets. File save (`PUT /api/files`) rejects any direct edit to mechanical fields.
   - id: REV-VAL-001.I3
-    text: >-
-      A CODEOWNERS rule or equivalent CI policy requires approval from a human
-      code owner for each change to `validated_hash`, `glossary_hash` or a
-      validated status.
+    text: A CODEOWNERS rule or equivalent CI policy requires approval from a human code owner for each change to `validated_hash`, `glossary_hash` or a validated status.
   - id: REV-VAL-001.I4
-    text: >-
-      The CI guard needs a separate account or identity for the agent. Without a
-      separate account, permission denials and the local review token are
-      guardrails and not a guarantee.
+    text: The CI guard needs a separate account or identity for the agent. Without a separate account, permission denials and the local review token are guardrails and not a guarantee.
 scenarios:
   - id: REV-VAL-001.S1
     given: An agent has the installed skill and the deny permission settings.
@@ -49,9 +31,7 @@ scenarios:
   - id: REV-VAL-001.S3
     given: An agent and a human push with one shared account.
     when: The agent changes validated_hash.
-    then: >-
-      The human cannot approve the change of the same account. The permission
-      denial is a guardrail only.
+    then: The human cannot approve the change of the same account. The permission denial is a guardrail only.
   - id: REV-VAL-001.S4
     given: A human code owner approves a pull request that changes glossary_hash.
     when: CI runs.
@@ -65,10 +45,17 @@ errors:
     when: A change to validated_hash, glossary_hash or a validated status has no human code owner approval.
     response: CI fails and blocks the merge.
 links:
-  - { type: relates_to, target: CLI-VAL-001 }
-  - { type: relates_to, target: CLI-SKILL-001 }
-  - { type: relates_to, target: CLI-ACCESS-001 }
-  - { type: relates_to, target: WEB-SEC-001 }
-  - { type: relates_to, target: WEB-FILE-001 }
-  - { type: relates_to, target: MDL-VAL-001 }
-  - { type: relates_to, target: ADR-0005 }
+  - type: relates_to
+    target: CLI-VAL-001
+  - type: relates_to
+    target: CLI-SKILL-001
+  - type: relates_to
+    target: CLI-ACCESS-001
+  - type: relates_to
+    target: WEB-SEC-001
+  - type: relates_to
+    target: WEB-FILE-001
+  - type: relates_to
+    target: MDL-VAL-001
+  - type: relates_to
+    target: ADR-0005

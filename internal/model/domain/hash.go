@@ -137,6 +137,7 @@ func RuleCanonical(r *Rule) any {
 }
 
 // HashRule returns the semantic hash of a rule.
+// @implements(MDL-HASH-001#5b90b869)
 func HashRule(r *Rule) string { return CanonicalHash(RuleCanonical(r)) }
 
 // HashInvariant returns the unit hash of an invariant text.
@@ -163,6 +164,7 @@ func HashErrorCase(ec ErrorCase) string {
 
 // UnitHashes returns the hash of each invariant, scenario and error case
 // keyed by its short suffix such as I1, S1 or E1.
+// @implements(MDL-HASH-002#c5fb3b42)
 func UnitHashes(r *Rule) map[string]string {
 	out := map[string]string{}
 	for _, u := range r.invariants {
@@ -231,6 +233,7 @@ func GlossaryCanonical(terms []string, g Glossary) (any, error) {
 }
 
 // GlossaryHash returns the glossary hash of the terms listed by a rule.
+// @implements(MDL-HASH-004#599a9df4)
 func GlossaryHash(terms []string, g Glossary) (string, error) {
 	canonical, err := GlossaryCanonical(terms, g)
 	if err != nil {

@@ -151,6 +151,7 @@ type CheckFinding struct {
 type CheckReport struct {
 	OK       bool
 	Findings []CheckFinding
+	Warnings []CheckFinding
 }
 
 type ReadyReason struct {
@@ -217,6 +218,54 @@ type VerifyReport struct {
 	MalformedCount  int
 	OrphanCount     int
 	DeprecatedCount int
+}
+
+type TagUsage struct {
+	Kind        string
+	File        string
+	Line        int
+	Status      string
+	Hash        string
+	CurrentHash string
+}
+
+type UnitMapping struct {
+	ID          string
+	Suffix      string
+	Kind        string
+	Description string
+	Verify      []string
+	Hash        string
+	Tags        []TagUsage
+}
+
+type RuleMapping struct {
+	ID        string
+	Domain    string
+	Title     string
+	Status    string
+	Rev       int
+	Traceable bool
+	Hash      string
+	Ingresses []string
+	Tags      []TagUsage
+	Units     []UnitMapping
+}
+
+type IngressMapping struct {
+	ID          string
+	IngressKind string
+	Operation   string
+	Actor       string
+	Status      string
+	Hash        string
+	Rules       []string
+	Tags        []TagUsage
+}
+
+type MappingReport struct {
+	Rules     []RuleMapping
+	Ingresses []IngressMapping
 }
 
 type RewrittenTag struct {
@@ -369,5 +418,6 @@ type CommentResolveInput struct {
 type ServeInput struct {
 	Addr    string
 	Token   string
+	NoToken bool
 	OnReady func(url, token string)
 }

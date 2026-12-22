@@ -90,6 +90,7 @@ type checkFindingDTO struct {
 type checkDTO struct {
 	OK       bool              `json:"ok"`
 	Findings []checkFindingDTO `json:"findings"`
+	Warnings []checkFindingDTO `json:"warnings"`
 }
 
 type hashDTO struct {
@@ -164,6 +165,54 @@ type verifyDTO struct {
 	MalformedCount  int                 `json:"malformed_count"`
 	OrphanCount     int                 `json:"orphan_count"`
 	DeprecatedCount int                 `json:"deprecated_count"`
+}
+
+type tagUsageDTO struct {
+	Kind        string `json:"kind"`
+	File        string `json:"file"`
+	Line        int    `json:"line"`
+	Status      string `json:"status"`
+	Hash        string `json:"hash,omitempty"`
+	CurrentHash string `json:"current_hash,omitempty"`
+}
+
+type unitMappingDTO struct {
+	ID          string        `json:"id"`
+	Suffix      string        `json:"suffix"`
+	Kind        string        `json:"kind"`
+	Description string        `json:"description,omitempty"`
+	Verify      []string      `json:"verify"`
+	Hash        string        `json:"hash"`
+	Tags        []tagUsageDTO `json:"tags"`
+}
+
+type ruleMappingDTO struct {
+	ID        string           `json:"id"`
+	Domain    string           `json:"domain"`
+	Title     string           `json:"title"`
+	Status    string           `json:"status"`
+	Rev       int              `json:"rev"`
+	Traceable bool             `json:"traceable"`
+	Hash      string           `json:"hash"`
+	Ingresses []string         `json:"ingresses"`
+	Tags      []tagUsageDTO    `json:"tags"`
+	Units     []unitMappingDTO `json:"units"`
+}
+
+type ingressMappingDTO struct {
+	ID          string        `json:"id"`
+	IngressKind string        `json:"ingress_kind"`
+	Operation   string        `json:"operation"`
+	Actor       string        `json:"actor"`
+	Status      string        `json:"status"`
+	Hash        string        `json:"hash"`
+	Rules       []string      `json:"rules"`
+	Tags        []tagUsageDTO `json:"tags"`
+}
+
+type mappingReportDTO struct {
+	Rules     []ruleMappingDTO    `json:"rules"`
+	Ingresses []ingressMappingDTO `json:"ingresses"`
 }
 
 type rewrittenDTO struct {

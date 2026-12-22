@@ -1,34 +1,26 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: CLI-CHK-001
 domain: cli
 title: The check command validates each tropis document and reference
-status: draft
-rev: 1
-statement: >-
-  The check command validates each YAML document in the tropis root against its
-  JSON schema. It also verifies cross-document consistency. It reports each
-  problem in one run and exits non-zero when a problem exists.
-terms: [Subcommand, Report format, Exit code]
+status: validated
+rev: 2
+validated_hash: a7b95778
+glossary_hash: 2accf535
+statement: The check command validates each YAML document in the tropis root against its JSON schema. It also verifies cross-document consistency. It reports each problem in one run and exits non-zero when a problem exists. It writes a warning when an active rule is not validated. A warning does not fail check.
+terms:
+  - Subcommand
+  - Report format
+  - Exit code
 invariants:
   - id: CLI-CHK-001.I1
-    text: >-
-      check validates each domain, glossary, rule, ingress point, decision
-      record, inbox item and comment against its JSON schema. The schema rejects
-      additional properties.
+    text: check validates each domain, glossary, rule, ingress point, decision record, inbox item and comment against its JSON schema. The schema rejects additional properties.
   - id: CLI-CHK-001.I2
-    text: >-
-      check verifies unique identifiers, domain ownership, domain prefixes,
-      glossary term usage and verify kinds declared in config.tags. It verifies
-      link targets, ingress references and authorization, inbox and comment
-      targets, decision supersedes references and validated hash and glossary
-      hash consistency.
+    text: check verifies unique identifiers, domain ownership, domain prefixes, glossary term usage and verify kinds declared in config.tags. It verifies link targets, ingress references and authorization, inbox and comment targets, decision supersedes references and validated hash and glossary hash consistency.
   - id: CLI-CHK-001.I3
-    text: >-
-      check reports all findings in one run. It prints compact JSON by default
-      and Markdown with --format md. It exits 1 when at least one problem
-      exists.
+    text: check reports all findings in one run. It prints compact JSON by default and Markdown with --format md. It exits 1 when at least one problem exists.
   - id: CLI-CHK-001.I4
     text: check does not scan source code. verify checks traceability of code and tests.
+  - id: CLI-CHK-001.I5
+    text: check writes one warning when at least one non-deprecated rule has status draft. The warning code is NO_VALIDATED_RULES when no active rule is validated, and DRAFT_RULES otherwise. The warning gives the draft rule count and the active rule count. Warnings do not change the exit code.
 scenarios:
   - id: CLI-CHK-001.S1
     given: A consistent tropis repository.
@@ -50,6 +42,10 @@ scenarios:
     given: A validated rule has glossary_hash different from its current glossary hash.
     when: tropis check runs.
     then: The report has a glossary hash error that names the rule and the exit code is 1.
+  - id: CLI-CHK-001.S6
+    given: All non-deprecated rules have status draft.
+    when: tropis check runs.
+    then: The report has no error, the warning NO_VALIDATED_RULES, and the exit code is 0.
 errors:
   - id: CLI-CHK-001.E1
     when: The configuration file or a schema file is absent or unreadable.
@@ -61,9 +57,15 @@ errors:
     when: A validated rule has a missing or stale glossary_hash.
     response: check reports the rule identifier and exits 1.
 links:
-  - { type: depends_on, target: MDL-TERM-001 }
-  - { type: depends_on, target: MDL-HASH-003 }
-  - { type: depends_on, target: MDL-HASH-004 }
-  - { type: depends_on, target: MDL-ING-001 }
-  - { type: relates_to, target: TRC-REPORT-001 }
-  - { type: depends_on, target: CLI-OUT-001 }
+  - type: depends_on
+    target: MDL-TERM-001
+  - type: depends_on
+    target: MDL-HASH-003
+  - type: depends_on
+    target: MDL-HASH-004
+  - type: depends_on
+    target: MDL-ING-001
+  - type: relates_to
+    target: TRC-REPORT-001
+  - type: depends_on
+    target: CLI-OUT-001

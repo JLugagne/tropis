@@ -7,6 +7,7 @@ import (
 	v1 "github.com/JLugagne/tropis/pkg/web/http/v1"
 )
 
+// @implements(WEB-ADR-001#84aede7e)
 func (s *server) handleListDecisions(w http.ResponseWriter, r *http.Request) {
 	decisions, err := s.app.ListDecisions(r.Context())
 	if err != nil {
@@ -20,6 +21,7 @@ func (s *server) handleListDecisions(w http.ResponseWriter, r *http.Request) {
 	httpjson.Respond(w, r, http.StatusOK, out)
 }
 
+// @implements(WEB-IN-005#730889be)
 func (s *server) handleCreateDecision(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeBody[v1.DecisionCreateRequest](w, r)
 	if !ok {

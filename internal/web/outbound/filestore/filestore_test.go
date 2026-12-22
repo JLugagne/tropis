@@ -30,6 +30,7 @@ func etag(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// @test(WEB-FILE-001.S1#975892de, WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.S1#52a84624, WEB-SEC-001.E1#0b00cbb5)
 func TestListTropisAndRead(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "docs/specs/domains/a/rules/A-A-001.yaml", "id: A-A-001\n")
@@ -102,6 +103,7 @@ func TestListTropisAndRead(t *testing.T) {
 	}
 }
 
+// @test(WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.E1#0b00cbb5)
 func TestReadExternalSymlinkRejected(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
@@ -115,6 +117,7 @@ func TestReadExternalSymlinkRejected(t *testing.T) {
 	}
 }
 
+// @test(WEB-SEC-001.S9#6713621b, WEB-SEC-001.E5#59f0259f, WEB-SEC-001.E1#0b00cbb5)
 func TestSaveChecksETagAndWritesAtomically(t *testing.T) {
 	root := t.TempDir()
 	path := writeFile(t, root, "docs/specs/notes.txt", "old\n")

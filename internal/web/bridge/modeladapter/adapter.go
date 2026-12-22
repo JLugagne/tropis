@@ -55,8 +55,27 @@ func (a *Adapter) Snapshot(ctx context.Context) (*domain.Snapshot, error) {
 	}
 	for _, d := range ref.Domains {
 		out.Domains = append(out.Domains, d.Domain)
+		glossary := ref.GlossaryFor(d.Domain)
+		terms := make([]domain.Term, 0, len(glossary.Terms))
+		for _, entry := range glossary.Terms {
+			terms = append(terms, domain.Term{
+				Term:       entry.Term,
+				Definition: entry.Definition,
+				Not:        append([]string(nil), entry.Not...),
+			})
+		}
+		sort.Slice(terms, func(i, j int) bool { return terms[i].Term < terms[j].Term })
+		out.DomainDefs = append(out.DomainDefs, domain.DomainDef{
+			Domain:      d.Domain,
+			Prefix:      d.Prefix,
+			Title:       d.Title,
+			Description: d.Description,
+			DependsOn:   append([]string(nil), d.DependsOn...),
+			Glossary:    terms,
+		})
 	}
 	sort.Strings(out.Domains)
+	sort.Slice(out.DomainDefs, func(i, j int) bool { return out.DomainDefs[i].Domain < out.DomainDefs[j].Domain })
 	for _, rule := range ref.Rules {
 		out.Rules = append(out.Rules, convertRule(rule, ref))
 	}

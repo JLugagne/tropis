@@ -1,21 +1,26 @@
-/* Embedded single-page interface for the local specification server. */
+/* tropis (τρόπις) — Embedded single-page review interface (Vanilla JS, zero CDN) */
 (function () {
   'use strict';
 
   var TOKEN_KEY = 'spec_review_token';
+  var THEME_KEY = 'tropis_theme';
   var app = document.getElementById('app');
   var tooltipEl = document.getElementById('term-tooltip');
   var toastRegion = document.getElementById('toast-region');
 
   var state = {
     token: '',
+    reviewAuthRequired: true,
+    theme: 'auto',
     seq: 0,
     dialogSeq: 0,
-    idSeq: 0
+    idSeq: 0,
+    queue: null, // { kind: 'rule'|'decision'|'inbox', ids: [...] }
+    fileDirty: false
   };
 
   // ---------------------------------------------------------------------------
-  // Escaping and small helpers
+  // Escaping, clipboard & small helpers
   // ---------------------------------------------------------------------------
 
   var ESC_MAP = {
@@ -41,6 +46,53 @@
     if (!error) return 'Unknown error.';
     if (error.message) return String(error.message);
     return String(error);
+  }
+
+  function fallbackCopyText(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  function flashCopyButton(btn) {
+    if (!btn || !btn.isConnected) return;
+    if (btn._copyTimer) window.clearTimeout(btn._copyTimer);
+    if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent || '';
+    btn.classList.add('is-copied');
+    btn.textContent = 'Copied \u2713';
+    btn._copyTimer = window.setTimeout(function () {
+      btn.classList.remove('is-copied');
+      if (btn.dataset.origLabel != null) btn.textContent = btn.dataset.origLabel;
+      btn._copyTimer = null;
+    }, 1400);
+  }
+
+  function copyToClipboard(text, triggerBtn) {
+    var value = String(text == null ? '' : text);
+    function onCopied() {
+      flashCopyButton(triggerBtn);
+      showToast('Copied: ' + value, 'success');
+    }
+    function onFallback() {
+      if (fallbackCopyText(value)) onCopied();
+      else showToast('Could not copy to clipboard.', 'error');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(value).then(onCopied).catch(onFallback);
+    }
+    onFallback();
+    return Promise.resolve();
   }
 
   function showErrorIn(el, error, prefix) {
@@ -90,7 +142,7 @@
     toastRegion.appendChild(node);
     window.setTimeout(function () {
       if (node.parentNode) node.parentNode.removeChild(node);
-    }, type === 'error' ? 7000 : 4500);
+    }, type === 'error' ? 7000 : 4000);
   }
 
   function withQuery(path, params) {
@@ -122,9 +174,42 @@
     }
   }
 
+  function hashChipHtml(value, emptyLabel) {
+    if (!value) return '<span class="muted">' + esc(emptyLabel || 'Not set') + '</span>';
+    return '<button type="button" class="hash-chip" data-copy="' + esc(value) + '" title="Copy hash">' +
+      esc(value) + '</button>';
+  }
+
   // ---------------------------------------------------------------------------
-  // Token storage
+  // Theme & Token storage
   // ---------------------------------------------------------------------------
+
+  function applyTheme(mode) {
+    state.theme = mode || 'auto';
+    if (state.theme === 'light' || state.theme === 'dark') {
+      document.documentElement.setAttribute('data-theme', state.theme);
+    } else {
+      document.documentElement.removeAttribute('data-theme');
+    }
+    try {
+      if (state.theme === 'auto') window.localStorage.removeItem(THEME_KEY);
+      else window.localStorage.setItem(THEME_KEY, state.theme);
+    } catch (e) {}
+    var btn = document.getElementById('theme-button');
+    if (btn) {
+      btn.textContent = 'Theme: ' + state.theme;
+      btn.setAttribute('aria-label', 'Color theme: ' + state.theme + '. Click to switch.');
+    }
+  }
+
+  function readStoredTheme() {
+    try {
+      var v = window.localStorage.getItem(THEME_KEY);
+      return (v === 'light' || v === 'dark') ? v : 'auto';
+    } catch (e) {
+      return 'auto';
+    }
+  }
 
   function readStoredToken() {
     try {
@@ -137,8 +222,22 @@
   function updateTokenButton() {
     var button = document.getElementById('token-button');
     if (!button) return;
+    if (!state.reviewAuthRequired) {
+      button.classList.add('is-set');
+      var noTokLabel = button.querySelector('.token-label');
+      if (noTokLabel) noTokLabel.textContent = 'No token (--no-token)';
+      else button.textContent = 'Review token: disabled';
+      button.setAttribute('aria-label', 'Review token authentication is disabled (--no-token on loopback).');
+      return;
+    }
     var hasToken = !!state.token;
-    button.textContent = hasToken ? 'Review token: set' : 'Review token: not set';
+    button.classList.toggle('is-set', hasToken);
+    var label = button.querySelector('.token-label');
+    if (label) {
+      label.textContent = hasToken ? 'Token active' : 'Set token';
+    } else {
+      button.textContent = hasToken ? 'Review token: set' : 'Review token: not set';
+    }
     button.setAttribute('aria-label', hasToken
       ? 'Review token is set for this session. Select to change it.'
       : 'Review token is not set. Select to enter it.');
@@ -148,14 +247,9 @@
     var token = value ? String(value) : '';
     state.token = token;
     try {
-      if (token) {
-        window.sessionStorage.setItem(TOKEN_KEY, token);
-      } else {
-        window.sessionStorage.removeItem(TOKEN_KEY);
-      }
-    } catch (error) {
-      // Session storage can be blocked. Keep the token in memory only.
-    }
+      if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
+      else window.sessionStorage.removeItem(TOKEN_KEY);
+    } catch (error) {}
     updateTokenButton();
   }
 
@@ -195,6 +289,14 @@
     } catch (error) {
       throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the local server. Check that tropis serve is running.');
     }
+    var reviewAuth = response.headers && response.headers.get ? response.headers.get('X-Tropis-Review-Auth') : null;
+    if (reviewAuth === 'none' || reviewAuth === 'required') {
+      var required = reviewAuth !== 'none';
+      if (state.reviewAuthRequired !== required) {
+        state.reviewAuthRequired = required;
+        updateTokenButton();
+      }
+    }
     var payload = null;
     try {
       var text = await response.text();
@@ -224,21 +326,25 @@
     var backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
     var modal = document.createElement('div');
-    modal.className = 'modal';
+    modal.className = 'modal' + (opts.modalClass ? ' ' + opts.modalClass : '');
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     var titleId = 'dialog-title-' + String(++state.dialogSeq);
     modal.setAttribute('aria-labelledby', titleId);
-    var heading = document.createElement('h2');
-    heading.id = titleId;
-    heading.textContent = title;
+
+    if (title) {
+      var heading = document.createElement('h2');
+      heading.id = titleId;
+      heading.textContent = title;
+      modal.appendChild(heading);
+    }
+
     var body = document.createElement('div');
-    body.className = 'modal-body';
+    body.className = opts.rawBody ? '' : 'modal-body';
     var footer = document.createElement('div');
     footer.className = 'modal-footer';
-    modal.appendChild(heading);
     modal.appendChild(body);
-    modal.appendChild(footer);
+    if (!opts.noFooter) modal.appendChild(footer);
     backdrop.appendChild(modal);
 
     var closed = false;
@@ -258,10 +364,7 @@
       }
       if (event.key !== 'Tab') return;
       var items = focusableItems();
-      if (!items.length) {
-        event.preventDefault();
-        return;
-      }
+      if (!items.length) { event.preventDefault(); return; }
       var first = items[0];
       var last = items[items.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -279,7 +382,7 @@
       document.removeEventListener('keydown', onKeyDown, true);
       if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
       if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
-        try { previouslyFocused.focus(); } catch (error) { /* ignore focus restore errors */ }
+        try { previouslyFocused.focus(); } catch (error) {}
       }
       if (typeof opts.onClose === 'function') opts.onClose();
     }
@@ -290,15 +393,7 @@
     document.addEventListener('keydown', onKeyDown, true);
     document.body.appendChild(backdrop);
 
-    var initial = modal.querySelector('input, select, textarea, button');
-    if (initial) initial.focus();
-
-    return {
-      body: body,
-      footer: footer,
-      modal: modal,
-      close: close
-    };
+    return { body: body, footer: footer, modal: modal, close: close };
   }
 
   function askConfirm(options) {
@@ -312,12 +407,7 @@
         resolve(value);
       }
       dialog = openDialog(options.title, {
-        onClose: function () {
-          if (!settled) {
-            settled = true;
-            resolve(false);
-          }
-        }
+        onClose: function () { if (!settled) { settled = true; resolve(false); } }
       });
       var message = document.createElement('p');
       message.className = 'pre-wrap';
@@ -354,12 +444,7 @@
         resolve(value);
       }
       dialog = openDialog(options.title, {
-        onClose: function () {
-          if (!settled) {
-            settled = true;
-            resolve(null);
-          }
-        }
+        onClose: function () { if (!settled) { settled = true; resolve(null); } }
       });
       var message = document.createElement('p');
       message.className = 'pre-wrap';
@@ -376,7 +461,7 @@
       textarea.id = fieldId;
       textarea.rows = 4;
       textarea.required = true;
-      textarea.value = '';
+      textarea.placeholder = 'Explain what needs to change...';
       field.appendChild(label);
       field.appendChild(textarea);
       dialog.body.appendChild(field);
@@ -422,12 +507,7 @@
         resolve(value);
       }
       dialog = openDialog('Terminal review token', {
-        onClose: function () {
-          if (!settled) {
-            settled = true;
-            resolve(null);
-          }
-        }
+        onClose: function () { if (!settled) { settled = true; resolve(null); } }
       });
 
       if (promptMessage) {
@@ -448,12 +528,12 @@
       input.type = 'password';
       input.autocomplete = 'off';
       input.spellcheck = false;
-      input.value = '';
+      input.placeholder = 'Paste token from tropis serve output';
       field.appendChild(label);
       field.appendChild(input);
       var hint = document.createElement('span');
       hint.className = 'field-hint';
-      hint.textContent = 'The token is in the terminal output of tropis serve. It stays in this tab session only.';
+      hint.textContent = 'Stored in sessionStorage for this tab only.';
       field.appendChild(hint);
       dialog.body.appendChild(field);
 
@@ -472,6 +552,20 @@
         finish(value);
       }
 
+      if (state.token) {
+        var clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'button button-quiet';
+        clearBtn.textContent = 'Clear token';
+        clearBtn.style.marginRight = 'auto';
+        clearBtn.addEventListener('click', function () {
+          storeToken('');
+          showToast('Review token cleared from this tab.', 'info');
+          finish(null);
+        });
+        dialog.footer.appendChild(clearBtn);
+      }
+
       var cancelButton = document.createElement('button');
       cancelButton.type = 'button';
       cancelButton.className = 'button';
@@ -485,10 +579,7 @@
       saveButton.addEventListener('click', submit);
 
       input.addEventListener('keydown', function (event) {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          submit();
-        }
+        if (event.key === 'Enter') { event.preventDefault(); submit(); }
       });
 
       dialog.footer.appendChild(cancelButton);
@@ -499,15 +590,26 @@
 
   async function ensureToken(promptMessage) {
     if (state.token) return state.token;
-    return askToken(promptMessage || 'This review action needs the terminal review token that tropis serve prints.');
+    return askToken(promptMessage || 'This review action needs the terminal review token printed by tropis serve.');
   }
 
   async function performReview(requestFn) {
-    var attempt;
-    for (attempt = 0; attempt < 3; attempt += 1) {
+    if (!state.reviewAuthRequired) {
+      try {
+        var directValue = await requestFn('');
+        return { cancelled: false, value: directValue };
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 401)) {
+          throw error;
+        }
+        state.reviewAuthRequired = true;
+        updateTokenButton();
+      }
+    }
+    for (var attempt = 0; attempt < 3; attempt += 1) {
       var prompt = attempt > 0
         ? 'The review token was refused. Enter the terminal review token again.'
-        : 'This review action needs the terminal review token that tropis serve prints.';
+        : 'This review action needs the terminal review token printed by tropis serve.';
       var token = await ensureToken(prompt);
       if (!token) return { cancelled: true };
       try {
@@ -526,7 +628,310 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Badges, links and shared markup
+  // Global Quick Search / Command Palette (Cmd+K / Ctrl+K)
+  // ---------------------------------------------------------------------------
+
+  async function openCommandPalette() {
+    var dialog = openDialog('', { modalClass: 'palette-modal', rawBody: true, noFooter: true });
+    dialog.body.innerHTML =
+      '<div class="palette-input-wrap">' +
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
+          '<circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path>' +
+        '</svg>' +
+        '<input type="search" id="palette-input" class="palette-input" placeholder="Search rules, decisions, inbox, ingress, files..." autocomplete="off">' +
+        '<kbd class="kbd">ESC</kbd>' +
+      '</div>' +
+      '<div id="palette-results" class="palette-results"><p class="empty-state" style="padding:1rem">Loading index...</p></div>' +
+      '<div class="palette-footer"><span>↑↓ navigate &middot; Enter open</span><span id="palette-count"></span></div>';
+
+    var input = dialog.body.querySelector('#palette-input');
+    var resultsEl = dialog.body.querySelector('#palette-results');
+    var countEl = dialog.body.querySelector('#palette-count');
+    input.focus();
+
+    var entries = [];
+    var filtered = [];
+    var activeIdx = 0;
+
+    function renderMatches() {
+      var q = input.value.trim().toLowerCase();
+      filtered = entries.filter(function (e) {
+        if (!q) return true;
+        return e.haystack.indexOf(q) !== -1;
+      }).slice(0, 40);
+      if (activeIdx >= filtered.length) activeIdx = 0;
+      if (countEl) countEl.textContent = String(filtered.length) + ' matches';
+      if (!filtered.length) {
+        resultsEl.innerHTML = '<p class="empty-state" style="padding:1rem">No matching documents or files.</p>';
+        return;
+      }
+      resultsEl.innerHTML = filtered.map(function (item, idx) {
+        return '<button type="button" class="palette-item' + (idx === activeIdx ? ' is-active' : '') + '" data-idx="' + idx + '">' +
+          '<span class="palette-item-main">' +
+            '<span class="badge badge-neutral">' + esc(item.group) + '</span>' +
+            '<span class="mono" style="font-weight:650">' + esc(item.id) + '</span>' +
+            '<span class="palette-item-title muted">' + esc(item.title) + '</span>' +
+          '</span>' +
+          (item.badgeHtml || '') +
+        '</button>';
+      }).join('');
+    }
+
+    function openSelected() {
+      var item = filtered[activeIdx];
+      if (!item) return;
+      dialog.close();
+      window.location.hash = item.href;
+    }
+
+    input.addEventListener('input', function () { activeIdx = 0; renderMatches(); });
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (filtered.length) { activeIdx = (activeIdx + 1) % filtered.length; renderMatches(); }
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (filtered.length) { activeIdx = (activeIdx - 1 + filtered.length) % filtered.length; renderMatches(); }
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        openSelected();
+      }
+    });
+
+    resultsEl.addEventListener('click', function (event) {
+      var btn = event.target.closest('.palette-item');
+      if (!btn) return;
+      activeIdx = Number(btn.getAttribute('data-idx')) || 0;
+      openSelected();
+    });
+
+    try {
+      var res = await Promise.all([
+        api('/api/domains').catch(function () { return []; }),
+        api('/api/rules').catch(function () { return []; }),
+        api('/api/decisions').catch(function () { return []; }),
+        api('/api/inbox').catch(function () { return []; }),
+        api('/api/ingresses').catch(function () { return []; }),
+        api('/api/files').catch(function () { return { files: [] }; })
+      ]);
+      entries.push({
+        group: 'View', id: 'report', title: 'Implementation status report (code & test coverage)', href: '#/report',
+        badgeHtml: '<span class="badge badge-ok">report</span>',
+        haystack: 'report implementation status coverage tags'
+      });
+      (res[0] || []).forEach(function (dom) {
+        entries.push({
+          group: 'Domain', id: dom.domain, title: (dom.prefix ? '[' + dom.prefix + '] ' : '') + (dom.title || ''), href: '#/domains/' + encodeURIComponent(dom.domain),
+          badgeHtml: '<span class="chip">' + esc(dom.rules_validated || 0) + '/' + esc(dom.rules_total || 0) + '</span>',
+          haystack: ('domain ' + dom.domain + ' ' + (dom.prefix || '') + ' ' + (dom.title || '')).toLowerCase()
+        });
+      });
+      (res[1] || []).forEach(function (r) {
+        entries.push({
+          group: 'Rule', id: r.id, title: r.title || '', href: '#/rules/' + encodeURIComponent(r.id),
+          badgeHtml: ruleStatusBadge(r),
+          haystack: (r.id + ' ' + (r.title || '') + ' ' + (r.domain || '') + ' ' + (r.status || '')).toLowerCase()
+        });
+      });
+      (res[2] || []).forEach(function (d) {
+        entries.push({
+          group: String(d.kind || 'ADR').toUpperCase(), id: d.id, title: d.title || '', href: '#/decisions/' + encodeURIComponent(d.id),
+          badgeHtml: decisionStatusBadge(d),
+          haystack: (d.id + ' ' + (d.title || '') + ' ' + (d.status || '')).toLowerCase()
+        });
+      });
+      (res[3] || []).forEach(function (i) {
+        entries.push({
+          group: 'Inbox', id: i.id, title: i.title || '', href: '#/inbox/' + encodeURIComponent(i.id),
+          badgeHtml: inboxStatusBadge(i.status),
+          haystack: (i.id + ' ' + (i.title || '') + ' ' + (i.kind || '') + ' ' + (i.status || '')).toLowerCase()
+        });
+      });
+      (res[4] || []).forEach(function (g) {
+        entries.push({
+          group: 'Ingress', id: g.id, title: g.operation || '', href: '#/ingresses/' + encodeURIComponent(g.id),
+          badgeHtml: kindBadge(g.kind),
+          haystack: (g.id + ' ' + (g.operation || '') + ' ' + (g.domain || '')).toLowerCase()
+        });
+      });
+      ((res[5] && res[5].files) || []).forEach(function (f) {
+        entries.push({
+          group: 'File', id: baseName(f.path), title: f.path, href: '#/files?path=' + encodeURIComponent(f.path),
+          badgeHtml: f.kind ? kindBadge(f.kind) : '',
+          haystack: String(f.path || '').toLowerCase()
+        });
+      });
+      renderMatches();
+    } catch (error) {
+      resultsEl.innerHTML = '<p class="empty-state" style="padding:1rem">Could not load search index.</p>';
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reusable creation modals (Inbox item & Decision record)
+  // ---------------------------------------------------------------------------
+
+  function optionsHtml(values, labels, selected) {
+    return values.map(function (value) {
+      return '<option value="' + esc(value) + '"' + (String(value) === String(selected) ? ' selected' : '') + '>' +
+        esc(labels[value]) + '</option>';
+    }).join('');
+  }
+
+  function openNewInboxModal(defaultTarget) {
+    var dialog = openDialog('Open a new inbox item');
+    var kindLabels = {
+      question: 'question',
+      missing_rule: 'missing_rule',
+      contradiction: 'contradiction',
+      change_request: 'change_request',
+      suspect_link: 'suspect_link'
+    };
+
+    dialog.body.innerHTML =
+      '<form class="form" id="modal-inbox-form" novalidate>' +
+        '<div class="form-grid">' +
+          '<div class="field"><label for="m-inbox-kind">Kind</label>' +
+            '<select id="m-inbox-kind">' + optionsHtml(Object.keys(kindLabels), kindLabels, 'question') + '</select></div>' +
+          '<div class="field"><label for="m-inbox-assigned">Assigned owner</label>' +
+            '<select id="m-inbox-assigned">' + optionsHtml(['human', 'agent'], { human: 'human', agent: 'agent' }, 'human') + '</select></div>' +
+        '</div>' +
+        '<div class="field"><label for="m-inbox-title">Title</label>' +
+          '<input type="text" id="m-inbox-title" required maxlength="200" placeholder="Short summary of the question or change"></div>' +
+        '<div class="field"><label for="m-inbox-target">Target document identifiers</label>' +
+          '<input type="text" id="m-inbox-target" required value="' + esc(defaultTarget || '') + '" placeholder="MDL-ID-001, ADR-0004">' +
+          '<span class="field-hint">Separate multiple identifiers with commas or spaces.</span></div>' +
+        '<div class="checkbox-field">' +
+          '<input type="checkbox" id="m-inbox-blocking" checked>' +
+          '<label for="m-inbox-blocking">Blocking item (blocks agent implementation until resolved)</label>' +
+        '</div>' +
+        '<div class="field"><label for="m-inbox-text">Details</label>' +
+          '<textarea id="m-inbox-text" rows="3" placeholder="Describe the question, contradiction or requested change."></textarea></div>' +
+        '<div class="form-feedback" id="m-inbox-feedback"></div>' +
+      '</form>';
+
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'button';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', dialog.close);
+
+    var submitBtn = document.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.className = 'button button-primary';
+    submitBtn.textContent = 'Open item';
+
+    async function handleSubmit() {
+      var titleInput = dialog.body.querySelector('#m-inbox-title');
+      var targetInput = dialog.body.querySelector('#m-inbox-target');
+      var feedback = dialog.body.querySelector('#m-inbox-feedback');
+      var title = titleInput.value.trim();
+      var targets = targetInput.value.split(/[\s,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+      clearFeedback(feedback);
+      if (!title) { showErrorIn(feedback, { message: 'A title is required.' }); titleInput.focus(); return; }
+      if (!targets.length) { showErrorIn(feedback, { message: 'At least one target identifier is required.' }); targetInput.focus(); return; }
+      submitBtn.disabled = true;
+      try {
+        var created = await api('/api/inbox', {
+          method: 'POST',
+          body: {
+            kind: dialog.body.querySelector('#m-inbox-kind').value,
+            target: targets,
+            blocking: dialog.body.querySelector('#m-inbox-blocking').checked,
+            assigned_to: dialog.body.querySelector('#m-inbox-assigned').value,
+            opened_by: 'human',
+            title: title,
+            text: dialog.body.querySelector('#m-inbox-text').value
+          }
+        });
+        dialog.close();
+        showToast('Inbox item ' + created.id + ' opened.', 'success');
+        refreshNavCounts();
+        window.location.hash = '#/inbox/' + encodeURIComponent(created.id);
+      } catch (error) {
+        showErrorIn(feedback, error, 'Could not open inbox item.');
+        submitBtn.disabled = false;
+      }
+    }
+
+    submitBtn.addEventListener('click', handleSubmit);
+    dialog.body.querySelector('#modal-inbox-form').addEventListener('submit', function (e) { e.preventDefault(); handleSubmit(); });
+    dialog.footer.appendChild(cancelBtn);
+    dialog.footer.appendChild(submitBtn);
+    dialog.body.querySelector('#m-inbox-title').focus();
+  }
+
+  function openNewDecisionModal() {
+    var dialog = openDialog('Create a decision record');
+    dialog.body.innerHTML =
+      '<form class="form" id="modal-decision-form" novalidate>' +
+        '<div class="field"><label for="m-dec-kind">Kind</label>' +
+          '<select id="m-dec-kind">' + optionsHtml(['adr', 'tdr'], { adr: 'ADR (Architecture Decision Record)', tdr: 'TDR (Technical Design Record)' }, 'adr') + '</select></div>' +
+        '<div class="field"><label for="m-dec-title">Title</label>' +
+          '<input type="text" id="m-dec-title" required maxlength="200" placeholder="Short imperative decision statement"></div>' +
+        '<div class="form-feedback" id="m-dec-feedback"></div>' +
+      '</form>';
+
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'button';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', dialog.close);
+
+    var submitBtn = document.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.className = 'button button-primary';
+    submitBtn.textContent = 'Create decision';
+
+    async function handleSubmit() {
+      var titleInput = dialog.body.querySelector('#m-dec-title');
+      var feedback = dialog.body.querySelector('#m-dec-feedback');
+      var title = titleInput.value.trim();
+      clearFeedback(feedback);
+      if (!title) { showErrorIn(feedback, { message: 'A title is required.' }); titleInput.focus(); return; }
+      submitBtn.disabled = true;
+      try {
+        var created = await api('/api/decisions', {
+          method: 'POST',
+          body: { kind: dialog.body.querySelector('#m-dec-kind').value, title: title }
+        });
+        dialog.close();
+        showToast('Decision ' + created.id + ' created.', 'success');
+        refreshNavCounts();
+        window.location.hash = '#/decisions/' + encodeURIComponent(created.id);
+      } catch (error) {
+        showErrorIn(feedback, error, 'Could not create decision record.');
+        submitBtn.disabled = false;
+      }
+    }
+
+    submitBtn.addEventListener('click', handleSubmit);
+    dialog.body.querySelector('#modal-decision-form').addEventListener('submit', function (e) { e.preventDefault(); handleSubmit(); });
+    dialog.footer.appendChild(cancelBtn);
+    dialog.footer.appendChild(submitBtn);
+    dialog.body.querySelector('#m-dec-title').focus();
+  }
+
+  async function openYamlForDocument(id) {
+    try {
+      var res = await api('/api/files');
+      var files = (res && Array.isArray(res.files)) ? res.files : [];
+      var suffix = '/' + id + '.yaml';
+      var match = files.find(function (f) {
+        return f && f.path && (f.path === id + '.yaml' || f.path.slice(-suffix.length) === suffix);
+      });
+      if (!match) {
+        showToast('YAML file for ' + id + ' not found.', 'error');
+        return;
+      }
+      window.location.hash = '#/files?path=' + encodeURIComponent(match.path);
+    } catch (error) {
+      showToast('Could not locate YAML file: ' + errorMessage(error), 'error');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Badges, links & sequential queue helpers
   // ---------------------------------------------------------------------------
 
   function blockingBadge(isBlocking) {
@@ -567,12 +972,7 @@
 
   function inboxStatusBadge(status) {
     var value = String(status || '').toLowerCase();
-    var map = {
-      open: 'badge-open',
-      answered: 'badge-answered',
-      resolved: 'badge-resolved',
-      wontfix: 'badge-wontfix'
-    };
+    var map = { open: 'badge-open', answered: 'badge-answered', resolved: 'badge-resolved', wontfix: 'badge-wontfix' };
     return '<span class="badge ' + (map[value] || 'badge-neutral') + '">' + esc(value || 'unknown') + '</span>';
   }
 
@@ -603,32 +1003,22 @@
 
   function documentRoute(target) {
     var value = String(target == null ? '' : target);
-    if (/^(ADR|TDR)-\d+$/.test(value)) {
-      return '#/decisions/' + encodeURIComponent(value);
-    }
-    if (/^[A-Z]{2,4}-IN-\d{3}$/.test(value)) {
-      return '#/ingresses/' + encodeURIComponent(value);
-    }
-    if (/^[A-Z]{2,4}-[A-Z]{2,6}-\d{3}$/.test(value)) {
-      return '#/rules/' + encodeURIComponent(value);
-    }
+    if (/^(ADR|TDR)-\d+$/.test(value)) return '#/decisions/' + encodeURIComponent(value);
+    if (/^[A-Z]{2,4}-IN-\d{3}$/.test(value)) return '#/ingresses/' + encodeURIComponent(value);
+    if (/^[A-Z]{2,4}-[A-Z]{2,6}-\d{3}$/.test(value)) return '#/rules/' + encodeURIComponent(value);
+    if (/^INB-\d+$/.test(value)) return '#/inbox/' + encodeURIComponent(value);
     return null;
   }
 
   function documentLink(target) {
     var route = documentRoute(target);
     if (!route) return '<span class="mono">' + esc(target) + '</span>';
-    return '<a href="' + esc(route) + '">' + esc(target) + '</a>';
+    return '<a class="mono" href="' + esc(route) + '">' + esc(target) + '</a>';
   }
 
   function commentTargetRoute(target) {
     var value = String(target == null ? '' : target);
-    if (value.indexOf('file:') === 0) {
-      return '#/files?path=' + encodeURIComponent(value.slice(5));
-    }
-    if (/^INB-\d+$/.test(value)) {
-      return '#/inbox/' + encodeURIComponent(value);
-    }
+    if (value.indexOf('file:') === 0) return '#/files?path=' + encodeURIComponent(value.slice(5));
     return documentRoute(value);
   }
 
@@ -636,7 +1026,7 @@
     var value = String(target == null ? '' : target);
     var route = commentTargetRoute(value);
     if (!route) return '<span class="mono">' + esc(value) + '</span>';
-    return '<a href="' + esc(route) + '">' + esc(value) + '</a>';
+    return '<a class="mono" href="' + esc(route) + '">' + esc(value) + '</a>';
   }
 
   function fileLocationLink(file, line) {
@@ -649,43 +1039,69 @@
     return '<a class="mono location-link" href="' + esc(route) + '">' + esc(label) + '</a>';
   }
 
+  function queueNeighbors(kind, currentId) {
+    if (!state.queue || state.queue.kind !== kind || !Array.isArray(state.queue.ids)) return null;
+    var idx = state.queue.ids.indexOf(currentId);
+    if (idx === -1) return null;
+    return {
+      index: idx,
+      total: state.queue.ids.length,
+      prev: idx > 0 ? state.queue.ids[idx - 1] : null,
+      next: idx + 1 < state.queue.ids.length ? state.queue.ids[idx + 1] : null
+    };
+  }
+
+  function queueRouteFor(kind, id) {
+    if (kind === 'rule') return '#/rules/' + encodeURIComponent(id);
+    if (kind === 'decision') return '#/decisions/' + encodeURIComponent(id);
+    if (kind === 'inbox') return '#/inbox/' + encodeURIComponent(id);
+    return '#/overview';
+  }
+
+  function breadcrumbWithQueueHtml(backHref, backLabel, kind, currentId) {
+    var q = queueNeighbors(kind, currentId);
+    var qHtml = '';
+    if (q) {
+      var prevBtn = q.prev
+        ? '<a class="button button-small button-quiet" id="queue-prev" href="' + esc(queueRouteFor(kind, q.prev)) + '">&larr; Prev</a>'
+        : '<button type="button" class="button button-small button-quiet" disabled>&larr; Prev</button>';
+      var nextBtn = q.next
+        ? '<a class="button button-small button-quiet" id="queue-next" href="' + esc(queueRouteFor(kind, q.next)) + '">Next &rarr;</a>'
+        : '<button type="button" class="button button-small button-quiet" disabled>Next &rarr;</button>';
+      qHtml = '<div class="queue-bar" aria-label="Review queue">' +
+        prevBtn +
+        '<span class="queue-pos">' + esc(q.index + 1) + ' / ' + esc(q.total) + '</span>' +
+        nextBtn +
+      '</div>';
+    }
+    return '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="' + esc(backHref) + '">&larr; ' + esc(backLabel) + '</a>' + qHtml + '</nav>';
+  }
+
   function renderErrorPage(error, route) {
     var status = error && error.status ? error.status : 0;
     var heading = status === 404 ? 'Not found' : (status === 0 ? 'Connection error' : 'Could not load view');
     var routeLabel = (route && route.parts && route.parts.length) ? route.parts.join(' / ') : 'overview';
     app.innerHTML =
-      '<div class="stack">' +
-        '<div class="card error-page">' +
-          '<h1>' + esc(heading) + '</h1>' +
-          '<div id="error-page-detail"></div>' +
-          '<div class="form-actions" style="margin-top:0.8rem">' +
-            '<button type="button" class="button" id="error-retry">Retry</button>' +
-            '<a class="button" href="#/overview">Go to overview</a>' +
-          '</div>' +
+      '<div class="stack"><div class="card">' +
+        '<h1>' + esc(heading) + '</h1>' +
+        '<div id="error-page-detail"></div>' +
+        '<div class="form-actions" style="margin-top:0.85rem">' +
+          '<button type="button" class="button button-primary" id="error-retry">Retry</button>' +
+          '<a class="button" href="#/overview">Go to overview</a>' +
         '</div>' +
-      '</div>';
-    renderErrorIntoDocument(document.getElementById('error-page-detail'), error, 'View "' + routeLabel + '" failed.');
+      '</div></div>';
+    showErrorIn(document.getElementById('error-page-detail'), error, 'View "' + routeLabel + '" failed.');
     var retry = document.getElementById('error-retry');
-    if (retry) {
-      retry.addEventListener('click', function () {
-        reloadView({ preserveScroll: false });
-      });
-    }
-  }
-
-  function renderErrorIntoDocument(el, error, prefix) {
-    showErrorIn(el, error, prefix);
+    if (retry) retry.addEventListener('click', function () { reloadView({ preserveScroll: false }); });
   }
 
   // ---------------------------------------------------------------------------
-  // Glossary terms and tooltips
+  // Glossary terms & tooltips (WEB-RULE-001.I2)
   // ---------------------------------------------------------------------------
 
   function prepareTerms(terms) {
     if (!Array.isArray(terms)) return [];
-    return terms.filter(function (t) {
-      return t && t.term;
-    }).map(function (t) {
+    return terms.filter(function (t) { return t && t.term; }).map(function (t) {
       return {
         term: String(t.term),
         definition: String(t.definition || ''),
@@ -703,36 +1119,97 @@
       '" aria-describedby="term-tooltip">' + esc(displayText || term.term) + '</span>';
   }
 
+  function formatInlineCode(text, terms) {
+    var raw = String(text == null ? '' : text);
+    var parts = raw.split(/(`[^`]+`)/g);
+    return parts.map(function (part) {
+      if (part.length >= 2 && part.charAt(0) === '`' && part.charAt(part.length - 1) === '`') {
+        return '<code class="inline-code">' + esc(part.slice(1, -1)) + '</code>';
+      }
+      return highlightTerms(part, terms);
+    }).join('');
+  }
+
+  function unitCopyBtnHtml(unitId, verifyKinds, unitHashes) {
+    var hash = unitHashes && unitHashes[unitId];
+    if (!hash) return '';
+    var kind = (Array.isArray(verifyKinds) && verifyKinds.length) ? verifyKinds[0] : 'test';
+    var snippet = '// @' + kind + '(' + unitId + '#' + hash + ')';
+    return '<button type="button" class="tag-copy-btn" data-copy="' + esc(snippet) + '" title="Copy pinned verification tag">Copy @' + esc(kind) + '</button>';
+  }
+
+  function invariantCardHtml(inv, terms, unitHashes) {
+    return '<li class="spec-card spec-card--invariant">' +
+      '<div class="spec-card-head">' +
+        '<span class="spec-card-id mono">' + esc(inv.id) + '</span>' +
+        '<span class="spec-card-actions">' + verifyChipsHtml(inv.verify) + unitCopyBtnHtml(inv.id, inv.verify, unitHashes) + '</span>' +
+      '</div>' +
+      '<p class="spec-card-prose pre-wrap">' + formatInlineCode(inv.text || '', terms) + '</p>' +
+    '</li>';
+  }
+
+  function scenarioCardHtml(sc, terms, unitHashes) {
+    return '<li class="spec-card spec-card--scenario">' +
+      '<div class="spec-card-head">' +
+        '<span class="spec-card-id mono">' + esc(sc.id) + '</span>' +
+        '<span class="spec-card-actions">' + verifyChipsHtml(sc.verify) + unitCopyBtnHtml(sc.id, sc.verify, unitHashes) + '</span>' +
+      '</div>' +
+      '<div class="gwt-steps">' +
+        '<div class="gwt-step">' +
+          '<span class="gwt-pill gwt-pill--given">Given</span>' +
+          '<span class="gwt-text pre-wrap">' + formatInlineCode(sc.given || '', terms) + '</span>' +
+        '</div>' +
+        '<div class="gwt-step">' +
+          '<span class="gwt-pill gwt-pill--when">When</span>' +
+          '<span class="gwt-text pre-wrap">' + formatInlineCode(sc.when || '', terms) + '</span>' +
+        '</div>' +
+        '<div class="gwt-step">' +
+          '<span class="gwt-pill gwt-pill--then">Then</span>' +
+          '<span class="gwt-text pre-wrap">' + formatInlineCode(sc.then || '', terms) + '</span>' +
+        '</div>' +
+      '</div>' +
+    '</li>';
+  }
+
+  function errorCardHtml(err, terms, unitHashes) {
+    return '<li class="spec-card spec-card--error">' +
+      '<div class="spec-card-head">' +
+        '<span class="spec-card-id mono">' + esc(err.id) + '</span>' +
+        '<span class="spec-card-actions">' + verifyChipsHtml(err.verify) + unitCopyBtnHtml(err.id, err.verify, unitHashes) + '</span>' +
+      '</div>' +
+      '<div class="gwt-steps">' +
+        '<div class="gwt-step">' +
+          '<span class="gwt-pill gwt-pill--when">When</span>' +
+          '<span class="gwt-text pre-wrap">' + formatInlineCode(err.when || '', terms) + '</span>' +
+        '</div>' +
+        '<div class="gwt-step">' +
+          '<span class="gwt-pill gwt-pill--error">Response</span>' +
+          '<span class="gwt-text pre-wrap">' + formatInlineCode(err.response || '', terms) + '</span>' +
+        '</div>' +
+      '</div>' +
+    '</li>';
+  }
+
   function highlightTerms(text, terms) {
     var raw = String(text == null ? '' : text);
     var list = prepareTerms(terms);
     if (!list.length) return esc(raw);
-    var sorted = list.slice().sort(function (a, b) {
-      return b.term.length - a.term.length;
-    });
+    var sorted = list.slice().sort(function (a, b) { return b.term.length - a.term.length; });
     var lookup = {};
     sorted.forEach(function (t) {
       var key = t.term.toLowerCase();
       if (!Object.prototype.hasOwnProperty.call(lookup, key)) lookup[key] = t;
     });
-    var escapeRegExp = function (value) {
-      return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    };
-    var pattern = sorted.map(function (t) { return escapeRegExp(t.term); }).join('|');
+    var pattern = sorted.map(function (t) {
+      return t.term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }).join('|');
     var regex;
-    try {
-      regex = new RegExp('\\b(' + pattern + ')\\b', 'gi');
-    } catch (error) {
-      return esc(raw);
-    }
+    try { regex = new RegExp('\\b(' + pattern + ')\\b', 'gi'); } catch (error) { return esc(raw); }
     var out = '';
     var last = 0;
     var match;
     while ((match = regex.exec(raw)) !== null) {
-      if (match[0].length === 0) {
-        regex.lastIndex += 1;
-        continue;
-      }
+      if (match[0].length === 0) { regex.lastIndex += 1; continue; }
       out += esc(raw.slice(last, match.index));
       var term = lookup[match[0].toLowerCase()];
       out += term ? termSpan(term, match[0]) : esc(match[0]);
@@ -744,9 +1221,7 @@
 
   function termsListHtml(terms) {
     var list = prepareTerms(terms);
-    if (!list.length) {
-      return '<p class="empty-state">No glossary terms are attached to this rule.</p>';
-    }
+    if (!list.length) return '<p class="empty-state">No glossary terms attached to this rule.</p>';
     return '<dl class="def-list">' + list.map(function (term) {
       var exclusion = term.not.length
         ? '<span class="term-exclusion"><strong>Not:</strong> ' + esc(term.not.join(', ')) + '</span>'
@@ -757,34 +1232,20 @@
 
   function initTermTooltips() {
     if (!tooltipEl || !app) return;
-
-    function hideTooltip() {
-      tooltipEl.hidden = true;
-      tooltipEl.textContent = '';
-    }
-
+    function hideTooltip() { tooltipEl.hidden = true; tooltipEl.textContent = ''; }
     function positionTooltip(termEl) {
       var rect = termEl.getBoundingClientRect();
       tooltipEl.style.left = '0px';
       tooltipEl.style.top = '0px';
       var tipRect = tooltipEl.getBoundingClientRect();
       var margin = 8;
-      var left = rect.left;
-      if (left + tipRect.width > window.innerWidth - margin) {
-        left = window.innerWidth - margin - tipRect.width;
-      }
-      if (left < margin) left = margin;
+      var left = Math.min(window.innerWidth - margin - tipRect.width, Math.max(margin, rect.left));
       var top = rect.bottom + 6;
-      if (top + tipRect.height > window.innerHeight - margin) {
-        top = rect.top - tipRect.height - 6;
-      }
-      if (top < margin) top = margin;
-      tooltipEl.style.left = Math.max(0, Math.round(left)) + 'px';
-      tooltipEl.style.top = Math.max(0, Math.round(top)) + 'px';
+      if (top + tipRect.height > window.innerHeight - margin) top = rect.top - tipRect.height - 6;
+      tooltipEl.style.left = Math.max(margin, Math.round(left)) + 'px';
+      tooltipEl.style.top = Math.max(margin, Math.round(top)) + 'px';
     }
-
     function showTooltip(termEl) {
-      if (!termEl) return;
       var term = termEl.getAttribute('data-term') || termEl.textContent || '';
       var definition = termEl.getAttribute('data-definition') || '';
       var not = termEl.getAttribute('data-not') || '';
@@ -806,35 +1267,31 @@
       positionTooltip(termEl);
     }
 
-    app.addEventListener('mouseover', function (event) {
-      var target = event.target && event.target.closest ? event.target.closest('.term') : null;
-      if (target) showTooltip(target);
+    app.addEventListener('mouseover', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('.term') : null;
+      if (t) showTooltip(t);
     });
-    app.addEventListener('mouseout', function (event) {
-      var target = event.target && event.target.closest ? event.target.closest('.term') : null;
-      if (target) hideTooltip();
+    app.addEventListener('mouseout', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('.term') : null;
+      if (t) hideTooltip();
     });
-    app.addEventListener('focusin', function (event) {
-      var target = event.target && event.target.closest ? event.target.closest('.term') : null;
-      if (target) showTooltip(target);
+    app.addEventListener('focusin', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('.term') : null;
+      if (t) showTooltip(t);
     });
-    app.addEventListener('focusout', function (event) {
-      var target = event.target && event.target.closest ? event.target.closest('.term') : null;
-      if (target) hideTooltip();
+    app.addEventListener('focusout', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('.term') : null;
+      if (t) hideTooltip();
     });
-    document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && !tooltipEl.hidden) hideTooltip();
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !tooltipEl.hidden) hideTooltip();
     });
-    window.addEventListener('scroll', function () {
-      if (!tooltipEl.hidden) hideTooltip();
-    }, true);
-    window.addEventListener('resize', function () {
-      if (!tooltipEl.hidden) hideTooltip();
-    });
+    window.addEventListener('scroll', function () { if (!tooltipEl.hidden) hideTooltip(); }, true);
+    window.addEventListener('resize', function () { if (!tooltipEl.hidden) hideTooltip(); });
   }
 
   // ---------------------------------------------------------------------------
-  // Verification helpers and navigation gap count
+  // Sidebar live counts & verification helpers
   // ---------------------------------------------------------------------------
 
   function gapTotal(verification) {
@@ -846,11 +1303,968 @@
       (Number(verification.orphans) || 0);
   }
 
+  function setNavBadge(id, count, opts) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var n = Number(count) || 0;
+    el.textContent = String(n);
+    el.hidden = false;
+    el.classList.toggle('has-gaps', !!(opts && opts.danger && n > 0));
+    el.classList.toggle('has-attention', !!(opts && opts.attention && !opts.danger && n > 0));
+    if (opts && opts.title) el.setAttribute('title', opts.title);
+  }
+
+  function updateNavCounts(overview) {
+    if (!overview) return;
+    var rules = overview.rules || {};
+    var inbox = overview.inbox || {};
+    var decisions = overview.decisions || {};
+    var comments = overview.comments || {};
+    var verification = overview.verification || {};
+    setNavBadge('nav-domains-count', overview.domains || 0, {
+      title: String(overview.domains || 0) + ' bounded domains'
+    });
+    setNavBadge('nav-inbox-count', inbox.open || 0, {
+      danger: (inbox.blocking || 0) > 0,
+      attention: (inbox.open || 0) > 0,
+      title: String(inbox.open || 0) + ' open, ' + String(inbox.answered || 0) + ' answered, ' + String(inbox.blocking || 0) + ' blocking'
+    });
+    setNavBadge('nav-rules-count', rules.draft || 0, {
+      attention: (rules.draft || 0) > 0,
+      title: String(rules.draft || 0) + ' draft of ' + String(rules.total || 0) + ' rules'
+    });
+    setNavBadge('nav-decisions-count', decisions.proposed || 0, {
+      attention: (decisions.proposed || 0) > 0,
+      title: String(decisions.proposed || 0) + ' proposed of ' + String(decisions.total || 0) + ' decisions'
+    });
+    setNavBadge('nav-comments-count', comments.open || 0, {
+      attention: (comments.open || 0) > 0,
+      title: String(comments.open || 0) + ' open comments'
+    });
+    updateGapCount(verification);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Offline Mermaid diagram engine (Marine & Brass theme)
+  // @implements(WEB-GRAPH-001#aec201d2)
+  // ---------------------------------------------------------------------------
+
+  var mermaidSeq = 0;
+
+  function isDarkModeActive() {
+    if (state.theme === 'dark') return true;
+    if (state.theme === 'light') return false;
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
+  function configureMermaid() {
+    if (!window.mermaid) return false;
+    var dark = isDarkModeActive();
+    window.mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: 'base',
+      flowchart: { curve: 'basis', padding: 16, nodeSpacing: 40, rankSpacing: 52, htmlLabels: false, useMaxWidth: false },
+      sequence: { mirrorActors: false, messageMargin: 34, useMaxWidth: false },
+      themeVariables: dark ? {
+        background: '#152236',
+        primaryColor: '#1a2b44',
+        primaryTextColor: '#f1f5f9',
+        primaryBorderColor: '#e2b466',
+        secondaryColor: '#101a2b',
+        secondaryTextColor: '#cbd5e1',
+        secondaryBorderColor: '#2e4464',
+        tertiaryColor: '#0b1320',
+        lineColor: '#93a7be',
+        textColor: '#f1f5f9',
+        mainBkg: '#1a2b44',
+        nodeBorder: '#e2b466',
+        clusterBkg: '#101a2b',
+        clusterBorder: '#2e4464',
+        actorBkg: '#1a2b44',
+        actorBorder: '#e2b466',
+        actorTextColor: '#f1f5f9',
+        signalColor: '#cbd5e1',
+        signalTextColor: '#f1f5f9',
+        noteBkgColor: '#1e2f47',
+        noteTextColor: '#f1f5f9',
+        noteBorderColor: '#e2b466',
+        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        fontSize: '14px'
+      } : {
+        background: '#f8fafc',
+        primaryColor: '#eef3f9',
+        primaryTextColor: '#0b192c',
+        primaryBorderColor: '#1e3a5f',
+        secondaryColor: '#fdf6e7',
+        secondaryTextColor: '#0b192c',
+        secondaryBorderColor: '#c8923b',
+        tertiaryColor: '#ffffff',
+        lineColor: '#526d85',
+        textColor: '#0b192c',
+        mainBkg: '#eef3f9',
+        nodeBorder: '#1e3a5f',
+        clusterBkg: '#f3f5f8',
+        clusterBorder: '#c2ccd9',
+        actorBkg: '#eef3f9',
+        actorBorder: '#0b192c',
+        actorTextColor: '#0b192c',
+        signalColor: '#0b192c',
+        signalTextColor: '#0b192c',
+        noteBkgColor: '#fef3c7',
+        noteTextColor: '#0b192c',
+        noteBorderColor: '#c8923b',
+        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        fontSize: '14px'
+      }
+    });
+    return true;
+  }
+
+  function mId(prefix, raw) {
+    return prefix + '_' + String(raw || '').replace(/[^a-zA-Z0-9_]/g, '_');
+  }
+
+  function mLabel(text) {
+    return String(text == null ? '' : text)
+      .replace(/"/g, "'")
+      .replace(/\[/g, '(')
+      .replace(/\]/g, ')')
+      .replace(/\r?\n/g, ' ');
+  }
+
+  function downloadTextFile(filename, content, mime) {
+    var blob = new Blob([content], { type: mime || 'image/svg+xml;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function mermaidWidgetHtml(id, title, extraControlsHtml) {
+    return '<div class="mermaid-widget" data-mermaid-box="' + esc(id) + '">' +
+      '<div class="mermaid-card-head">' +
+        '<div><h2 style="margin:0">' + esc(title) + '</h2></div>' +
+        '<div class="form-actions">' +
+          (extraControlsHtml || '') +
+          '<button type="button" class="button button-small button-quiet" data-m-toggle="' + esc(id) + '">Source</button>' +
+          '<button type="button" class="button button-small button-quiet" data-m-copy="' + esc(id) + '">Copy</button>' +
+          '<button type="button" class="button button-small button-quiet" data-m-svg="' + esc(id) + '">SVG</button>' +
+          '<button type="button" class="button button-small button-quiet" data-m-expand="' + esc(id) + '" title="Toggle fullscreen (F)">Expand</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mermaid-stage-wrap" data-m-stage-wrap="' + esc(id) + '">' +
+        '<div class="mermaid-stage" data-m-stage="' + esc(id) + '" tabindex="0" role="region" aria-label="' + esc(title) + '"><p class="muted small">Rendering diagram...</p></div>' +
+        '<div class="mermaid-zoom-bar" role="toolbar" aria-label="Diagram zoom controls">' +
+          '<button type="button" class="mz-btn" data-m-zoom-out="' + esc(id) + '" title="Zoom out (-)" aria-label="Zoom out">&minus;</button>' +
+          '<button type="button" class="mz-btn mz-level" data-m-zoom-level="' + esc(id) + '" title="Reset to 100% (1)">100%</button>' +
+          '<button type="button" class="mz-btn" data-m-zoom-in="' + esc(id) + '" title="Zoom in (+)" aria-label="Zoom in">+</button>' +
+          '<span class="mz-sep" aria-hidden="true"></span>' +
+          '<button type="button" class="mz-btn" data-m-zoom-fit="' + esc(id) + '" title="Fit diagram to viewport (0)">Fit</button>' +
+          '<button type="button" class="mz-btn" data-m-zoom-reset="' + esc(id) + '" title="Actual 100% readable size (1)">1:1</button>' +
+          '<button type="button" class="mz-btn" data-m-expand-inline="' + esc(id) + '" title="Fullscreen (F)" aria-label="Fullscreen">&#x26F6;</button>' +
+        '</div>' +
+        '<div class="mermaid-hint" data-m-hint="' + esc(id) + '">Drag to pan &middot; Ctrl/&#8984; + wheel to zoom &middot; Click node to inspect</div>' +
+      '</div>' +
+      '<pre class="diagram" data-m-source="' + esc(id) + '" hidden></pre>' +
+    '</div>';
+  }
+
+  var activeMermaidMounts = [];
+
+  function setMermaidFullscreen(widget, enable) {
+    if (!widget) return;
+    var boxId = widget.getAttribute('data-mermaid-box');
+    var next = Boolean(enable);
+    widget.classList.toggle('is-fullscreen', next);
+    var anyOpen = Boolean(document.querySelector('.mermaid-widget.is-fullscreen'));
+    document.body.classList.toggle('has-mermaid-fullscreen', anyOpen);
+
+    var expandBtn = widget.querySelector('[data-m-expand="' + boxId + '"]');
+    if (expandBtn) expandBtn.textContent = next ? 'Close (Esc)' : 'Expand';
+    var inlineBtn = widget.querySelector('[data-m-expand-inline="' + boxId + '"]');
+    if (inlineBtn) {
+      inlineBtn.innerHTML = next ? '&#x2715;' : '&#x26F6;';
+      inlineBtn.title = next ? 'Exit fullscreen (Esc)' : 'Fullscreen (F)';
+    }
+    var hint = widget.querySelector('[data-m-hint="' + boxId + '"]');
+    if (hint) {
+      hint.innerHTML = next
+        ? 'Drag to pan &middot; Scroll to zoom &middot; Click node to inspect &middot; Esc close'
+        : 'Drag to pan &middot; Ctrl/&#8984; + wheel to zoom &middot; Click node to inspect';
+    }
+    var stage = widget.querySelector('[data-m-stage="' + boxId + '"]');
+    if (stage && stage._mz) {
+      window.requestAnimationFrame(function () {
+        if (stage._mz) stage._mz.fit();
+      });
+    }
+  }
+
+  function parseSvgNaturalSize(svgEl) {
+    var vb = svgEl.getAttribute('viewBox');
+    if (vb) {
+      var parts = vb.trim().split(/[\s,]+/).map(Number);
+      if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+        return { w: parts[2], h: parts[3] };
+      }
+    }
+    var wAttr = parseFloat(svgEl.getAttribute('width') || '');
+    var hAttr = parseFloat(svgEl.getAttribute('height') || '');
+    if (wAttr > 0 && hAttr > 0) return { w: wAttr, h: hAttr };
+    try {
+      var bb = svgEl.getBBox();
+      if (bb && bb.width > 0 && bb.height > 0) return { w: bb.width + 24, h: bb.height + 24 };
+    } catch (_) { /* ignore */ }
+    var rect = svgEl.getBoundingClientRect();
+    return { w: Math.max(320, rect.width || 640), h: Math.max(180, rect.height || 320) };
+  }
+
+  function attachMermaidPanZoom(widget, stage, svgEl) {
+    var boxId = widget ? widget.getAttribute('data-mermaid-box') : '';
+    var canvas = stage.querySelector('.mermaid-canvas');
+    if (!canvas || !svgEl) return;
+
+    var dims = parseSvgNaturalSize(svgEl);
+    var vw = dims.w;
+    var vh = dims.h;
+
+    svgEl.removeAttribute('width');
+    svgEl.removeAttribute('height');
+    svgEl.style.width = vw + 'px';
+    svgEl.style.height = vh + 'px';
+    svgEl.style.maxWidth = 'none';
+    svgEl.style.display = 'block';
+
+    // Give the inline viewport a comfortable height proportional to the diagram
+    var naturalH = Math.min(540, Math.max(250, Math.ceil(vh + 84)));
+    stage.style.height = naturalH + 'px';
+
+    var minScale = 0.15;
+    var maxScale = 4.5;
+    var pz = { scale: 1, tx: 0, ty: 0 };
+
+    function updateReadout() {
+      if (!widget) return;
+      var lbl = widget.querySelector('[data-m-zoom-level="' + boxId + '"]');
+      if (lbl) lbl.textContent = Math.round(pz.scale * 100) + '%';
+    }
+
+    function apply() {
+      pz.scale = Math.max(minScale, Math.min(maxScale, pz.scale));
+      canvas.style.transform = 'translate(' + pz.tx.toFixed(1) + 'px, ' + pz.ty.toFixed(1) + 'px) scale(' + pz.scale.toFixed(4) + ')';
+      updateReadout();
+    }
+
+    function fit() {
+      var rect = stage.getBoundingClientRect();
+      var sw = rect.width || 640;
+      var sh = rect.height || naturalH;
+      var pad = 34;
+      var availW = Math.max(120, sw - pad * 2);
+      var availH = Math.max(120, sh - pad * 2);
+      var nextScale = Math.min(availW / vw, availH / vh, 1.12);
+      pz.scale = Math.max(minScale, Math.min(maxScale, nextScale));
+      pz.tx = (sw - vw * pz.scale) / 2;
+      pz.ty = (sh - vh * pz.scale) / 2;
+      apply();
+    }
+
+    function reset100() {
+      var rect = stage.getBoundingClientRect();
+      var sw = rect.width || 640;
+      var sh = rect.height || naturalH;
+      pz.scale = 1;
+      pz.tx = vw <= sw ? (sw - vw) / 2 : 28;
+      pz.ty = vh <= sh ? (sh - vh) / 2 : 28;
+      apply();
+    }
+
+    function zoomAt(nextScale, clientX, clientY) {
+      var rect = stage.getBoundingClientRect();
+      var px = typeof clientX === 'number' ? (clientX - rect.left) : (rect.width / 2);
+      var py = typeof clientY === 'number' ? (clientY - rect.top) : (rect.height / 2);
+      var clamped = Math.max(minScale, Math.min(maxScale, nextScale));
+      var ratio = clamped / pz.scale;
+      pz.tx = px - (px - pz.tx) * ratio;
+      pz.ty = py - (py - pz.ty) * ratio;
+      pz.scale = clamped;
+      apply();
+    }
+
+    function zoomBy(factor, clientX, clientY) {
+      zoomAt(pz.scale * factor, clientX, clientY);
+    }
+
+    stage._mz = {
+      fit: fit,
+      reset100: reset100,
+      zoomBy: zoomBy,
+      zoomAt: zoomAt,
+      state: pz
+    };
+
+    if (!stage.dataset.mzBound) {
+      stage.dataset.mzBound = '1';
+      var dragging = false;
+      var capturedPointerId = null;
+      var startX = 0;
+      var startY = 0;
+      var startTx = 0;
+      var startTy = 0;
+      var moved = 0;
+      var activePointers = {};
+      var pinchDist = 0;
+      var pinchScale = 1;
+
+      function pointerCount() { return Object.keys(activePointers).length; }
+      function pinchMetrics() {
+        var ids = Object.keys(activePointers);
+        var a = activePointers[ids[0]];
+        var b = activePointers[ids[1]];
+        return {
+          dist: Math.hypot(b.x - a.x, b.y - a.y),
+          cx: (a.x + b.x) / 2,
+          cy: (a.y + b.y) / 2
+        };
+      }
+
+      stage.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        if (!stage._mz) return;
+        activePointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+        if (pointerCount() === 2) {
+          dragging = false;
+          var m = pinchMetrics();
+          pinchDist = m.dist || 1;
+          pinchScale = stage._mz.state.scale;
+          return;
+        }
+        dragging = true;
+        capturedPointerId = null;
+        moved = 0;
+        startX = e.clientX;
+        startY = e.clientY;
+        startTx = stage._mz.state.tx;
+        startTy = stage._mz.state.ty;
+      });
+
+      stage.addEventListener('pointermove', function (e) {
+        if (!stage._mz) return;
+        if (activePointers[e.pointerId]) {
+          activePointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+        }
+        if (pointerCount() === 2) {
+          var m = pinchMetrics();
+          if (pinchDist > 0) {
+            stage._mz.zoomAt(pinchScale * (m.dist / pinchDist), m.cx, m.cy);
+          }
+          return;
+        }
+        if (!dragging) return;
+        var dx = e.clientX - startX;
+        var dy = e.clientY - startY;
+        moved = Math.max(moved, Math.hypot(dx, dy));
+        if (moved > 3) {
+          if (capturedPointerId === null) {
+            capturedPointerId = e.pointerId;
+            stage.classList.add('is-dragging');
+            if (stage.setPointerCapture) {
+              try { stage.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+            }
+          }
+          stage._mz.state.tx = startTx + dx;
+          stage._mz.state.ty = startTy + dy;
+          var c = stage.querySelector('.mermaid-canvas');
+          if (c) {
+            c.style.transform = 'translate(' + stage._mz.state.tx.toFixed(1) + 'px, ' + stage._mz.state.ty.toFixed(1) + 'px) scale(' + stage._mz.state.scale.toFixed(4) + ')';
+          }
+        }
+      });
+
+      function endPointer(e) {
+        delete activePointers[e.pointerId];
+        if (capturedPointerId === e.pointerId && stage.releasePointerCapture) {
+          try { stage.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+        }
+        if (dragging && moved > 5) {
+          stage._mzSuppressClickUntil = Date.now() + 220;
+        }
+        if (pointerCount() < 2) pinchDist = 0;
+        dragging = false;
+        capturedPointerId = null;
+        stage.classList.remove('is-dragging');
+      }
+
+      stage.addEventListener('pointerup', endPointer);
+      stage.addEventListener('pointercancel', endPointer);
+
+      stage.addEventListener('wheel', function (e) {
+        if (!stage._mz) return;
+        var isFs = widget && widget.classList.contains('is-fullscreen');
+        if (!e.ctrlKey && !e.metaKey && !isFs) return;
+        e.preventDefault();
+        var factor = Math.exp(-e.deltaY * 0.0022);
+        factor = Math.max(0.74, Math.min(1.36, factor));
+        stage._mz.zoomBy(factor, e.clientX, e.clientY);
+      }, { passive: false });
+
+      stage.addEventListener('dblclick', function (e) {
+        if (!stage._mz) return;
+        if (e.target && e.target.closest && e.target.closest('[data-nav-node]')) return;
+        e.preventDefault();
+        if (e.shiftKey) stage._mz.fit();
+        else stage._mz.zoomBy(1.35, e.clientX, e.clientY);
+      });
+
+      stage.addEventListener('keydown', function (e) {
+        if (!stage._mz) return;
+        if (e.key === '+' || e.key === '=') { e.preventDefault(); stage._mz.zoomBy(1.25); }
+        else if (e.key === '-' || e.key === '_') { e.preventDefault(); stage._mz.zoomBy(0.8); }
+        else if (e.key === '0') { e.preventDefault(); stage._mz.fit(); }
+        else if (e.key === '1') { e.preventDefault(); stage._mz.reset100(); }
+        else if (e.key === 'f' || e.key === 'F') {
+          e.preventDefault();
+          if (widget) setMermaidFullscreen(widget, !widget.classList.contains('is-fullscreen'));
+        }
+      });
+    }
+
+    window.requestAnimationFrame(function () {
+      if (stage.isConnected && stage._mz) stage._mz.fit();
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Graph Inspector Drawer (inspect nodes without leaving the diagram)
+  // ---------------------------------------------------------------------------
+
+  var drawerState = {
+    el: null,
+    history: [],
+    currentRoute: null,
+    seq: 0,
+    selectedNodeEl: null
+  };
+
+  function parseInspectorRoute(route) {
+    var clean = String(route || '').replace(/^#/, '');
+    var m;
+    if ((m = clean.match(/^\/rules\/([^/?#]+)/))) {
+      return { kind: 'rule', id: decodeURIComponent(m[1]), route: '#' + clean };
+    }
+    if ((m = clean.match(/^\/domains\/([^/?#]+)/))) {
+      return { kind: 'domain', id: decodeURIComponent(m[1]), route: '#' + clean };
+    }
+    if ((m = clean.match(/^\/ingresses\/([^/?#]+)/))) {
+      return { kind: 'ingress', id: decodeURIComponent(m[1]), route: '#' + clean };
+    }
+    if ((m = clean.match(/^\/decisions\/([^/?#]+)/))) {
+      return { kind: 'decision', id: decodeURIComponent(m[1]), route: '#' + clean };
+    }
+    if ((m = clean.match(/^\/inbox\/([^/?#]+)/))) {
+      return { kind: 'inbox', id: decodeURIComponent(m[1]), route: '#' + clean };
+    }
+    return null;
+  }
+
+  function drawerLinkHtml(target, label) {
+    var route = documentRoute(target);
+    if (!route) return '<span class="mono">' + esc(label || target) + '</span>';
+    return '<button type="button" class="drawer-inline-link mono" data-drawer-route="' + esc(route) + '">' + esc(label || target) + '</button>';
+  }
+
+  function clearSelectedGraphNode() {
+    if (drawerState.selectedNodeEl) {
+      drawerState.selectedNodeEl.removeAttribute('data-nav-selected');
+      drawerState.selectedNodeEl = null;
+    }
+  }
+
+  function closeGraphDrawer() {
+    clearSelectedGraphNode();
+    drawerState.currentRoute = null;
+    drawerState.history = [];
+    if (drawerState.el) {
+      drawerState.el.classList.remove('is-open');
+      drawerState.el.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function ensureGraphDrawer() {
+    if (drawerState.el && drawerState.el.isConnected) return drawerState.el;
+    var el = document.createElement('aside');
+    el.id = 'graph-drawer';
+    el.className = 'graph-drawer';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-label', 'Graph node inspector');
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML =
+      '<div class="graph-drawer-head">' +
+        '<div class="graph-drawer-title-wrap">' +
+          '<button type="button" class="button button-small button-quiet" id="gd-back" hidden title="Back">&larr;</button>' +
+          '<span class="chip" id="gd-kind"></span>' +
+          '<strong class="mono" id="gd-id"></strong>' +
+        '</div>' +
+        '<div class="form-actions">' +
+          '<a class="button button-small button-primary" id="gd-open" href="#/">Open page &#8599;</a>' +
+          '<button type="button" class="button button-small button-quiet" id="gd-close" aria-label="Close inspector" title="Close (Esc)">&#x2715;</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="graph-drawer-body" id="gd-body"></div>';
+    document.body.appendChild(el);
+
+    el.querySelector('#gd-close').addEventListener('click', closeGraphDrawer);
+    el.querySelector('#gd-back').addEventListener('click', function () {
+      if (drawerState.history.length > 1) {
+        drawerState.history.pop();
+        var prev = drawerState.history[drawerState.history.length - 1];
+        openGraphDrawer(prev, { pushHistory: false });
+      }
+    });
+    el.querySelector('#gd-open').addEventListener('click', function () {
+      var fsWidget = document.querySelector('.mermaid-widget.is-fullscreen');
+      if (fsWidget) setMermaidFullscreen(fsWidget, false);
+      closeGraphDrawer();
+    });
+    el.addEventListener('click', function (ev) {
+      var drBtn = ev.target && ev.target.closest ? ev.target.closest('[data-drawer-route]') : null;
+      if (drBtn) {
+        ev.preventDefault();
+        openGraphDrawer(drBtn.getAttribute('data-drawer-route'), { pushHistory: true });
+        return;
+      }
+      var anchor = ev.target && ev.target.closest ? ev.target.closest('a[href^="#/"]') : null;
+      if (anchor && anchor.id !== 'gd-open') {
+        var fsWidget = document.querySelector('.mermaid-widget.is-fullscreen');
+        if (fsWidget) setMermaidFullscreen(fsWidget, false);
+        closeGraphDrawer();
+      }
+    });
+
+    drawerState.el = el;
+    return el;
+  }
+
+  function renderDrawerVerification(vdoc) {
+    if (!vdoc) return '';
+    var rows = Array.isArray(vdoc.rows) ? vdoc.rows : [];
+    var rowsHtml = rows.length
+      ? '<ul class="gd-list">' + rows.map(function (row) {
+          var locs = (row.locations || []).map(function (l) { return fileLocationLink(l.file, l.line); }).join(', ');
+          return '<li>' +
+            '<div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">' +
+              verifyStatusBadge(row.status) +
+              '<span class="chip">@' + esc(row.kind || '') + '</span>' +
+              (row.unit ? '<span class="mono small">' + esc(row.unit) + '</span>' : '') +
+            '</div>' +
+            (locs ? '<div class="small" style="margin-top:0.2rem">' + locs + '</div>' : '') +
+          '</li>';
+        }).join('') + '</ul>'
+      : '<p class="small muted" style="margin:0">No verification rows.</p>';
+    return '<div class="gd-section">' +
+      '<div class="gd-section-head"><h3>Verification</h3>' + verifyStatusBadge(vdoc.status) + '</div>' +
+      rowsHtml +
+    '</div>';
+  }
+
+  function renderDrawerRule(rule) {
+    var terms = prepareTerms(rule.terms);
+    var implSnippet = '// @implements(' + rule.id + '#' + (rule.semantic_hash || '') + ')';
+    var blockingHtml = (rule.blocking && rule.blocking.length)
+      ? '<div class="banner banner-warning" style="margin:0">Blocking inbox: ' +
+          rule.blocking.map(function (b) { return drawerLinkHtml(b.id, b.id + ' — ' + b.title); }).join(', ') +
+        '</div>'
+      : '';
+    var invHtml = (rule.invariants && rule.invariants.length)
+      ? '<div class="gd-section"><h3>Invariants (' + esc(rule.invariants.length) + ')</h3><ul class="spec-card-list">' +
+          rule.invariants.map(function (inv) { return invariantCardHtml(inv, terms, rule.unit_hashes); }).join('') +
+        '</ul></div>'
+      : '';
+    var scenHtml = (rule.scenarios && rule.scenarios.length)
+      ? '<div class="gd-section"><h3>Scenarios (' + esc(rule.scenarios.length) + ')</h3><ul class="spec-card-list">' +
+          rule.scenarios.map(function (sc) { return scenarioCardHtml(sc, terms, rule.unit_hashes); }).join('') +
+        '</ul></div>'
+      : '';
+    var errHtml = (rule.errors && rule.errors.length)
+      ? '<div class="gd-section"><h3>Errors (' + esc(rule.errors.length) + ')</h3><ul class="spec-card-list">' +
+          rule.errors.map(function (er) { return errorCardHtml(er, terms, rule.unit_hashes); }).join('') +
+        '</ul></div>'
+      : '';
+    var linksHtml = (rule.links && rule.links.length)
+      ? '<div class="gd-section"><h3>Links</h3><div class="gd-chips">' +
+          rule.links.map(function (l) {
+            return '<span class="gd-link-pill"><span class="muted small">' + esc(l.type) + '</span> ' + drawerLinkHtml(l.target) + '</span>';
+          }).join('') + '</div></div>'
+      : '';
+
+    return '<div class="stack">' +
+      '<div class="gd-meta-row">' +
+        '<button type="button" class="drawer-inline-link chip" data-drawer-route="#/domains/' + esc(encodeURIComponent(rule.domain)) + '">' + esc(rule.domain) + '</button>' +
+        ruleStatusBadge(rule) +
+        '<span class="chip">rev ' + esc(rule.rev) + '</span>' +
+        hashChipHtml(rule.semantic_hash) +
+        '<button type="button" class="tag-copy-btn" data-copy="' + esc(implSnippet) + '">Copy @implements</button>' +
+      '</div>' +
+      '<h2 class="gd-heading">' + esc(rule.title || rule.id) + '</h2>' +
+      blockingHtml +
+      '<div class="gd-section"><h3>Statement</h3><p class="gd-prose">' + formatInlineCode(rule.statement || '', terms) + '</p></div>' +
+      renderDrawerVerification(rule.verification) +
+      invHtml + scenHtml + errHtml + linksHtml +
+      ((rule.comments && rule.comments.length) ? '<div class="gd-section"><h3>Comments</h3><p class="small muted">' + esc(rule.comments.length) + ' comment(s) — open full page to reply.</p></div>' : '') +
+    '</div>';
+  }
+
+  function renderDrawerDomain(dom) {
+    var rules = Array.isArray(dom.rules) ? dom.rules : [];
+    var ingresses = Array.isArray(dom.ingresses) ? dom.ingresses : [];
+    var deps = Array.isArray(dom.depends_on) ? dom.depends_on : [];
+    var usedBy = Array.isArray(dom.depended_by) ? dom.depended_by : [];
+    var glossary = Array.isArray(dom.glossary) ? dom.glossary : [];
+    var validated = rules.filter(function (r) { return String(r.status || '').toLowerCase() === 'validated'; }).length;
+
+    return '<div class="stack">' +
+      '<div class="gd-meta-row">' +
+        (dom.prefix ? '<span class="domain-prefix">' + esc(dom.prefix) + '</span>' : '') +
+        '<span class="chip">' + esc(validated) + '/' + esc(rules.length) + ' validated</span>' +
+        '<span class="chip">' + esc(ingresses.length) + ' ingress</span>' +
+        '<span class="chip">' + esc(glossary.length) + ' terms</span>' +
+      '</div>' +
+      '<h2 class="gd-heading">' + esc(dom.title || dom.domain) + '</h2>' +
+      (dom.description ? '<p class="gd-prose">' + esc(dom.description) + '</p>' : '') +
+      ((deps.length || usedBy.length) ? '<div class="gd-section"><h3>Dependencies</h3><div class="gd-chips">' +
+        deps.map(function (d) { return '<button type="button" class="drawer-inline-link chip" data-drawer-route="#/domains/' + esc(encodeURIComponent(d)) + '">&rarr; ' + esc(d) + '</button>'; }).join('') +
+        usedBy.map(function (d) { return '<button type="button" class="drawer-inline-link chip" data-drawer-route="#/domains/' + esc(encodeURIComponent(d)) + '">&larr; ' + esc(d) + '</button>'; }).join('') +
+      '</div></div>' : '') +
+      '<div class="gd-section"><h3>Rules (' + esc(rules.length) + ')</h3>' +
+        (rules.length
+          ? '<ul class="gd-list">' + rules.map(function (r) {
+              return '<li><div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">' +
+                '<button type="button" class="drawer-inline-link mono" data-drawer-route="#/rules/' + esc(encodeURIComponent(r.id)) + '">' + esc(r.id) + '</button>' +
+                ruleStatusBadge(r) +
+              '</div><div class="small muted">' + esc(r.title || '') + '</div></li>';
+            }).join('') + '</ul>'
+          : '<p class="small muted">No rules in this domain.</p>') +
+      '</div>' +
+      (ingresses.length ? '<div class="gd-section"><h3>Ingresses (' + esc(ingresses.length) + ')</h3><ul class="gd-list">' +
+        ingresses.map(function (ing) {
+          return '<li><button type="button" class="drawer-inline-link mono" data-drawer-route="#/ingresses/' + esc(encodeURIComponent(ing.id)) + '">' + esc(ing.id) + '</button>' +
+            ' <span class="mono small muted">' + esc(ing.operation || '') + '</span></li>';
+        }).join('') + '</ul></div>' : '') +
+    '</div>';
+  }
+
+  function renderDrawerIngress(ing) {
+    var implSnippet = '// @implements(' + ing.id + '#' + (ing.semantic_hash || '') + ')';
+    return '<div class="stack">' +
+      '<div class="gd-meta-row">' +
+        '<button type="button" class="drawer-inline-link chip" data-drawer-route="#/domains/' + esc(encodeURIComponent(ing.domain)) + '">' + esc(ing.domain) + '</button>' +
+        kindBadge(ing.kind) +
+        hashChipHtml(ing.semantic_hash) +
+        '<button type="button" class="tag-copy-btn" data-copy="' + esc(implSnippet) + '">Copy @implements</button>' +
+      '</div>' +
+      '<h2 class="gd-heading mono">' + esc(ing.operation || ing.id) + '</h2>' +
+      '<div class="gd-section"><h3>Actor</h3><p class="gd-prose">' + esc(ing.actor || '—') + '</p></div>' +
+      ((ing.authorization && ing.authorization.length) ? '<div class="gd-section"><h3>Authorization</h3><ul class="gd-list">' +
+        ing.authorization.map(function (a) { return '<li class="small">' + esc(a) + '</li>'; }).join('') + '</ul></div>' : '') +
+      '<div class="gd-section"><h3>Enforced rules</h3>' +
+        ((ing.rules && ing.rules.length)
+          ? '<div class="gd-chips">' + ing.rules.map(function (rid) { return drawerLinkHtml(rid); }).join('') + '</div>'
+          : '<p class="small muted">None.</p>') +
+      '</div>' +
+      ((ing.errors && ing.errors.length) ? '<div class="gd-section"><h3>Errors</h3><ul class="gd-list">' +
+        ing.errors.map(function (er) { return '<li class="small">' + esc(er) + '</li>'; }).join('') + '</ul></div>' : '') +
+      renderDrawerVerification(ing.verification) +
+    '</div>';
+  }
+
+  function renderDrawerDecision(dec) {
+    return '<div class="stack">' +
+      '<div class="gd-meta-row">' +
+        kindBadge(dec.kind) +
+        decisionStatusBadge(dec) +
+        freshBadge(dec.fresh) +
+        '<span class="chip">rev ' + esc(dec.rev) + '</span>' +
+      '</div>' +
+      '<h2 class="gd-heading">' + esc(dec.title || dec.id) + '</h2>' +
+      '<div class="gd-section"><h3>Context</h3><p class="gd-prose">' + esc(dec.context || '') + '</p></div>' +
+      '<div class="gd-section"><h3>Decision</h3><p class="gd-prose">' + esc(dec.decision || '') + '</p></div>' +
+      '<div class="gd-section"><h3>Consequences</h3><p class="gd-prose">' + esc(dec.consequences || '') + '</p></div>' +
+      ((dec.links && dec.links.length) ? '<div class="gd-section"><h3>Links</h3><div class="gd-chips">' +
+        dec.links.map(function (l) { return '<span class="gd-link-pill"><span class="muted small">' + esc(l.type) + '</span> ' + drawerLinkHtml(l.target) + '</span>'; }).join('') +
+      '</div></div>' : '') +
+    '</div>';
+  }
+
+  function renderDrawerInbox(item) {
+    return '<div class="stack">' +
+      '<div class="gd-meta-row">' +
+        kindBadge(item.kind) +
+        inboxStatusBadge(item.status) +
+        (item.blocking ? '<span class="badge badge-blocking">blocking</span>' : '') +
+      '</div>' +
+      '<h2 class="gd-heading">' + esc(item.title || item.id) + '</h2>' +
+      ((item.target && item.target.length) ? '<div class="gd-section"><h3>Targets</h3><div class="gd-chips">' +
+        item.target.map(function (t) { return drawerLinkHtml(t); }).join('') + '</div></div>' : '') +
+      ((item.thread && item.thread.length) ? '<div class="gd-section"><h3>Thread</h3><ul class="gd-list">' +
+        item.thread.map(function (e) {
+          return '<li><strong class="small">' + esc(e.by) + '</strong> <span class="muted small">' + esc(e.at || '') + '</span><div class="small">' + esc(e.text) + '</div></li>';
+        }).join('') + '</ul></div>' : '') +
+    '</div>';
+  }
+
+  async function openGraphDrawer(route, options) {
+    var opts = options || {};
+    var parsed = parseInspectorRoute(route);
+    if (!parsed) {
+      window.location.hash = route;
+      return;
+    }
+
+    var el = ensureGraphDrawer();
+    if (opts.nodeEl) {
+      clearSelectedGraphNode();
+      drawerState.selectedNodeEl = opts.nodeEl;
+      opts.nodeEl.setAttribute('data-nav-selected', 'true');
+    }
+
+    if (opts.pushHistory !== false) {
+      if (!drawerState.history.length || drawerState.history[drawerState.history.length - 1] !== parsed.route) {
+        drawerState.history.push(parsed.route);
+      }
+    }
+    drawerState.currentRoute = parsed.route;
+
+    var seq = ++drawerState.seq;
+    var kindLabels = { rule: 'Rule', domain: 'Domain', ingress: 'Ingress', decision: 'Decision', inbox: 'Inbox' };
+    el.querySelector('#gd-kind').textContent = kindLabels[parsed.kind] || parsed.kind;
+    el.querySelector('#gd-id').textContent = parsed.id;
+    el.querySelector('#gd-open').setAttribute('href', parsed.route);
+    el.querySelector('#gd-back').hidden = drawerState.history.length <= 1;
+    var body = el.querySelector('#gd-body');
+    body.innerHTML = '<p class="loading" role="status">Loading ' + esc(parsed.id) + '...</p>';
+    body.scrollTop = 0;
+    el.classList.add('is-open');
+    el.setAttribute('aria-hidden', 'false');
+
+    var apiMap = {
+      rule: '/api/rules/' + encodeURIComponent(parsed.id),
+      domain: '/api/domains/' + encodeURIComponent(parsed.id),
+      ingress: '/api/ingresses/' + encodeURIComponent(parsed.id),
+      decision: '/api/decisions/' + encodeURIComponent(parsed.id),
+      inbox: '/api/inbox/' + encodeURIComponent(parsed.id)
+    };
+
+    try {
+      var data = await api(apiMap[parsed.kind]);
+      if (seq !== drawerState.seq) return;
+      if (parsed.kind === 'rule') body.innerHTML = renderDrawerRule(data);
+      else if (parsed.kind === 'domain') body.innerHTML = renderDrawerDomain(data);
+      else if (parsed.kind === 'ingress') body.innerHTML = renderDrawerIngress(data);
+      else if (parsed.kind === 'decision') body.innerHTML = renderDrawerDecision(data);
+      else if (parsed.kind === 'inbox') body.innerHTML = renderDrawerInbox(data);
+    } catch (error) {
+      if (seq !== drawerState.seq) return;
+      body.innerHTML = '<div class="banner banner-error">' + esc(errorMessage(error)) + '</div>';
+    }
+  }
+
+  async function renderMermaidBox(boxId, code, options) {
+    var opts = options || {};
+    var widget = app.querySelector('[data-mermaid-box="' + boxId + '"]');
+    var stage = app.querySelector('[data-m-stage="' + boxId + '"]');
+    var sourceEl = app.querySelector('[data-m-source="' + boxId + '"]');
+    if (!stage) return;
+    if (sourceEl) sourceEl.textContent = code;
+
+    // Remember for theme re-render
+    activeMermaidMounts = activeMermaidMounts.filter(function (m) { return m.boxId !== boxId; });
+    activeMermaidMounts.push({ boxId: boxId, code: code, opts: opts });
+
+    if (!configureMermaid()) {
+      stage.innerHTML = '<pre class="diagram" style="width:100%">' + esc(code) + '</pre>';
+      return;
+    }
+
+    var renderId = 'tropis_m_' + String(++mermaidSeq);
+    try {
+      var res = await window.mermaid.render(renderId, code);
+      if (!stage.isConnected) return;
+      stage.innerHTML = '<div class="mermaid-canvas">' + res.svg + '</div>';
+      var svgEl = stage.querySelector('svg');
+      if (svgEl) {
+        attachMermaidPanZoom(widget, stage, svgEl);
+        if (opts.nodeRoutes) {
+          Object.keys(opts.nodeRoutes).forEach(function (nodeKey) {
+            var route = opts.nodeRoutes[nodeKey];
+            var nodes = svgEl.querySelectorAll('g[id*="flowchart-' + nodeKey + '-"], g[id="' + nodeKey + '"]');
+            Array.prototype.forEach.call(nodes, function (g) {
+              g.setAttribute('data-nav-node', 'true');
+              g.setAttribute('role', 'link');
+              g.setAttribute('tabindex', '0');
+              g.addEventListener('click', function (ev) {
+                if (stage._mzSuppressClickUntil && Date.now() < stage._mzSuppressClickUntil) return;
+                if (ev.metaKey || ev.ctrlKey) {
+                  if (widget && widget.classList.contains('is-fullscreen')) {
+                    setMermaidFullscreen(widget, false);
+                  }
+                  closeGraphDrawer();
+                  window.location.hash = route;
+                  return;
+                }
+                openGraphDrawer(route, { nodeEl: g, pushHistory: true });
+              });
+              g.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                  ev.preventDefault();
+                  openGraphDrawer(route, { nodeEl: g, pushHistory: true });
+                }
+              });
+            });
+          });
+        }
+      }
+    } catch (error) {
+      if (!stage.isConnected) return;
+      stage.innerHTML = '<div style="width:100%; padding:1rem;"><div class="banner banner-warning" style="margin-bottom:0.6rem">Could not render Mermaid diagram: ' +
+        esc(errorMessage(error)) + '</div><pre class="diagram">' + esc(code) + '</pre></div>';
+    }
+
+    // Bind toolbar controls once
+    var toggleBtn = app.querySelector('[data-m-toggle="' + boxId + '"]');
+    if (toggleBtn && !toggleBtn.dataset.bound) {
+      toggleBtn.dataset.bound = '1';
+      toggleBtn.addEventListener('click', function () {
+        var src = app.querySelector('[data-m-source="' + boxId + '"]');
+        var wrap = app.querySelector('[data-m-stage-wrap="' + boxId + '"]');
+        if (!src || !wrap) return;
+        var showingSource = !src.hidden;
+        src.hidden = showingSource;
+        wrap.hidden = !showingSource;
+        toggleBtn.textContent = showingSource ? 'Source' : 'Diagram';
+      });
+    }
+    var copyBtn = app.querySelector('[data-m-copy="' + boxId + '"]');
+    if (copyBtn && !copyBtn.dataset.bound) {
+      copyBtn.dataset.bound = '1';
+      copyBtn.addEventListener('click', function () {
+        var src = app.querySelector('[data-m-source="' + boxId + '"]');
+        if (src) copyToClipboard(src.textContent || '', copyBtn);
+      });
+    }
+    var svgBtn = app.querySelector('[data-m-svg="' + boxId + '"]');
+    if (svgBtn && !svgBtn.dataset.bound) {
+      svgBtn.dataset.bound = '1';
+      svgBtn.addEventListener('click', function () {
+        var stg = app.querySelector('[data-m-stage="' + boxId + '"]');
+        var svg = stg ? stg.querySelector('svg') : null;
+        if (!svg) { showToast('No rendered SVG available.', 'error'); return; }
+        downloadTextFile('tropis-' + boxId + '.svg', svg.outerHTML, 'image/svg+xml;charset=utf-8');
+        showToast('Downloaded tropis-' + boxId + '.svg', 'success');
+      });
+    }
+
+    function bindExpand(selector) {
+      var btn = app.querySelector(selector);
+      if (btn && !btn.dataset.bound) {
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', function () {
+          var w = app.querySelector('[data-mermaid-box="' + boxId + '"]');
+          if (w) setMermaidFullscreen(w, !w.classList.contains('is-fullscreen'));
+        });
+      }
+    }
+    bindExpand('[data-m-expand="' + boxId + '"]');
+    bindExpand('[data-m-expand-inline="' + boxId + '"]');
+
+    function bindZoom(selector, fn) {
+      var btn = app.querySelector(selector);
+      if (btn && !btn.dataset.bound) {
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', function () {
+          var stg = app.querySelector('[data-m-stage="' + boxId + '"]');
+          if (stg && stg._mz) fn(stg._mz);
+        });
+      }
+    }
+    bindZoom('[data-m-zoom-in="' + boxId + '"]', function (mz) { mz.zoomBy(1.25); });
+    bindZoom('[data-m-zoom-out="' + boxId + '"]', function (mz) { mz.zoomBy(0.8); });
+    bindZoom('[data-m-zoom-fit="' + boxId + '"]', function (mz) { mz.fit(); });
+    bindZoom('[data-m-zoom-reset="' + boxId + '"]', function (mz) { mz.reset100(); });
+    bindZoom('[data-m-zoom-level="' + boxId + '"]', function (mz) { mz.reset100(); });
+  }
+
+  function rerenderActiveMermaid() {
+    var snapshot = activeMermaidMounts.slice();
+    snapshot.forEach(function (m) {
+      if (app.querySelector('[data-m-stage="' + m.boxId + '"]')) {
+        renderMermaidBox(m.boxId, m.code, m.opts);
+      }
+    });
+  }
+
+  function buildDomainsMermaid(domains, direction, healthByDomain) {
+    var dir = direction === 'TD' ? 'TD' : 'LR';
+    var dark = isDarkModeActive();
+    var lines = ['flowchart ' + dir];
+    var nodeRoutes = {};
+
+    if (dark) {
+      lines.push('  classDef ok fill:#113224,stroke:#34d399,color:#ecfdf5,stroke-width:2px');
+      lines.push('  classDef warn fill:#2f2410,stroke:#e2b466,color:#fef3c7,stroke-width:2px');
+      lines.push('  classDef bad fill:#3b161b,stroke:#f87171,color:#fee2e2,stroke-width:2px');
+      lines.push('  classDef neutral fill:#162438,stroke:#7cb0e8,color:#f1f5f9,stroke-width:1.5px');
+    } else {
+      lines.push('  classDef ok fill:#dcfce7,stroke:#15803d,color:#0b192c,stroke-width:2px');
+      lines.push('  classDef warn fill:#fef3c7,stroke:#c8923b,color:#0b192c,stroke-width:2px');
+      lines.push('  classDef bad fill:#fee2e2,stroke:#b91c1c,color:#0b192c,stroke-width:2px');
+      lines.push('  classDef neutral fill:#eef3f9,stroke:#1e3a5f,color:#0b192c,stroke-width:1.5px');
+    }
+
+    (domains || []).forEach(function (d) {
+      var nid = mId('dom', d.domain);
+      nodeRoutes[nid] = '#/domains/' + encodeURIComponent(d.domain);
+      var sub;
+      var cls = 'neutral';
+      if (healthByDomain && healthByDomain[d.domain]) {
+        var h = healthByDomain[d.domain];
+        sub = h.implOk + '/' + h.rules + ' impl · ' + h.unitsOk + '/' + h.units + ' units';
+        if (h.outdated > 0) sub += ' · ' + h.outdated + ' outdated';
+        if (h.unpinned > 0) sub += ' · ' + h.unpinned + ' unpinned';
+        if (h.outdated > 0) cls = 'bad';
+        else if (h.unpinned > 0) cls = 'warn';
+        else if (h.rules > 0 && h.implOk === h.rules && h.unitsOk === h.units) cls = 'ok';
+        else if (h.implOk > 0 || h.unitsOk > 0) cls = 'warn';
+        else cls = 'bad';
+      } else {
+        sub = (d.rules_validated || 0) + '/' + (d.rules_total || 0) + ' validated · ' + (d.ingress_count || 0) + ' ingress';
+        if ((d.rules_total || 0) > 0 && (d.rules_validated || 0) === (d.rules_total || 0)) cls = 'ok';
+        else if ((d.rules_draft || 0) > 0) cls = 'warn';
+      }
+      var title = (d.prefix ? d.prefix + ' · ' : '') + d.domain;
+      lines.push('  ' + nid + '["' + mLabel(title) + '\\n' + mLabel(sub) + '"]:::' + cls);
+    });
+
+    (domains || []).forEach(function (d) {
+      var fromId = mId('dom', d.domain);
+      (d.depends_on || []).forEach(function (dep) {
+        lines.push('  ' + fromId + ' --> ' + mId('dom', dep));
+      });
+    });
+
+    return { code: lines.join('\n'), nodeRoutes: nodeRoutes };
+  }
+
   function updateGapCount(verification) {
     var el = document.getElementById('nav-gap-count');
     if (!el) return;
     var gaps = gapTotal(verification);
     el.textContent = String(gaps);
+    el.hidden = false;
     el.classList.toggle('has-gaps', gaps > 0);
     el.setAttribute('aria-label', gaps === 0 ? 'No verification gaps' : String(gaps) + ' verification gaps');
   }
@@ -865,20 +2279,14 @@
     });
   }
 
-  function refreshNavGapCount() {
-    return api('/api/overview').then(function (overview) {
-      if (overview && overview.verification) updateGapCount(overview.verification);
-    }).catch(function () {
-      // The navigation badge refresh is best effort.
-    });
+  function refreshNavCounts() {
+    return api('/api/overview').then(updateNavCounts).catch(function () {});
   }
 
   function verificationLocationsHtml(locations) {
     var list = Array.isArray(locations) ? locations : [];
     if (!list.length) return '<span class="muted">&mdash;</span>';
-    return list.map(function (loc) {
-      return fileLocationLink(loc.file, loc.line);
-    }).join('<br>');
+    return list.map(function (loc) { return fileLocationLink(loc.file, loc.line); }).join('<br>');
   }
 
   function verificationHashesHtml(row) {
@@ -893,18 +2301,13 @@
     if (!list.length) return '<p class="empty-state">No verification rows.</p>';
     var html = '<div class="table-wrap"><table class="data-table">';
     if (caption) html += '<caption>' + esc(caption) + '</caption>';
-    html += '<thead><tr>' +
-      '<th scope="col">Unit</th>' +
-      '<th scope="col">Kind</th>' +
-      '<th scope="col">Status</th>' +
-      '<th scope="col">Locations</th>' +
-      '<th scope="col">Hash</th>' +
-      '</tr></thead><tbody>';
+    html += '<thead><tr><th scope="col">Unit</th><th scope="col">Kind</th><th scope="col">Status</th>' +
+      '<th scope="col">Locations</th><th scope="col">Hash</th></tr></thead><tbody>';
     list.forEach(function (row) {
       var unit = row.unit || row.document || '\u2014';
       html += '<tr>' +
-        '<td class="break">' + esc(unit) + '</td>' +
-        '<td>' + esc(row.kind || '') + '</td>' +
+        '<td class="mono break">' + esc(unit) + '</td>' +
+        '<td><span class="chip">' + esc(row.kind || '') + '</span></td>' +
         '<td>' + verifyStatusBadge(row.status) + '</td>' +
         '<td>' + verificationLocationsHtml(row.locations) + '</td>' +
         '<td>' + verificationHashesHtml(row) + '</td>' +
@@ -915,23 +2318,19 @@
   }
 
   function verificationDocumentHtml(vdoc) {
-    if (!vdoc) {
-      return '<p class="empty-state">No verification data for this document.</p>';
-    }
+    if (!vdoc) return '<p class="empty-state">No verification data for this document.</p>';
     var html = '<div class="editor-toolbar">' +
-      '<span>Document status: ' + verifyStatusBadge(vdoc.status) +
-      (vdoc.ok ? '' : ' <span class="badge badge-stale">gaps</span>') +
-      '</span>' +
-      '<span class="comment-meta">hash <span class="mono">' + esc(vdoc.hash || '') + '</span>' +
-      (vdoc.rev ? ' &middot; rev ' + esc(vdoc.rev) : '') +
-      '</span>' +
+      '<span>Status: ' + verifyStatusBadge(vdoc.status) +
+      (vdoc.ok ? '' : ' <span class="badge badge-stale">gaps</span>') + '</span>' +
+      '<span class="comment-meta">hash ' + hashChipHtml(vdoc.hash) +
+      (vdoc.rev ? ' &middot; rev ' + esc(vdoc.rev) : '') + '</span>' +
       '</div>';
     html += verificationRowsTableHtml(vdoc.rows, 'Verification rows for ' + (vdoc.id || 'document'));
     return html;
   }
 
   // ---------------------------------------------------------------------------
-  // Comment thread panel
+  // Comment thread panel (WEB-CMT-001)
   // ---------------------------------------------------------------------------
 
   function replyHtml(reply) {
@@ -944,12 +2343,10 @@
   function commentHtml(comment) {
     var isOpen = String(comment.status || 'open').toLowerCase() !== 'resolved';
     var replies = Array.isArray(comment.replies) ? comment.replies : [];
-    var html = '<article class="comment' + (isOpen ? '' : ' resolved') +
-      '" data-comment-id="' + esc(comment.id) + '">' +
+    var html = '<article class="comment' + (isOpen ? '' : ' resolved') + '" data-comment-id="' + esc(comment.id) + '">' +
       '<div class="comment-header">' +
         '<span class="comment-meta"><strong>' + esc(comment.author) + '</strong> &middot; ' +
-          '<span class="mono">' + esc(comment.id) + '</span> &middot; ' + esc(comment.at || '') +
-        '</span>' +
+          '<span class="mono">' + esc(comment.id) + '</span> &middot; ' + esc(comment.at || '') + '</span>' +
         commentStatusBadge(comment.status) +
       '</div>' +
       '<p class="comment-body">' + esc(comment.text) + '</p>';
@@ -959,16 +2356,12 @@
     if (isOpen) {
       var replyInputId = nextId('reply');
       html += '<div class="comment-actions">' +
-        '<form class="inline-form comment-reply-form" data-role="reply-comment" data-comment-id="' +
-          esc(comment.id) + '" novalidate>' +
+        '<form class="inline-form comment-reply-form" data-role="reply-comment" data-comment-id="' + esc(comment.id) + '" novalidate>' +
           '<label for="' + replyInputId + '">Reply to ' + esc(comment.id) + '</label>' +
           '<input type="text" id="' + replyInputId + '" name="text" required placeholder="Write a reply...">' +
           '<button type="submit" class="button button-small">Reply</button>' +
+          '<button type="button" class="button button-small button-quiet" data-action="resolve-comment" data-comment-id="' + esc(comment.id) + '">Resolve</button>' +
         '</form>' +
-        '<div class="form-actions">' +
-          '<button type="button" class="button button-small" data-action="resolve-comment" data-comment-id="' +
-            esc(comment.id) + '">Resolve comment</button>' +
-        '</div>' +
         '<div class="form-feedback" data-role="feedback"></div>' +
         '</div>';
     }
@@ -981,10 +2374,10 @@
     return '<form class="form comment-add-form" data-role="add-comment" novalidate>' +
       '<div class="field">' +
         '<label for="' + addId + '">Add a comment</label>' +
-        '<textarea id="' + addId + '" name="text" rows="3" required placeholder="Write a comment..."></textarea>' +
+        '<textarea id="' + addId + '" name="text" rows="2" required placeholder="Leave review feedback on this target..."></textarea>' +
       '</div>' +
       '<div class="form-feedback" data-role="feedback"></div>' +
-      '<div class="form-actions"><button type="submit" class="button button-primary">Add comment</button></div>' +
+      '<div class="form-actions"><button type="submit" class="button button-primary button-small">Add comment</button></div>' +
       '</form>';
   }
 
@@ -992,7 +2385,7 @@
     var list = Array.isArray(comments) ? comments : [];
     var listHtml = list.length
       ? '<div class="comment-thread">' + list.map(commentHtml).join('') + '</div>'
-      : '<p class="empty-state">No comments yet for ' + esc(target) + '.</p>';
+      : '<p class="empty-state">No comments yet on ' + esc(target) + '.</p>';
     return '<div class="stack">' +
       '<div data-role="thread-error"></div>' +
       '<div data-role="comments-list">' + listHtml + '</div>' +
@@ -1000,16 +2393,13 @@
       '</div>';
   }
 
-  function commentsPanelHtml(comments, target) {
-    return '<div class="comments-panel" data-comment-target="' + esc(target) + '">' +
-      commentsPanelInner(comments, target) + '</div>';
-  }
-
   function commentsCardHtml(target, comments, loadError) {
+    var count = Array.isArray(comments) ? comments.length : 0;
     var inner = loadError
       ? '<div class="stack"><div data-role="thread-error"></div>' + commentAddFormHtml() + '</div>'
       : commentsPanelInner(comments, target);
-    return '<section class="card"><h2>Comments</h2>' +
+    return '<section class="card">' +
+      '<div class="card-header"><h2>Comments <span class="badge badge-neutral">' + esc(count) + '</span></h2></div>' +
       '<div class="comments-panel" data-comment-target="' + esc(target) + '">' + inner + '</div>' +
       '</section>';
   }
@@ -1043,6 +2433,7 @@
         if (button) button.disabled = true;
         try {
           await api('/api/comments', { method: 'POST', body: { target: target, text: text } });
+          refreshNavCounts();
           await refreshCommentsPanel(panel, target);
         } catch (error) {
           showErrorIn(feedback, error, 'Could not add comment.');
@@ -1051,8 +2442,7 @@
       });
     }
 
-    var replyForms = panel.querySelectorAll('form[data-role="reply-comment"]');
-    Array.prototype.forEach.call(replyForms, function (form) {
+    Array.prototype.forEach.call(panel.querySelectorAll('form[data-role="reply-comment"]'), function (form) {
       form.addEventListener('submit', async function (event) {
         event.preventDefault();
         var input = form.querySelector('input[name="text"]');
@@ -1081,8 +2471,7 @@
       });
     });
 
-    var resolveButtons = panel.querySelectorAll('button[data-action="resolve-comment"]');
-    Array.prototype.forEach.call(resolveButtons, function (button) {
+    Array.prototype.forEach.call(panel.querySelectorAll('button[data-action="resolve-comment"]'), function (button) {
       button.addEventListener('click', async function () {
         var commentId = button.getAttribute('data-comment-id');
         var commentEl = button.closest('.comment');
@@ -1090,10 +2479,8 @@
         clearFeedback(feedback);
         button.disabled = true;
         try {
-          await api('/api/comments/' + encodeURIComponent(commentId) + '/resolve', {
-            method: 'POST',
-            body: {}
-          });
+          await api('/api/comments/' + encodeURIComponent(commentId) + '/resolve', { method: 'POST', body: {} });
+          refreshNavCounts();
           await refreshCommentsPanel(panel, target);
         } catch (error) {
           showErrorIn(feedback, error, 'Could not resolve comment.');
@@ -1119,43 +2506,29 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Shared view helpers
+  // Shared view helpers & Router
   // ---------------------------------------------------------------------------
 
   function bindRefreshButtons() {
-    var buttons = app.querySelectorAll('button[data-action="refresh"]');
-    Array.prototype.forEach.call(buttons, function (button) {
-      button.addEventListener('click', function () {
-        reloadView({ preserveScroll: true });
-      });
+    Array.prototype.forEach.call(app.querySelectorAll('button[data-action="refresh"]'), function (button) {
+      button.addEventListener('click', function () { reloadView({ preserveScroll: true }); });
     });
   }
 
-  function isCurrent(seq) {
-    return seq === state.seq;
-  }
+  function isCurrent(seq) { return seq === state.seq; }
 
   function pageHeaderHtml(title, subtitle, actionsHtml) {
     return '<div class="page-header">' +
-      '<div>' +
-        '<h1>' + esc(title) + '</h1>' +
-        (subtitle ? '<p class="page-subtitle">' + subtitle + '</p>' : '') +
+      '<div><h1>' + esc(title) + '</h1>' +
+      (subtitle ? '<p class="page-subtitle">' + subtitle + '</p>' : '') +
       '</div>' +
       '<div class="page-actions">' + (actionsHtml || '') + '</div>' +
       '</div>';
   }
 
   function refreshButtonHtml() {
-    return '<button type="button" class="button" data-action="refresh">Refresh</button>';
+    return '<button type="button" class="button button-quiet" data-action="refresh">Refresh</button>';
   }
-
-  function backLinkHtml(href, label) {
-    return '<nav class="breadcrumb" aria-label="Breadcrumb"><a href="' + esc(href) + '">&larr; ' + esc(label) + '</a></nav>';
-  }
-
-  // ---------------------------------------------------------------------------
-  // Router
-  // ---------------------------------------------------------------------------
 
   function parseHash() {
     var raw = window.location.hash || '#/overview';
@@ -1164,22 +2537,15 @@
     var queryIndex = hash.indexOf('?');
     var pathPart = queryIndex >= 0 ? hash.slice(0, queryIndex) : hash;
     var query = new URLSearchParams(queryIndex >= 0 ? hash.slice(queryIndex + 1) : '');
-    var parts = pathPart.split('/').filter(function (part) {
-      return part.length > 0;
-    }).map(function (part) {
-      try {
-        return decodeURIComponent(part);
-      } catch (error) {
-        return part;
-      }
+    var parts = pathPart.split('/').filter(function (part) { return part.length > 0; }).map(function (part) {
+      try { return decodeURIComponent(part); } catch (e) { return part; }
     });
     return { parts: parts, query: query };
   }
 
   function setActiveNav(route) {
     var name = route.parts[0] || 'overview';
-    var links = document.querySelectorAll('.nav-link');
-    Array.prototype.forEach.call(links, function (link) {
+    Array.prototype.forEach.call(document.querySelectorAll('.nav-link'), function (link) {
       var active = link.getAttribute('data-nav') === name;
       link.classList.toggle('active', active);
       if (active) link.setAttribute('aria-current', 'page');
@@ -1190,17 +2556,14 @@
   async function renderRoute(options) {
     var opts = options || {};
     var seq = ++state.seq;
+    state.fileDirty = false;
     var route = parseHash();
     var currentScroll = window.scrollY || 0;
     setActiveNav(route);
-    if (!opts.preserveScroll) {
-      window.scrollTo(0, 0);
-    }
+    if (!opts.preserveScroll) window.scrollTo(0, 0);
     app.innerHTML = '<p class="loading" role="status">Loading...</p>';
     var name = route.parts[0] || 'overview';
-    if (name !== 'overview' && name !== 'verify') {
-      refreshNavGapCount();
-    }
+    if (name !== 'overview') refreshNavCounts();
     try {
       await dispatch(route, seq);
       if (!isCurrent(seq)) return;
@@ -1216,42 +2579,32 @@
   }
 
   async function dispatch(route, seq) {
+    activeMermaidMounts = [];
     var name = route.parts[0] || 'overview';
     if (name === 'overview') {
       if (route.parts.length > 1) throw new ApiError(404, 'NOT_FOUND', 'View not found.');
       return renderOverview(seq);
     }
-    if (name === 'rules') {
-      if (route.parts[1]) return renderRuleDetail(route, seq);
-      return renderRulesList(route, seq);
-    }
-    if (name === 'ingresses') {
-      if (route.parts[1]) return renderIngressDetail(route, seq);
-      return renderIngressList(seq);
-    }
-    if (name === 'inbox') {
-      if (route.parts[1]) return renderInboxDetail(route, seq);
-      return renderInboxList(route, seq);
-    }
-    if (name === 'decisions') {
-      if (route.parts[1]) return renderDecisionDetail(route, seq);
-      return renderDecisionsList(seq);
-    }
-    if (name === 'files') {
-      return renderFiles(route, seq);
+    if (name === 'domains') return route.parts[1] ? renderDomainDetail(route, seq) : renderDomainsList(seq);
+    if (name === 'rules') return route.parts[1] ? renderRuleDetail(route, seq) : renderRulesList(route, seq);
+    if (name === 'ingresses') return route.parts[1] ? renderIngressDetail(route, seq) : renderIngressList(seq);
+    if (name === 'inbox') return route.parts[1] ? renderInboxDetail(route, seq) : renderInboxList(route, seq);
+    if (name === 'decisions') return route.parts[1] ? renderDecisionDetail(route, seq) : renderDecisionsList(route, seq);
+    if (name === 'files') return renderFiles(route, seq);
+    if (name === 'report') {
+      if (route.parts.length > 1) throw new ApiError(404, 'NOT_FOUND', 'View not found.');
+      return renderImplementationReport(route, seq);
     }
     if (name === 'verify') {
       if (route.parts.length > 1) throw new ApiError(404, 'NOT_FOUND', 'View not found.');
       return renderVerify(seq);
     }
-    if (name === 'comments') {
-      return renderCommentsList(route, seq);
-    }
+    if (name === 'comments') return renderCommentsList(route, seq);
     throw new ApiError(404, 'NOT_FOUND', 'View not found: ' + name);
   }
 
   // ---------------------------------------------------------------------------
-  // Overview view
+  // Overview — Action Center, Domain Graph & Review Queue
   // ---------------------------------------------------------------------------
 
   async function renderOverview(seq) {
@@ -1259,111 +2612,189 @@
       api('/api/overview'),
       api(withQuery('/api/inbox', { blocking: 'true', status: 'open' })).then(function (items) {
         return { items: items };
-      }).catch(function (error) {
-        return { error: error };
-      })
+      }).catch(function (error) { return { error: error }; }),
+      api('/api/rules').catch(function () { return []; }),
+      api('/api/decisions').catch(function () { return []; }),
+      api('/api/domains').catch(function () { return []; })
     ]);
     if (!isCurrent(seq)) return;
+
     var overview = results[0] || {};
     var inboxResult = results[1] || {};
+    var allRules = Array.isArray(results[2]) ? results[2] : [];
+    var allDecisions = Array.isArray(results[3]) ? results[3] : [];
+    var allDomains = Array.isArray(results[4]) ? results[4] : [];
+    updateNavCounts(overview);
+
     var rules = overview.rules || {};
     var inbox = overview.inbox || {};
     var decisions = overview.decisions || {};
     var verification = overview.verification || {};
     var comments = overview.comments || {};
-    updateGapCount(verification);
 
     var totalRules = Number(rules.total) || 0;
     var validatedRules = Number(rules.validated) || 0;
     var pct = totalRules > 0 ? Math.min(100, Math.max(0, Math.round((validatedRules / totalRules) * 100))) : 0;
     var gaps = gapTotal(verification);
 
-    var blockingHtml;
-    if (inboxResult.error) {
-      blockingHtml = '<div id="overview-inbox-error"></div>';
-    } else {
-      var blockingItems = (Array.isArray(inboxResult.items) ? inboxResult.items : []).filter(function (item) {
-        return item && item.blocking && item.status === 'open';
-      });
-      if (!blockingItems.length) {
-        blockingHtml = '<p class="empty-state">No open blocking inbox items.</p>';
-      } else {
-        blockingHtml = '<ul class="entry-list">' + blockingItems.map(function (item) {
-          return '<li class="entry">' +
-            '<p class="entry-title"><a href="#/inbox/' + esc(encodeURIComponent(item.id)) + '">' + esc(item.id) + '</a> ' + esc(item.title || '') + '</p>' +
-            '<p class="entry-meta">' + inboxStatusBadge(item.status) + ' ' + kindBadge(item.kind) + ' ' +
-              blockingBadge(item.blocking) + ' assigned to ' + esc(item.assigned_to || '') + '</p>' +
-            '</li>';
-        }).join('') + '</ul>';
-      }
-    }
+    var reviewableRules = allRules.filter(function (r) {
+      var st = String(r.status || '').toLowerCase();
+      return st === 'draft' || (st === 'validated' && !r.fresh);
+    });
+    var proposedDecisions = allDecisions.filter(function (d) {
+      return String(d.status || '').toLowerCase() === 'proposed' || String(d.status || '').toLowerCase() === 'draft';
+    });
 
-    var html = pageHeaderHtml('Overview', 'Repository state from the local API.', refreshButtonHtml()) +
+    var blockingItems = (!inboxResult.error && Array.isArray(inboxResult.items))
+      ? inboxResult.items.filter(function (item) { return item && item.blocking && item.status === 'open'; })
+      : [];
+
+    var blockingHtml = inboxResult.error
+      ? '<div id="overview-inbox-error"></div>'
+      : (!blockingItems.length
+        ? '<p class="empty-state">No open blocking inbox items.</p>'
+        : '<ul class="entry-list">' + blockingItems.slice(0, 6).map(function (item) {
+            return '<li class="entry">' +
+              '<p class="entry-title"><a class="mono" href="#/inbox/' + esc(encodeURIComponent(item.id)) + '">' + esc(item.id) + '</a> &middot; ' + esc(item.title || '') + '</p>' +
+              '<p class="entry-meta">' + inboxStatusBadge(item.status) + ' ' + kindBadge(item.kind) + ' ' + blockingBadge(item.blocking) +
+                ' <span>assigned to <strong>' + esc(item.assigned_to || '') + '</strong></span></p>' +
+            '</li>';
+          }).join('') + '</ul>');
+
+    var rulesQueueHtml = !reviewableRules.length
+      ? '<p class="empty-state">All active rules are validated and fresh.</p>'
+      : '<ul class="entry-list">' + reviewableRules.slice(0, 6).map(function (r) {
+          return '<li class="entry">' +
+            '<div class="entry-head">' +
+              '<a class="mono" style="font-weight:650" href="#/rules/' + esc(encodeURIComponent(r.id)) + '" data-start-rule="' + esc(r.id) + '">' + esc(r.id) + '</a>' +
+              '<span>' + ruleStatusBadge(r) + ' ' + blockingBadge(r.blocking) + '</span>' +
+            '</div>' +
+            '<p class="small" style="margin:0"><a href="#/rules/' + esc(encodeURIComponent(r.id)) + '" data-start-rule="' + esc(r.id) + '" style="color:var(--text)">' + esc(r.title || '') + '</a></p>' +
+          '</li>';
+        }).join('') + '</ul>';
+
+    var decisionsQueueHtml = !proposedDecisions.length
+      ? '<p class="empty-state">No proposed decisions awaiting acceptance.</p>'
+      : '<ul class="entry-list">' + proposedDecisions.slice(0, 5).map(function (d) {
+          return '<li class="entry">' +
+            '<div class="entry-head">' +
+              '<a class="mono" style="font-weight:650" href="#/decisions/' + esc(encodeURIComponent(d.id)) + '">' + esc(d.id) + '</a>' +
+              '<span>' + decisionStatusBadge(d) + '</span>' +
+            '</div>' +
+            '<p class="small" style="margin:0"><a href="#/decisions/' + esc(encodeURIComponent(d.id)) + '" style="color:var(--text)">' + esc(d.title || '') + '</a></p>' +
+          '</li>';
+        }).join('') + '</ul>';
+
+    var startReviewCta = reviewableRules.length
+      ? '<button type="button" class="button button-brass" id="start-rule-queue">Start review queue (' + esc(reviewableRules.length) + ') &rarr;</button>'
+      : (proposedDecisions.length
+        ? '<button type="button" class="button button-brass" id="start-decision-queue">Review decisions (' + esc(proposedDecisions.length) + ') &rarr;</button>'
+        : '<span class="badge badge-ok">All clear</span>');
+
+    var html = pageHeaderHtml(
+      'Overview',
+      esc(overview.domains || 0) + ' domains &middot; ' + esc(overview.ingress || 0) + ' ingress points &middot; live repository state',
+      refreshButtonHtml()
+    ) +
       '<div class="stack">' +
+        '<section class="card hero-progress">' +
+          '<div class="hero-progress-main">' +
+            '<div class="card-header" style="margin-bottom:0.25rem"><h2>Validation progress</h2><span class="mono small" style="font-weight:700">' + esc(pct) + '%</span></div>' +
+            '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + esc(pct) + '" aria-label="Validated rules">' +
+              '<div class="progress-bar" style="width:' + esc(pct) + '%"></div>' +
+            '</div>' +
+            '<div class="progress-label"><span><strong>' + esc(validatedRules) + '</strong> of ' + esc(totalRules) + ' rules validated</span>' +
+              '<span>' + esc(rules.draft || 0) + ' draft &middot; ' + esc(decisions.proposed || 0) + ' proposed decisions</span></div>' +
+          '</div>' +
+          '<div>' + startReviewCta + '</div>' +
+        '</section>' +
+
         '<section class="stats-grid" aria-label="Repository counts">' +
-          '<div class="stat-card"><h2>Domains</h2><p class="stat-value">' + esc(overview.domains != null ? overview.domains : 0) + '</p>' +
-            '<ul class="stat-list"><li>Ingress points: <strong>' + esc(overview.ingress != null ? overview.ingress : 0) + '</strong></li></ul></div>' +
-          '<div class="stat-card"><h2>Rules</h2><p class="stat-value">' + esc(rules.total != null ? rules.total : 0) + '</p>' +
-            '<ul class="stat-list">' +
-              '<li>Validated: <strong>' + esc(rules.validated != null ? rules.validated : 0) + '</strong></li>' +
-              '<li>Draft: <strong>' + esc(rules.draft != null ? rules.draft : 0) + '</strong></li>' +
-              '<li>Deprecated: <strong>' + esc(rules.deprecated != null ? rules.deprecated : 0) + '</strong></li>' +
-            '</ul></div>' +
-          '<div class="stat-card"><h2>Inbox</h2><p class="stat-value">' + esc(inbox.open != null ? inbox.open : 0) + ' open</p>' +
-            '<ul class="stat-list">' +
-              '<li>Total: <strong>' + esc(inbox.total != null ? inbox.total : 0) + '</strong></li>' +
-              '<li>Answered: <strong>' + esc(inbox.answered != null ? inbox.answered : 0) + '</strong></li>' +
-              '<li>Blocking: <strong>' + esc(inbox.blocking != null ? inbox.blocking : 0) + '</strong></li>' +
-            '</ul></div>' +
-          '<div class="stat-card"><h2>Decisions</h2><p class="stat-value">' + esc(decisions.total != null ? decisions.total : 0) + '</p>' +
-            '<ul class="stat-list">' +
-              '<li>Proposed: <strong>' + esc(decisions.proposed != null ? decisions.proposed : 0) + '</strong></li>' +
-              '<li>Accepted: <strong>' + esc(decisions.accepted != null ? decisions.accepted : 0) + '</strong></li>' +
-              '<li>Rejected: <strong>' + esc(decisions.rejected != null ? decisions.rejected : 0) + '</strong></li>' +
-              '<li>Superseded: <strong>' + esc(decisions.superseded != null ? decisions.superseded : 0) + '</strong></li>' +
-              '<li>Draft: <strong>' + esc(decisions.draft != null ? decisions.draft : 0) + '</strong></li>' +
-            '</ul></div>' +
-          '<div class="stat-card"><h2>Verification gaps</h2><p class="stat-value">' + esc(gaps) + '</p>' +
-            '<ul class="stat-list">' +
-              '<li>Stale: <strong>' + esc(verification.stale != null ? verification.stale : 0) + '</strong></li>' +
-              '<li>Missing: <strong>' + esc(verification.missing != null ? verification.missing : 0) + '</strong></li>' +
-              '<li>Unknown: <strong>' + esc(verification.unknown != null ? verification.unknown : 0) + '</strong></li>' +
-              '<li>Malformed: <strong>' + esc(verification.malformed != null ? verification.malformed : 0) + '</strong></li>' +
-              '<li>Orphans: <strong>' + esc(verification.orphans != null ? verification.orphans : 0) + '</strong></li>' +
-              '<li>Deprecated: <strong>' + esc(verification.deprecated != null ? verification.deprecated : 0) + '</strong></li>' +
-            '</ul>' +
-            '<p class="small"><a href="#/verify">Open verification view</a></p></div>' +
-          '<div class="stat-card"><h2>Comments</h2><p class="stat-value">' + esc(comments.open != null ? comments.open : 0) + ' open</p>' +
-            '<ul class="stat-list">' +
-              '<li>Total: <strong>' + esc(comments.total != null ? comments.total : 0) + '</strong></li>' +
-              '<li>Resolved: <strong>' + esc(comments.resolved != null ? comments.resolved : 0) + '</strong></li>' +
-            '</ul>' +
-            '<p class="small"><a href="#/comments">Open comments view</a></p></div>' +
+          '<a class="stat-card" href="#/domains">' +
+            '<div class="stat-head"><span>Domains</span><span>&rarr;</span></div>' +
+            '<p class="stat-value">' + esc(overview.domains || 0) + '</p>' +
+            '<div class="stat-meta"><span>Ingress: <strong>' + esc(overview.ingress || 0) + '</strong></span><span>Architecture graph</span></div>' +
+          '</a>' +
+          '<a class="stat-card" href="#/rules?status=draft">' +
+            '<div class="stat-head"><span>Rules</span><span>&rarr;</span></div>' +
+            '<p class="stat-value">' + esc(rules.total || 0) + '</p>' +
+            '<div class="stat-meta"><span>Validated: <strong>' + esc(rules.validated || 0) + '</strong></span><span>Draft: <strong>' + esc(rules.draft || 0) + '</strong></span></div>' +
+          '</a>' +
+          '<a class="stat-card' + ((inbox.blocking || 0) > 0 ? ' stat-card--alert' : '') + '" href="#/inbox?status=open">' +
+            '<div class="stat-head"><span>Inbox</span><span>&rarr;</span></div>' +
+            '<p class="stat-value">' + esc(inbox.open || 0) + ' <span class="small muted" style="font-weight:500">open</span></p>' +
+            '<div class="stat-meta"><span>Blocking: <strong>' + esc(inbox.blocking || 0) + '</strong></span><span>Answered: <strong>' + esc(inbox.answered || 0) + '</strong></span></div>' +
+          '</a>' +
+          '<a class="stat-card" href="#/decisions?status=proposed">' +
+            '<div class="stat-head"><span>Decisions</span><span>&rarr;</span></div>' +
+            '<p class="stat-value">' + esc(decisions.total || 0) + '</p>' +
+            '<div class="stat-meta"><span>Proposed: <strong>' + esc(decisions.proposed || 0) + '</strong></span><span>Accepted: <strong>' + esc(decisions.accepted || 0) + '</strong></span></div>' +
+          '</a>' +
+          '<a class="stat-card' + (gaps > 0 ? ' stat-card--alert' : ' stat-card--ok') + '" href="#/report">' +
+            '<div class="stat-head"><span>Implementation</span><span>&rarr;</span></div>' +
+            '<p class="stat-value">' + esc(gaps) + ' <span class="small muted" style="font-weight:500">gaps</span></p>' +
+            '<div class="stat-meta"><span>Stale: <strong>' + esc(verification.stale || 0) + '</strong></span><span>Missing: <strong>' + esc(verification.missing || 0) + '</strong></span></div>' +
+          '</a>' +
         '</section>' +
-        '<section class="card">' +
-          '<h2>Validation progress</h2>' +
-          '<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + esc(pct) +
-            '" aria-label="Validated rules"><div class="progress-bar" style="width:' + esc(pct) + '%"></div></div>' +
-          '<div class="progress-label"><span>' + esc(validatedRules) + ' of ' + esc(totalRules) + ' rules validated</span>' +
-            '<span>' + esc(pct) + '%</span></div>' +
-        '</section>' +
-        '<section class="card">' +
-          '<div class="card-header"><h2>Open blocking inbox items</h2>' +
-            '<a href="#/inbox?status=open&amp;blocking=true">View inbox</a></div>' +
-          blockingHtml +
-        '</section>' +
+
+        (allDomains.length ? '<section class="card">' + mermaidWidgetHtml('overview-domains', 'Domain architecture (click a domain to inspect)', '<a class="button button-small" href="#/domains">All domains &rarr;</a>') + '</section>' : '') +
+
+        '<div class="overview-columns">' +
+          '<div class="stack">' +
+            '<section class="card">' +
+              '<div class="card-header"><h2>Open blocking inbox</h2><a class="small" href="#/inbox?status=open&amp;blocking=true">View all &rarr;</a></div>' +
+              blockingHtml +
+            '</section>' +
+            '<section class="card">' +
+              '<div class="card-header"><h2>Proposed decisions</h2><a class="small" href="#/decisions?status=proposed">View all &rarr;</a></div>' +
+              decisionsQueueHtml +
+            '</section>' +
+          '</div>' +
+          '<section class="card">' +
+            '<div class="card-header"><h2>Rules awaiting review</h2><a class="small" href="#/rules?status=draft">View all (' + esc(reviewableRules.length) + ') &rarr;</a></div>' +
+            rulesQueueHtml +
+          '</section>' +
+        '</div>' +
       '</div>';
 
     app.innerHTML = html;
     bindRefreshButtons();
+
+    if (allDomains.length) {
+      var g = buildDomainsMermaid(allDomains, 'LR', null);
+      renderMermaidBox('overview-domains', g.code, { nodeRoutes: g.nodeRoutes });
+    }
+
     if (inboxResult.error) {
       var inboxError = document.getElementById('overview-inbox-error');
       if (inboxError) showErrorIn(inboxError, inboxResult.error, 'Could not load open blocking inbox items.');
     }
+
+    var startRulesBtn = document.getElementById('start-rule-queue');
+    if (startRulesBtn) {
+      startRulesBtn.addEventListener('click', function () {
+        state.queue = { kind: 'rule', ids: reviewableRules.map(function (r) { return r.id; }) };
+        window.location.hash = '#/rules/' + encodeURIComponent(reviewableRules[0].id);
+      });
+    }
+
+    var startDecBtn = document.getElementById('start-decision-queue');
+    if (startDecBtn) {
+      startDecBtn.addEventListener('click', function () {
+        state.queue = { kind: 'decision', ids: proposedDecisions.map(function (d) { return d.id; }) };
+        window.location.hash = '#/decisions/' + encodeURIComponent(proposedDecisions[0].id);
+      });
+    }
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-start-rule]'), function (a) {
+      a.addEventListener('click', function () {
+        state.queue = { kind: 'rule', ids: reviewableRules.map(function (r) { return r.id; }) };
+      });
+    });
   }
 
   // ---------------------------------------------------------------------------
-  // Rules list view
+  // Rules list & detail views (WEB-RULE-001)
   // ---------------------------------------------------------------------------
 
   async function renderRulesList(route, seq) {
@@ -1376,142 +2807,172 @@
     });
     domains.sort();
 
-    var initialFilter = route.query.get('filter') || '';
-    var initialDomain = route.query.get('domain') || '';
-    var initialStatus = (route.query.get('status') || '').toLowerCase();
-    if (domains.indexOf(initialDomain) === -1) initialDomain = '';
-    if (['', 'validated', 'draft', 'deprecated'].indexOf(initialStatus) === -1) initialStatus = '';
+    var current = {
+      filter: route.query.get('filter') || '',
+      domain: domains.indexOf(route.query.get('domain') || '') !== -1 ? (route.query.get('domain') || '') : '',
+      status: ['','draft','validated','changed','deprecated'].indexOf((route.query.get('status') || '').toLowerCase()) !== -1
+        ? (route.query.get('status') || '').toLowerCase() : ''
+    };
 
-    var domainOptions = '<option value="">All domains</option>' + domains.map(function (domain) {
-      return '<option value="' + esc(domain) + '"' + (domain === initialDomain ? ' selected' : '') + '>' +
-        esc(domain) + '</option>';
-    }).join('');
-    var statusLabels = { '': 'All statuses', validated: 'Validated', draft: 'Draft', deprecated: 'Deprecated' };
-    var statusOptions = ['', 'validated', 'draft', 'deprecated'].map(function (value) {
-      return '<option value="' + esc(value) + '"' + (value === initialStatus ? ' selected' : '') + '>' +
-        esc(statusLabels[value]) + '</option>';
-    }).join('');
-
-    function rulesTableHtml(items) {
-      if (!items.length) {
-        return '<p class="empty-state">' + (list.length ? 'No rules match the filters.' : 'No rules in the repository.') + '</p>';
+    var counts = { all: list.length, draft: 0, validated: 0, changed: 0, deprecated: 0 };
+    list.forEach(function (r) {
+      var st = String(r.status || '').toLowerCase();
+      if (st === 'draft') counts.draft += 1;
+      else if (st === 'deprecated') counts.deprecated += 1;
+      else if (st === 'validated') {
+        counts.validated += 1;
+        if (!r.fresh) counts.changed += 1;
       }
-      var rows = items.map(function (rule) {
-        var href = '#/rules/' + encodeURIComponent(rule.id);
-        return '<tr>' +
-          '<td class="id-cell"><a href="' + esc(href) + '">' + esc(rule.id) + '</a> ' + blockingBadge(rule.blocking) + '</td>' +
-          '<td><a href="' + esc(href) + '">' + esc(rule.title || '') + '</a></td>' +
-          '<td>' + esc(rule.domain || '') + '</td>' +
-          '<td>' + ruleStatusBadge(rule) + '</td>' +
-          '<td class="nowrap">' + esc(rule.rev != null ? rule.rev : '') + '</td>' +
-          '</tr>';
-      }).join('');
-      return '<div class="table-wrap"><table class="data-table">' +
-        '<caption>' + esc(items.length) + ' of ' + esc(list.length) + ' rules</caption>' +
-        '<thead><tr><th scope="col">Identifier</th><th scope="col">Title</th><th scope="col">Domain</th>' +
-        '<th scope="col">Status</th><th scope="col">Rev</th></tr></thead>' +
-        '<tbody>' + rows + '</tbody></table></div>';
-    }
-
-    function currentFilters() {
-      var filterInput = document.getElementById('rules-filter');
-      var domainSelect = document.getElementById('rules-domain');
-      var statusSelect = document.getElementById('rules-status');
-      return {
-        rawFilter: filterInput ? filterInput.value.trim() : '',
-        filter: filterInput ? filterInput.value.trim().toLowerCase() : '',
-        domain: domainSelect ? domainSelect.value : '',
-        status: statusSelect ? statusSelect.value : ''
-      };
-    }
+    });
 
     function filteredRules() {
-      var filters = currentFilters();
+      var q = current.filter.trim().toLowerCase();
       return list.filter(function (rule) {
-        if (filters.domain && rule.domain !== filters.domain) return false;
-        if (filters.status && String(rule.status || '').toLowerCase() !== filters.status) return false;
-        if (filters.filter) {
-          var haystack = (String(rule.id || '') + ' ' + String(rule.title || '') + ' ' + String(rule.domain || '')).toLowerCase();
-          if (haystack.indexOf(filters.filter) === -1) return false;
+        if (current.domain && rule.domain !== current.domain) return false;
+        var st = String(rule.status || '').toLowerCase();
+        if (current.status === 'changed') {
+          if (st !== 'validated' || rule.fresh) return false;
+        } else if (current.status && st !== current.status) {
+          return false;
+        }
+        if (q) {
+          var hay = (String(rule.id || '') + ' ' + String(rule.title || '') + ' ' + String(rule.domain || '')).toLowerCase();
+          if (hay.indexOf(q) === -1) return false;
         }
         return true;
       });
     }
 
-    function applyFilters() {
+    function renderTable() {
+      var items = filteredRules();
       var results = document.getElementById('rules-results');
-      var filters = currentFilters();
-      if (results) results.innerHTML = rulesTableHtml(filteredRules());
-      writeHashQuery('/rules', { filter: filters.rawFilter, domain: filters.domain, status: filters.status });
-    }
+      var reviewBtn = document.getElementById('rules-start-review');
+      if (reviewBtn) {
+        reviewBtn.disabled = !items.length;
+        reviewBtn.textContent = items.length ? 'Review (' + items.length + ') \u2192' : 'Review';
+      }
+      if (!results) return;
+      if (!items.length) {
+        results.innerHTML = '<p class="empty-state">' + (list.length ? 'No rules match the current filters.' : 'No rules in the repository.') + '</p>';
+        return;
+      }
+      var rows = items.map(function (rule) {
+        var href = '#/rules/' + encodeURIComponent(rule.id);
+        return '<tr>' +
+          '<td class="id-cell"><a href="' + esc(href) + '" data-rule-id="' + esc(rule.id) + '">' + esc(rule.id) + '</a> ' + blockingBadge(rule.blocking) + '</td>' +
+          '<td><a href="' + esc(href) + '" data-rule-id="' + esc(rule.id) + '" style="color:var(--text)">' + esc(rule.title || '') + '</a></td>' +
+          '<td><span class="chip">' + esc(rule.domain || '') + '</span></td>' +
+          '<td>' + ruleStatusBadge(rule) + '</td>' +
+          '<td class="nowrap mono muted">r' + esc(rule.rev != null ? rule.rev : '') + '</td>' +
+          '</tr>';
+      }).join('');
+      results.innerHTML = '<div class="table-wrap"><table class="data-table">' +
+        '<caption>' + esc(items.length) + ' of ' + esc(list.length) + ' rules</caption>' +
+        '<thead><tr><th scope="col">Identifier</th><th scope="col">Title</th><th scope="col">Domain</th>' +
+        '<th scope="col">Status</th><th scope="col">Rev</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody></table></div>';
 
-    var html = pageHeaderHtml('Rules', esc(list.length) + ' rules in the referential', refreshButtonHtml()) +
-      '<div class="stack">' +
-        '<section class="card">' +
-          '<div class="filter-bar">' +
-            '<div class="field"><label for="rules-filter">Search</label>' +
-              '<input type="search" id="rules-filter" value="' + esc(initialFilter) + '" placeholder="Identifier or title"></div>' +
-            '<div class="field"><label for="rules-domain">Domain</label>' +
-              '<select id="rules-domain">' + domainOptions + '</select></div>' +
-            '<div class="field"><label for="rules-status">Status</label>' +
-              '<select id="rules-status">' + statusOptions + '</select></div>' +
-            '<div class="field"><button type="button" class="button" id="rules-reset">Reset</button></div>' +
-          '</div>' +
-          '<div id="rules-results"></div>' +
-        '</section>' +
-      '</div>';
-
-    app.innerHTML = html;
-    var resultsEl = document.getElementById('rules-results');
-    if (resultsEl) resultsEl.innerHTML = rulesTableHtml(filteredRules());
-    var filterInput = document.getElementById('rules-filter');
-    var domainSelect = document.getElementById('rules-domain');
-    var statusSelect = document.getElementById('rules-status');
-    var resetButton = document.getElementById('rules-reset');
-    if (filterInput) filterInput.addEventListener('input', applyFilters);
-    if (domainSelect) domainSelect.addEventListener('change', applyFilters);
-    if (statusSelect) statusSelect.addEventListener('change', applyFilters);
-    if (resetButton) {
-      resetButton.addEventListener('click', function () {
-        if (filterInput) filterInput.value = '';
-        if (domainSelect) domainSelect.value = '';
-        if (statusSelect) statusSelect.value = '';
-        applyFilters();
+      Array.prototype.forEach.call(results.querySelectorAll('[data-rule-id]'), function (a) {
+        a.addEventListener('click', function () {
+          state.queue = { kind: 'rule', ids: items.map(function (r) { return r.id; }) };
+        });
       });
     }
-    bindRefreshButtons();
-  }
 
-  // ---------------------------------------------------------------------------
-  // Rule detail view
-  // ---------------------------------------------------------------------------
+    var statusTabs = [
+      { key: '', label: 'All', count: counts.all },
+      { key: 'draft', label: 'Draft', count: counts.draft },
+      { key: 'validated', label: 'Validated', count: counts.validated },
+      { key: 'changed', label: 'Changed', count: counts.changed },
+      { key: 'deprecated', label: 'Deprecated', count: counts.deprecated }
+    ];
+
+    var domainOptions = '<option value="">All domains</option>' + domains.map(function (d) {
+      return '<option value="' + esc(d) + '"' + (d === current.domain ? ' selected' : '') + '>' + esc(d) + '</option>';
+    }).join('');
+
+    app.innerHTML = pageHeaderHtml(
+      'Rules',
+      esc(list.length) + ' business rules across ' + esc(domains.length) + ' domains',
+      '<button type="button" class="button button-brass" id="rules-start-review">Review &rarr;</button>' + refreshButtonHtml()
+    ) +
+      '<section class="card">' +
+        '<div class="toolbar-row">' +
+          '<div class="pill-tabs" role="tablist" aria-label="Filter by status">' +
+            statusTabs.map(function (t) {
+              return '<button type="button" role="tab" class="pill-tab" data-status="' + esc(t.key) + '" aria-selected="' + String(current.status === t.key) + '">' +
+                esc(t.label) + ' <span class="pill-count">' + esc(t.count) + '</span></button>';
+            }).join('') +
+          '</div>' +
+          '<div class="filter-bar" style="margin-bottom:0; flex:1; justify-content:flex-end;">' +
+            '<div class="field" style="max-width:240px;"><input type="search" id="rules-filter" value="' + esc(current.filter) + '" placeholder="Filter by ID or title..." aria-label="Search rules"></div>' +
+            '<div class="field field-compact"><select id="rules-domain" aria-label="Filter by domain">' + domainOptions + '</select></div>' +
+          '</div>' +
+        '</div>' +
+        '<div id="rules-results"></div>' +
+      '</section>';
+
+    bindRefreshButtons();
+    renderTable();
+
+    function syncAndRender() {
+      writeHashQuery('/rules', { filter: current.filter.trim(), domain: current.domain, status: current.status });
+      renderTable();
+    }
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-status]'), function (btn) {
+      btn.addEventListener('click', function () {
+        current.status = btn.getAttribute('data-status') || '';
+        Array.prototype.forEach.call(app.querySelectorAll('[data-status]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        syncAndRender();
+      });
+    });
+
+    document.getElementById('rules-filter').addEventListener('input', function (e) {
+      current.filter = e.target.value;
+      syncAndRender();
+    });
+    document.getElementById('rules-domain').addEventListener('change', function (e) {
+      current.domain = e.target.value;
+      syncAndRender();
+    });
+    document.getElementById('rules-start-review').addEventListener('click', function () {
+      var items = filteredRules();
+      if (!items.length) return;
+      state.queue = { kind: 'rule', ids: items.map(function (r) { return r.id; }) };
+      window.location.hash = '#/rules/' + encodeURIComponent(items[0].id);
+    });
+  }
 
   function verifyChipsHtml(verify) {
     if (!Array.isArray(verify) || !verify.length) return '';
-    return '<p class="small"><strong>Verify:</strong> ' + verify.map(function (value) {
-      return '<span class="chip">' + esc(value) + '</span>';
-    }).join(' ') + '</p>';
+    return '<div style="margin-top:0.5rem; display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap;">' +
+      '<span class="small muted">Verify:</span> ' +
+      verify.map(function (v) { return '<span class="chip">' + esc(v) + '</span>'; }).join('') +
+      '</div>';
   }
 
   function linksListHtml(links) {
     var list = Array.isArray(links) ? links : [];
     if (!list.length) return '<p class="empty-state">No links.</p>';
-    return '<ul class="entry-list">' + list.map(function (link) {
-      return '<li class="entry"><p class="entry-title">' + documentLink(link.target) + '</p>' +
-        '<p class="entry-meta">' + esc(link.type || '') + '</p></li>';
-    }).join('') + '</ul>';
+    return '<div class="links-grid">' + list.map(function (link) {
+      return '<div class="link-pill">' +
+        '<span class="link-pill-type">' + esc(link.type || 'link') + '</span>' +
+        documentLink(link.target) +
+      '</div>';
+    }).join('') + '</div>';
   }
 
-  function blockingRefsCardHtml(refs) {
+  function blockingBannerHtml(refs) {
     var list = Array.isArray(refs) ? refs : [];
     if (!list.length) return '';
-    return '<section class="card"><h2>Blocking inbox items</h2>' +
-      '<ul class="entry-list">' + list.map(function (ref) {
-        return '<li class="entry">' +
-          '<p class="entry-title"><a href="#/inbox/' + esc(encodeURIComponent(ref.id)) + '">' +
-            esc(ref.id) + '</a> ' + esc(ref.title || '') + '</p>' +
-          '<p class="entry-meta">' + inboxStatusBadge(ref.status) + ' ' + blockingBadge(ref.blocking) + '</p>' +
-          '</li>';
+    return '<section class="banner banner-error" role="alert">' +
+      '<p style="font-weight:650; margin-bottom:0.4rem;">Blocked by ' + esc(list.length) + ' open inbox item(s)</p>' +
+      '<ul class="plain-list">' + list.map(function (ref) {
+        return '<li><a class="mono" href="#/inbox/' + esc(encodeURIComponent(ref.id)) + '" style="color:inherit;text-decoration:underline">' +
+          esc(ref.id) + '</a> &mdash; ' + esc(ref.title || '') + ' ' + inboxStatusBadge(ref.status) + '</li>';
       }).join('') + '</ul></section>';
   }
 
@@ -1527,164 +2988,198 @@
     var links = Array.isArray(rule.links) ? rule.links : [];
     var blocking = Array.isArray(rule.blocking) ? rule.blocking : [];
     var hasBlocking = blocking.length > 0;
+    var q = queueNeighbors('rule', rule.id);
 
     var invariantHtml = invariants.length
-      ? '<ul class="entry-list">' + invariants.map(function (inv) {
-          return '<li class="entry"><p class="entry-title">' + esc(inv.id) + '</p>' +
-            '<p class="pre-wrap">' + highlightTerms(inv.text || '', terms) + '</p></li>';
-        }).join('') + '</ul>'
+      ? '<ul class="spec-card-list">' + invariants.map(function (inv) { return invariantCardHtml(inv, terms, rule.unit_hashes); }).join('') + '</ul>'
       : '<p class="empty-state">No invariants.</p>';
 
     var scenarioHtml = scenarios.length
-      ? '<ul class="entry-list">' + scenarios.map(function (sc) {
-          return '<li class="entry"><p class="entry-title">' + esc(sc.id) + '</p>' +
-            '<dl class="kv">' +
-              '<dt>Given</dt><dd class="pre-wrap">' + highlightTerms(sc.given || '', terms) + '</dd>' +
-              '<dt>When</dt><dd class="pre-wrap">' + highlightTerms(sc.when || '', terms) + '</dd>' +
-              '<dt>Then</dt><dd class="pre-wrap">' + highlightTerms(sc.then || '', terms) + '</dd>' +
-            '</dl>' + verifyChipsHtml(sc.verify) + '</li>';
-        }).join('') + '</ul>'
+      ? '<ul class="spec-card-list">' + scenarios.map(function (sc) { return scenarioCardHtml(sc, terms, rule.unit_hashes); }).join('') + '</ul>'
       : '<p class="empty-state">No scenarios.</p>';
 
     var errorHtml = errors.length
-      ? '<ul class="entry-list">' + errors.map(function (err) {
-          return '<li class="entry"><p class="entry-title">' + esc(err.id) + '</p>' +
-            '<dl class="kv">' +
-              '<dt>When</dt><dd class="pre-wrap">' + highlightTerms(err.when || '', terms) + '</dd>' +
-              '<dt>Response</dt><dd class="pre-wrap">' + highlightTerms(err.response || '', terms) + '</dd>' +
-            '</dl>' + verifyChipsHtml(err.verify) + '</li>';
-        }).join('') + '</ul>'
+      ? '<ul class="spec-card-list">' + errors.map(function (err) { return errorCardHtml(err, terms, rule.unit_hashes); }).join('') + '</ul>'
       : '<p class="empty-state">No error cases.</p>';
 
     var unitHashKeys = rule.unit_hashes ? Object.keys(rule.unit_hashes).sort() : [];
-    var unitHashesHtml = unitHashKeys.map(function (key) {
-      return '<dt>' + esc(key) + '</dt><dd class="mono break">' + esc(rule.unit_hashes[key]) + '</dd>';
-    }).join('');
+    var unitHashesHtml = unitHashKeys.length
+      ? '<details style="margin-top:0.75rem"><summary class="small muted" style="cursor:pointer">Unit hashes (' + esc(unitHashKeys.length) + ')</summary>' +
+        '<dl class="kv" style="margin-top:0.5rem">' + unitHashKeys.map(function (key) {
+          return '<dt class="mono">' + esc(key) + '</dt><dd>' + hashChipHtml(rule.unit_hashes[key]) + '</dd>';
+        }).join('') + '</dl></details>'
+      : '';
 
-    var subtitle = esc(rule.id) + ' &middot; domain ' + esc(rule.domain || '') + ' &middot; rev ' + esc(rule.rev) +
-      ' ' + ruleStatusBadge(rule) + ' ' + blockingBadge(hasBlocking);
+    var subtitle = '<span class="mono" style="font-weight:650">' + esc(rule.id) + '</span>' +
+      (rule.domain ? '<a class="chip" href="#/domains/' + esc(encodeURIComponent(rule.domain)) + '">' + esc(rule.domain) + '</a>' : '') +
+      '<span class="mono small">rev ' + esc(rule.rev) + '</span>' +
+      ruleStatusBadge(rule) + ' ' + blockingBadge(hasBlocking);
 
-    var html = backLinkHtml('#/rules', 'Rules') +
+    var html = breadcrumbWithQueueHtml('#/rules', 'Rules', 'rule', rule.id) +
       pageHeaderHtml(rule.title || rule.id, subtitle, refreshButtonHtml()) +
-      '<div class="stack">' +
-        blockingRefsCardHtml(blocking) +
-        '<section class="card">' +
-          '<h2>Statement</h2>' +
-          '<p class="pre-wrap">' + highlightTerms(rule.statement || '', terms) + '</p>' +
-          '<h3 class="section-title">Glossary terms</h3>' +
-          termsListHtml(terms) +
-        '</section>' +
-        '<section class="card"><h2>Metadata</h2><dl class="kv">' +
-          '<dt>Status</dt><dd>' + ruleStatusBadge(rule) + '</dd>' +
-          '<dt>Revision</dt><dd>' + esc(rule.rev != null ? rule.rev : '') + '</dd>' +
-          '<dt>Semantic hash</dt><dd class="mono break">' + esc(rule.semantic_hash || '') + '</dd>' +
-          '<dt>Validated hash</dt><dd class="mono break">' + esc(rule.validated_hash || 'Not validated') + '</dd>' +
-          '<dt>Glossary hash</dt><dd class="mono break">' + esc(rule.glossary_hash || 'Not recorded') + '</dd>' +
-          unitHashesHtml +
-        '</dl></section>' +
-        '<section class="card"><h2>Invariants</h2>' + invariantHtml + '</section>' +
-        '<section class="card"><h2>Scenarios</h2>' + scenarioHtml + '</section>' +
-        '<section class="card"><h2>Errors</h2>' + errorHtml + '</section>' +
-        '<section class="card"><h2>Links</h2>' + linksListHtml(links) + '</section>' +
-        '<section class="card"><h2>Interaction diagram</h2>' +
-          (rule.interaction
-            ? '<pre class="diagram">' + esc(rule.interaction) + '</pre>'
-            : '<p class="empty-state">No interaction diagram.</p>') +
-        '</section>' +
-        '<section class="card">' +
-          '<div class="card-header"><h2>Verification</h2><a href="#/verify">Verification view</a></div>' +
-          verificationDocumentHtml(rule.verification) +
-        '</section>' +
-        '<section class="card">' +
-          '<h2>Review actions</h2>' +
-          '<p class="muted small">Validate and reject actions need human confirmation and the terminal review token.</p>' +
-          '<div class="form-actions">' +
-            '<button type="button" class="button button-primary" id="rule-validate-button">Validate rule</button>' +
-            '<button type="button" class="button button-danger" id="rule-reject-button">Reject rule</button>' +
-          '</div>' +
-          '<div id="review-feedback" class="form-feedback"></div>' +
-        '</section>' +
-        commentsCardHtml(rule.id, rule.comments, null) +
+      '<div class="detail-layout">' +
+        '<div class="detail-main">' +
+          blockingBannerHtml(blocking) +
+          '<section class="card">' +
+            '<h2>Statement</h2>' +
+            '<p class="statement-prose">' + formatInlineCode(rule.statement || '', terms) + '</p>' +
+            (terms.length ? '<h3 class="section-title">Glossary terms (hover or focus for definitions)</h3>' + termsListHtml(terms) : '') +
+          '</section>' +
+          '<section class="card"><h2>Invariants <span class="badge badge-neutral">' + esc(invariants.length) + '</span></h2>' + invariantHtml + '</section>' +
+          '<section class="card"><h2>Scenarios <span class="badge badge-neutral">' + esc(scenarios.length) + '</span></h2>' + scenarioHtml + '</section>' +
+          '<section class="card"><h2>Error cases <span class="badge badge-neutral">' + esc(errors.length) + '</span></h2>' + errorHtml + '</section>' +
+          (rule.interaction ? '<section class="card">' + mermaidWidgetHtml('rule-interaction', 'Interaction diagram', '') + '</section>' : '') +
+          '<section class="card">' +
+            (links.length
+              ? mermaidWidgetHtml('rule-links-graph', 'Links & relationships', '') + '<div style="margin-top:0.85rem">' + linksListHtml(links) + '</div>'
+              : '<h2>Links</h2>' + linksListHtml(links)) +
+          '</section>' +
+          '<section class="card">' +
+            '<div class="card-header"><h2>Verification</h2><a class="small" href="#/verify">Full report &rarr;</a></div>' +
+            verificationDocumentHtml(rule.verification) +
+          '</section>' +
+          commentsCardHtml(rule.id, rule.comments, null) +
+        '</div>' +
+
+        '<aside class="detail-rail">' +
+          '<section class="rail-card rail-card--review">' +
+            '<h2>Human review</h2>' +
+            '<p class="small muted" style="margin-bottom:0.75rem">Validation seals the current semantic hash with your terminal review token.</p>' +
+            '<div class="rail-actions">' +
+              (q && q.next
+                ? '<button type="button" class="button button-brass button-block" id="rule-validate-next">Validate &amp; Next &rarr;</button>'
+                : '') +
+              '<div class="rail-actions-row">' +
+                '<button type="button" class="button button-primary" id="rule-validate-button">Validate</button>' +
+                '<button type="button" class="button button-danger" id="rule-reject-button">Reject</button>' +
+              '</div>' +
+            '</div>' +
+            '<div id="review-feedback" class="form-feedback" style="margin-top:0.65rem"></div>' +
+          '</section>' +
+
+          '<section class="rail-card">' +
+            '<h3>Quick actions</h3>' +
+            '<div class="rail-actions">' +
+              '<button type="button" class="button button-quiet button-small button-block" id="rule-edit-yaml">Edit YAML in Files</button>' +
+              '<button type="button" class="button button-quiet button-small button-block" id="rule-open-inbox">Open inbox question</button>' +
+            '</div>' +
+          '</section>' +
+
+          '<section class="rail-card">' +
+            '<h3>Metadata &amp; hashes</h3>' +
+            '<dl class="kv">' +
+              '<dt>Status</dt><dd>' + ruleStatusBadge(rule) + '</dd>' +
+              '<dt>Revision</dt><dd class="mono">' + esc(rule.rev != null ? rule.rev : '') + '</dd>' +
+              '<dt>Semantic</dt><dd>' + hashChipHtml(rule.semantic_hash) + '</dd>' +
+              '<dt>Validated</dt><dd>' + hashChipHtml(rule.validated_hash, 'Not validated') + '</dd>' +
+              '<dt>Glossary</dt><dd>' + hashChipHtml(rule.glossary_hash, 'Not recorded') + '</dd>' +
+            '</dl>' +
+            unitHashesHtml +
+          '</section>' +
+        '</aside>' +
       '</div>';
 
     app.innerHTML = html;
     bindRefreshButtons();
     setupCommentsPanel(rule.id, null);
-    bindRuleReviewActions(rule);
+    bindRuleReviewActions(rule, q);
+
+    document.getElementById('rule-edit-yaml').addEventListener('click', function () { openYamlForDocument(rule.id); });
+    document.getElementById('rule-open-inbox').addEventListener('click', function () { openNewInboxModal(rule.id); });
+
+    if (rule.interaction) {
+      renderMermaidBox('rule-interaction', String(rule.interaction).trim(), {});
+    }
+    if (links.length) {
+      var dark = isDarkModeActive();
+      var rLines = ['flowchart LR'];
+      rLines.push(dark
+        ? '  classDef focus fill:#2f2410,stroke:#e2b466,color:#fef3c7,stroke-width:2.5px'
+        : '  classDef focus fill:#fef3c7,stroke:#c8923b,color:#0b192c,stroke-width:2.5px');
+      var selfNode = mId('doc', rule.id);
+      rLines.push('  ' + selfNode + '["' + mLabel(rule.id) + '"]:::focus');
+      var rRoutes = {};
+      links.forEach(function (l) {
+        var targetNode = mId('doc', l.target);
+        rLines.push('  ' + targetNode + '["' + mLabel(l.target) + '"]');
+        rLines.push('  ' + selfNode + ' -->|"' + mLabel(l.type || 'link') + '"| ' + targetNode);
+        var rt = documentRoute(l.target);
+        if (rt) rRoutes[targetNode] = rt;
+      });
+      renderMermaidBox('rule-links-graph', rLines.join('\n'), { nodeRoutes: rRoutes });
+    }
   }
 
-  function bindRuleReviewActions(rule) {
-    var validateButton = document.getElementById('rule-validate-button');
-    var rejectButton = document.getElementById('rule-reject-button');
+  function bindRuleReviewActions(rule, queueInfo) {
+    var validateBtn = document.getElementById('rule-validate-button');
+    var validateNextBtn = document.getElementById('rule-validate-next');
+    var rejectBtn = document.getElementById('rule-reject-button');
     var feedback = document.getElementById('review-feedback');
-    if (!validateButton || !rejectButton) return;
 
-    validateButton.addEventListener('click', async function () {
+    function setBusy(busy) {
+      if (validateBtn) validateBtn.disabled = busy;
+      if (validateNextBtn) validateNextBtn.disabled = busy;
+      if (rejectBtn) rejectBtn.disabled = busy;
+    }
+
+    async function doValidate(advance) {
       var confirmed = await askConfirm({
         title: 'Validate rule ' + rule.id,
-        message: 'Record human validation for ' + rule.id +
-          '? The current semantic hash becomes the validated hash.',
-        confirmText: 'Validate rule'
+        message: 'Record human validation for ' + rule.id + '? The current semantic hash (' + (rule.semantic_hash || '') + ') becomes the validated hash.',
+        confirmText: advance ? 'Validate & Next' : 'Validate rule'
       });
       if (!confirmed) return;
       clearFeedback(feedback);
-      validateButton.disabled = true;
-      rejectButton.disabled = true;
+      setBusy(true);
       try {
         var outcome = await performReview(function (token) {
-          return api('/api/rules/' + encodeURIComponent(rule.id) + '/validate', {
-            method: 'POST',
-            body: {},
-            token: token
-          });
+          return api('/api/rules/' + encodeURIComponent(rule.id) + '/validate', { method: 'POST', body: {}, token: token });
         });
-        if (outcome.cancelled) {
-          validateButton.disabled = false;
-          rejectButton.disabled = false;
-          return;
-        }
+        if (outcome.cancelled) { setBusy(false); return; }
         showToast('Rule ' + rule.id + ' validated.', 'success');
-        await reloadView({ preserveScroll: true });
+        refreshNavCounts();
+        if (advance && queueInfo && queueInfo.next) {
+          window.location.hash = '#/rules/' + encodeURIComponent(queueInfo.next);
+        } else {
+          await reloadView({ preserveScroll: true });
+        }
       } catch (error) {
         showErrorIn(feedback, error, 'Validation failed.');
-        validateButton.disabled = false;
-        rejectButton.disabled = false;
+        setBusy(false);
       }
-    });
+    }
 
-    rejectButton.addEventListener('click', async function () {
-      var reason = await askReason({
-        title: 'Reject rule ' + rule.id,
-        message: 'A rejection returns the rule to draft and adds the reason as an open comment.',
-        confirmText: 'Reject rule',
-        label: 'Rejection reason',
-        danger: true
-      });
-      if (!reason) return;
-      clearFeedback(feedback);
-      validateButton.disabled = true;
-      rejectButton.disabled = true;
-      try {
-        var outcome = await performReview(function (token) {
-          return api('/api/rules/' + encodeURIComponent(rule.id) + '/reject', {
-            method: 'POST',
-            body: { reason: reason },
-            token: token
-          });
+    if (validateBtn) validateBtn.addEventListener('click', function () { doValidate(false); });
+    if (validateNextBtn) validateNextBtn.addEventListener('click', function () { doValidate(true); });
+
+    if (rejectBtn) {
+      rejectBtn.addEventListener('click', async function () {
+        var reason = await askReason({
+          title: 'Reject rule ' + rule.id,
+          message: 'A rejection returns the rule to draft and adds the reason as an open comment.',
+          confirmText: 'Reject rule',
+          label: 'Rejection reason',
+          danger: true
         });
-        if (outcome.cancelled) {
-          validateButton.disabled = false;
-          rejectButton.disabled = false;
-          return;
+        if (!reason) return;
+        clearFeedback(feedback);
+        setBusy(true);
+        try {
+          var outcome = await performReview(function (token) {
+            return api('/api/rules/' + encodeURIComponent(rule.id) + '/reject', {
+              method: 'POST', body: { reason: reason }, token: token
+            });
+          });
+          if (outcome.cancelled) { setBusy(false); return; }
+          showToast('Rule ' + rule.id + ' rejected.', 'success');
+          refreshNavCounts();
+          await reloadView({ preserveScroll: true });
+        } catch (error) {
+          showErrorIn(feedback, error, 'Rejection failed.');
+          setBusy(false);
         }
-        showToast('Rule ' + rule.id + ' rejected.', 'success');
-        await reloadView({ preserveScroll: true });
-      } catch (error) {
-        showErrorIn(feedback, error, 'Rejection failed.');
-        validateButton.disabled = false;
-        rejectButton.disabled = false;
-      }
-    });
+      });
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1694,9 +3189,7 @@
   function errorRefHtml(ref) {
     var value = String(ref == null ? '' : ref);
     var match = /^([A-Z]{2,4}-[A-Z]{2,6}-\d{3})(\..+)?$/.exec(value);
-    if (match) {
-      return '<a class="mono" href="#/rules/' + esc(encodeURIComponent(match[1])) + '">' + esc(value) + '</a>';
-    }
+    if (match) return '<a class="mono" href="#/rules/' + esc(encodeURIComponent(match[1])) + '">' + esc(value) + '</a>';
     return '<span class="mono">' + esc(value) + '</span>';
   }
 
@@ -1704,37 +3197,34 @@
     var ingresses = await api('/api/ingresses');
     if (!isCurrent(seq)) return;
     var list = Array.isArray(ingresses) ? ingresses : [];
-    var content;
-    if (!list.length) {
-      content = '<p class="empty-state">No ingress points in the repository.</p>';
-    } else {
-      var rows = list.map(function (ing) {
-        var href = '#/ingresses/' + encodeURIComponent(ing.id);
-        return '<tr>' +
-          '<td class="id-cell"><a href="' + esc(href) + '">' + esc(ing.id) + '</a></td>' +
-          '<td>' + esc(ing.domain || '') + '</td>' +
-          '<td>' + esc(ing.kind || '') + '</td>' +
-          '<td class="break">' + esc(ing.operation || '') + '</td>' +
-          '<td>' + esc(ing.actor || '') + '</td>' +
-          '</tr>';
-      }).join('');
-      content = '<div class="table-wrap"><table class="data-table">' +
-        '<caption>' + esc(list.length) + ' ingress points</caption>' +
-        '<thead><tr><th scope="col">Identifier</th><th scope="col">Domain</th><th scope="col">Kind</th>' +
-        '<th scope="col">Operation</th><th scope="col">Actor</th></tr></thead>' +
-        '<tbody>' + rows + '</tbody></table></div>';
-    }
-    app.innerHTML = pageHeaderHtml('Ingress', esc(list.length) + ' ingress points', refreshButtonHtml()) +
-      '<div class="stack"><section class="card"><h2>Ingress points</h2>' + content + '</section></div>';
+    var content = !list.length
+      ? '<p class="empty-state">No ingress points in the repository.</p>'
+      : '<div class="table-wrap"><table class="data-table">' +
+          '<caption>' + esc(list.length) + ' ingress points</caption>' +
+          '<thead><tr><th scope="col">Identifier</th><th scope="col">Domain</th><th scope="col">Kind</th>' +
+          '<th scope="col">Operation</th><th scope="col">Actor</th></tr></thead>' +
+          '<tbody>' + list.map(function (ing) {
+            var href = '#/ingresses/' + encodeURIComponent(ing.id);
+            return '<tr>' +
+              '<td class="id-cell"><a href="' + esc(href) + '">' + esc(ing.id) + '</a></td>' +
+              '<td><span class="chip">' + esc(ing.domain || '') + '</span></td>' +
+              '<td>' + kindBadge(ing.kind) + '</td>' +
+              '<td class="mono break"><a href="' + esc(href) + '" style="color:var(--text)">' + esc(ing.operation || '') + '</a></td>' +
+              '<td>' + esc(ing.actor || '') + '</td>' +
+            '</tr>';
+          }).join('') + '</tbody></table></div>';
+
+    app.innerHTML = pageHeaderHtml('Ingress', esc(list.length) + ' external entry points with authorization guards', refreshButtonHtml()) +
+      '<section class="card">' + content + '</section>';
     bindRefreshButtons();
   }
 
   function linkListHtml(ids) {
     var list = Array.isArray(ids) ? ids : [];
     if (!list.length) return '<p class="empty-state">No linked documents.</p>';
-    return '<ul class="plain-list">' + list.map(function (id) {
-      return '<li>' + documentLink(id) + '</li>';
-    }).join('') + '</ul>';
+    return '<div class="links-grid">' + list.map(function (id) {
+      return '<div class="link-pill">' + documentLink(id) + '</div>';
+    }).join('') + '</div>';
   }
 
   async function renderIngressDetail(route, seq) {
@@ -1746,59 +3236,68 @@
     var errors = Array.isArray(ing.errors) ? ing.errors : [];
 
     var errorsHtml = errors.length
-      ? '<ul class="plain-list">' + errors.map(function (err) {
-          return '<li>' + errorRefHtml(err) + '</li>';
-        }).join('') + '</ul>'
+      ? '<div class="links-grid">' + errors.map(function (err) {
+          return '<div class="link-pill">' + errorRefHtml(err) + '</div>';
+        }).join('') + '</div>'
       : '<p class="empty-state">No error references.</p>';
 
-    var subtitle = 'Identifier ' + esc(ing.id) + ' &middot; domain ' + esc(ing.domain || '') +
-      ' &middot; ' + esc(ing.kind || '');
+    var subtitle = '<span class="mono" style="font-weight:650">' + esc(ing.id) + '</span>' +
+      '<span class="chip">' + esc(ing.domain || '') + '</span>' + kindBadge(ing.kind);
 
-    var html = backLinkHtml('#/ingresses', 'Ingress') +
+    app.innerHTML = breadcrumbWithQueueHtml('#/ingresses', 'Ingress', 'ingress', ing.id) +
       pageHeaderHtml(ing.operation || ing.id, subtitle, refreshButtonHtml()) +
-      '<div class="stack">' +
-        '<section class="card"><h2>Metadata</h2><dl class="kv">' +
-          '<dt>Identifier</dt><dd class="mono">' + esc(ing.id) + '</dd>' +
-          '<dt>Domain</dt><dd>' + esc(ing.domain || '') + '</dd>' +
-          '<dt>Kind</dt><dd>' + esc(ing.kind || '') + '</dd>' +
-          '<dt>Operation</dt><dd class="break">' + esc(ing.operation || '') + '</dd>' +
-          '<dt>Actor</dt><dd>' + esc(ing.actor || '') + '</dd>' +
-          '<dt>Semantic hash</dt><dd class="mono break">' + esc(ing.semantic_hash || '') + '</dd>' +
-        '</dl></section>' +
-        '<section class="card"><h2>Rules</h2>' + linkListHtml(rules) + '</section>' +
-        '<section class="card"><h2>Authorization</h2>' + linkListHtml(authorization) + '</section>' +
-        '<section class="card"><h2>Errors</h2>' + errorsHtml + '</section>' +
-        '<section class="card">' +
-          '<div class="card-header"><h2>Verification</h2><a href="#/verify">Verification view</a></div>' +
-          verificationDocumentHtml(ing.verification) +
-        '</section>' +
-        commentsCardHtml(ing.id, ing.comments, null) +
+      '<div class="detail-layout">' +
+        '<div class="detail-main">' +
+          '<section class="card"><h2>Authorization rules</h2>' + linkListHtml(authorization) + '</section>' +
+          '<section class="card"><h2>Business rules</h2>' + linkListHtml(rules) + '</section>' +
+          '<section class="card"><h2>Errors</h2>' + errorsHtml + '</section>' +
+          '<section class="card">' +
+            '<div class="card-header"><h2>Verification</h2><a class="small" href="#/verify">Full report &rarr;</a></div>' +
+            verificationDocumentHtml(ing.verification) +
+          '</section>' +
+          commentsCardHtml(ing.id, ing.comments, null) +
+        '</div>' +
+        '<aside class="detail-rail">' +
+          '<section class="rail-card">' +
+            '<h3>Quick actions</h3>' +
+            '<div class="rail-actions">' +
+              '<button type="button" class="button button-quiet button-small button-block" id="ing-edit-yaml">Edit YAML in Files</button>' +
+              '<button type="button" class="button button-quiet button-small button-block" id="ing-open-inbox">Open inbox question</button>' +
+            '</div>' +
+          '</section>' +
+          '<section class="rail-card"><h3>Metadata</h3><dl class="kv">' +
+            '<dt>Identifier</dt><dd class="mono">' + esc(ing.id) + '</dd>' +
+            '<dt>Domain</dt><dd>' + esc(ing.domain || '') + '</dd>' +
+            '<dt>Kind</dt><dd>' + esc(ing.kind || '') + '</dd>' +
+            '<dt>Actor</dt><dd>' + esc(ing.actor || '') + '</dd>' +
+            '<dt>Hash</dt><dd>' + hashChipHtml(ing.semantic_hash) + '</dd>' +
+          '</dl></section>' +
+        '</aside>' +
       '</div>';
 
-    app.innerHTML = html;
     bindRefreshButtons();
     setupCommentsPanel(ing.id, null);
+    document.getElementById('ing-edit-yaml').addEventListener('click', function () { openYamlForDocument(ing.id); });
+    document.getElementById('ing-open-inbox').addEventListener('click', function () { openNewInboxModal(ing.id); });
   }
 
   // ---------------------------------------------------------------------------
-  // Inbox views
+  // Inbox list & detail views (WEB-INB-001)
   // ---------------------------------------------------------------------------
 
   function inboxTableHtml(items) {
     var list = Array.isArray(items) ? items : [];
-    if (!list.length) {
-      return '<p class="empty-state">No inbox items match the current filters.</p>';
-    }
+    if (!list.length) return '<p class="empty-state">No inbox items match the current filters.</p>';
     var rows = list.map(function (item) {
       var href = '#/inbox/' + encodeURIComponent(item.id);
       return '<tr>' +
-        '<td class="id-cell"><a href="' + esc(href) + '">' + esc(item.id) + '</a> ' + blockingBadge(item.blocking) + '</td>' +
-        '<td><a href="' + esc(href) + '">' + esc(item.title || '') + '</a></td>' +
-        '<td>' + esc(item.kind || '') + '</td>' +
+        '<td class="id-cell"><a href="' + esc(href) + '" data-inbox-id="' + esc(item.id) + '">' + esc(item.id) + '</a> ' + blockingBadge(item.blocking) + '</td>' +
+        '<td><a href="' + esc(href) + '" data-inbox-id="' + esc(item.id) + '" style="color:var(--text)">' + esc(item.title || '') + '</a></td>' +
+        '<td>' + kindBadge(item.kind) + '</td>' +
         '<td>' + inboxStatusBadge(item.status) + '</td>' +
-        '<td>' + esc(item.assigned_to || '') + '</td>' +
-        '<td>' + esc(item.severity || '\u2014') + '</td>' +
-        '</tr>';
+        '<td><span class="chip">' + esc(item.assigned_to || '') + '</span></td>' +
+        '<td class="small muted">' + esc(item.severity || '\u2014') + '</td>' +
+      '</tr>';
     }).join('');
     return '<div class="table-wrap"><table class="data-table">' +
       '<caption>' + esc(list.length) + ' inbox items</caption>' +
@@ -1807,166 +3306,94 @@
       '<tbody>' + rows + '</tbody></table></div>';
   }
 
-  function optionsHtml(values, labels, selected) {
-    return values.map(function (value) {
-      return '<option value="' + esc(value) + '"' + (String(value) === String(selected) ? ' selected' : '') + '>' +
-        esc(labels[value]) + '</option>';
-    }).join('');
-  }
-
   async function renderInboxList(route, seq) {
     var statusValues = ['', 'open', 'answered', 'resolved', 'wontfix'];
-    var statusLabels = { '': 'All statuses', open: 'Open', answered: 'Answered', resolved: 'Resolved', wontfix: 'Wontfix' };
     var assignedValues = ['', 'human', 'agent'];
-    var assignedLabels = { '': 'All owners', human: 'Human', agent: 'Agent' };
     var blockingValues = ['', 'true', 'false'];
-    var blockingLabels = { '': 'All items', true: 'Blocking only', false: 'Non-blocking only' };
 
-    var initialStatus = route.query.get('status') || '';
-    if (statusValues.indexOf(initialStatus) === -1) initialStatus = '';
-    var initialAssigned = route.query.get('assigned') || '';
-    if (assignedValues.indexOf(initialAssigned) === -1) initialAssigned = '';
-    var initialBlocking = route.query.get('blocking') || '';
-    if (blockingValues.indexOf(initialBlocking) === -1) initialBlocking = '';
-
-    var initialParams = { status: initialStatus, assigned: initialAssigned, blocking: initialBlocking };
-    var items = await api(withQuery('/api/inbox', initialParams));
-    if (!isCurrent(seq)) return;
-
-    var kindLabels = {
-      question: 'question',
-      missing_rule: 'missing_rule',
-      contradiction: 'contradiction',
-      change_request: 'change_request',
-      suspect_link: 'suspect_link'
+    var current = {
+      status: statusValues.indexOf(route.query.get('status') || '') !== -1 ? (route.query.get('status') || '') : '',
+      assigned: assignedValues.indexOf(route.query.get('assigned') || '') !== -1 ? (route.query.get('assigned') || '') : '',
+      blocking: blockingValues.indexOf(route.query.get('blocking') || '') !== -1 ? (route.query.get('blocking') || '') : ''
     };
 
-    var html = pageHeaderHtml('Inbox', 'Review questions, contradictions and change requests.', refreshButtonHtml()) +
-      '<div class="stack">' +
-        '<section class="card">' +
-          '<h2>Open a new inbox item</h2>' +
-          '<form class="form" id="inbox-open-form" novalidate>' +
-            '<div class="form-grid">' +
-              '<div class="field"><label for="inbox-new-kind">Kind</label>' +
-                '<select id="inbox-new-kind" name="kind">' +
-                  optionsHtml(Object.keys(kindLabels), kindLabels, 'question') +
-                '</select></div>' +
-              '<div class="field"><label for="inbox-new-assigned">Assigned owner</label>' +
-                '<select id="inbox-new-assigned" name="assigned_to">' +
-                  optionsHtml(['human', 'agent'], { human: 'human', agent: 'agent' }, 'human') +
-                '</select></div>' +
-            '</div>' +
-            '<div class="field"><label for="inbox-new-title">Title</label>' +
-              '<input type="text" id="inbox-new-title" name="title" required maxlength="200"></div>' +
-            '<div class="field"><label for="inbox-new-target">Target document identifiers</label>' +
-              '<input type="text" id="inbox-new-target" name="target" required placeholder="For example: MDL-ID-001, ADR-0004">' +
-              '<span class="field-hint">Separate multiple identifiers with commas or spaces.</span></div>' +
-            '<div class="checkbox-field">' +
-              '<input type="checkbox" id="inbox-new-blocking" name="blocking">' +
-              '<label for="inbox-new-blocking">Blocking item</label>' +
-            '</div>' +
-            '<div class="field"><label for="inbox-new-text">Text</label>' +
-              '<textarea id="inbox-new-text" name="text" rows="3" placeholder="Describe the question or request."></textarea></div>' +
-            '<div class="form-feedback" id="inbox-open-feedback"></div>' +
-            '<div class="form-actions"><button type="submit" class="button button-primary">Open item</button></div>' +
-          '</form>' +
-        '</section>' +
-        '<section class="card">' +
-          '<h2>Inbox items</h2>' +
-          '<div class="filter-bar" role="group" aria-label="Inbox filters">' +
-            '<div class="field"><label for="inbox-filter-status">Status</label>' +
-              '<select id="inbox-filter-status">' + optionsHtml(statusValues, statusLabels, initialStatus) + '</select></div>' +
-            '<div class="field"><label for="inbox-filter-assigned">Assigned owner</label>' +
-              '<select id="inbox-filter-assigned">' + optionsHtml(assignedValues, assignedLabels, initialAssigned) + '</select></div>' +
-            '<div class="field"><label for="inbox-filter-blocking">Blocking</label>' +
-              '<select id="inbox-filter-blocking">' + optionsHtml(blockingValues, blockingLabels, initialBlocking) + '</select></div>' +
+    var items = await api(withQuery('/api/inbox', current));
+    if (!isCurrent(seq)) return;
+
+    var statusLabels = { '': 'All', open: 'Open', answered: 'Answered', resolved: 'Resolved', wontfix: 'Wontfix' };
+
+    app.innerHTML = pageHeaderHtml(
+      'Inbox',
+      'Questions, contradictions and change requests between humans and agents.',
+      '<button type="button" class="button button-primary" id="inbox-new-btn">+ Open item</button>' + refreshButtonHtml()
+    ) +
+      '<section class="card">' +
+        '<div class="toolbar-row">' +
+          '<div class="pill-tabs" role="tablist" aria-label="Filter inbox by status">' +
+            statusValues.map(function (v) {
+              return '<button type="button" role="tab" class="pill-tab" data-inb-status="' + esc(v) + '" aria-selected="' + String(current.status === v) + '">' +
+                esc(statusLabels[v]) + '</button>';
+            }).join('') +
           '</div>' +
-          '<div id="inbox-results">' + inboxTableHtml(items) + '</div>' +
-        '</section>' +
-      '</div>';
+          '<div class="filter-bar" style="margin-bottom:0">' +
+            '<div class="field field-compact"><select id="inbox-filter-assigned" aria-label="Assigned owner">' +
+              optionsHtml(assignedValues, { '': 'All owners', human: 'Human', agent: 'Agent' }, current.assigned) +
+            '</select></div>' +
+            '<div class="field field-compact"><select id="inbox-filter-blocking" aria-label="Blocking filter">' +
+              optionsHtml(blockingValues, { '': 'All items', true: 'Blocking only', false: 'Non-blocking' }, current.blocking) +
+            '</select></div>' +
+          '</div>' +
+        '</div>' +
+        '<div id="inbox-results">' + inboxTableHtml(items) + '</div>' +
+      '</section>';
 
-    app.innerHTML = html;
     bindRefreshButtons();
+    bindInboxRowClicks(items);
 
-    var resultsEl = document.getElementById('inbox-results');
-    var statusSelect = document.getElementById('inbox-filter-status');
-    var assignedSelect = document.getElementById('inbox-filter-assigned');
-    var blockingSelect = document.getElementById('inbox-filter-blocking');
+    function bindInboxRowClicks(list) {
+      var resultsEl = document.getElementById('inbox-results');
+      if (!resultsEl) return;
+      Array.prototype.forEach.call(resultsEl.querySelectorAll('[data-inbox-id]'), function (a) {
+        a.addEventListener('click', function () {
+          state.queue = { kind: 'inbox', ids: (list || []).map(function (i) { return i.id; }) };
+        });
+      });
+    }
 
     async function refreshList() {
-      var params = {
-        status: statusSelect ? statusSelect.value : '',
-        assigned: assignedSelect ? assignedSelect.value : '',
-        blocking: blockingSelect ? blockingSelect.value : ''
-      };
-      writeHashQuery('/inbox', params);
+      writeHashQuery('/inbox', current);
+      var resultsEl = document.getElementById('inbox-results');
       if (!resultsEl) return;
       resultsEl.innerHTML = '<p class="loading" role="status">Loading...</p>';
       try {
-        var fresh = await api(withQuery('/api/inbox', params));
+        var fresh = await api(withQuery('/api/inbox', current));
         if (!resultsEl.isConnected) return;
         resultsEl.innerHTML = inboxTableHtml(fresh);
+        bindInboxRowClicks(fresh);
       } catch (error) {
         if (!resultsEl.isConnected) return;
         resultsEl.innerHTML = '<div id="inbox-list-error"></div>';
-        var errorEl = document.getElementById('inbox-list-error');
-        if (errorEl) showErrorIn(errorEl, error, 'Could not load inbox items.');
+        showErrorIn(document.getElementById('inbox-list-error'), error, 'Could not load inbox items.');
       }
     }
 
-    [statusSelect, assignedSelect, blockingSelect].forEach(function (select) {
-      if (select) select.addEventListener('change', refreshList);
+    Array.prototype.forEach.call(app.querySelectorAll('[data-inb-status]'), function (btn) {
+      btn.addEventListener('click', function () {
+        current.status = btn.getAttribute('data-inb-status') || '';
+        Array.prototype.forEach.call(app.querySelectorAll('[data-inb-status]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        refreshList();
+      });
     });
 
-    var openForm = document.getElementById('inbox-open-form');
-    if (openForm) {
-      openForm.addEventListener('submit', async function (event) {
-        event.preventDefault();
-        var kindSelect = document.getElementById('inbox-new-kind');
-        var titleInput = document.getElementById('inbox-new-title');
-        var targetInput = document.getElementById('inbox-new-target');
-        var blockingInput = document.getElementById('inbox-new-blocking');
-        var assignedSelectNew = document.getElementById('inbox-new-assigned');
-        var textInput = document.getElementById('inbox-new-text');
-        var feedback = document.getElementById('inbox-open-feedback');
-        var title = titleInput ? titleInput.value.trim() : '';
-        var targets = targetInput
-          ? targetInput.value.split(/[\s,]+/).map(function (part) { return part.trim(); }).filter(Boolean)
-          : [];
-        clearFeedback(feedback);
-        if (!title) {
-          showErrorIn(feedback, { message: 'A title is required for a new inbox item.' });
-          if (titleInput) titleInput.focus();
-          return;
-        }
-        if (!targets.length) {
-          showErrorIn(feedback, { message: 'At least one target document identifier is required.' });
-          if (targetInput) targetInput.focus();
-          return;
-        }
-        var button = openForm.querySelector('button[type="submit"]');
-        if (button) button.disabled = true;
-        try {
-          var created = await api('/api/inbox', {
-            method: 'POST',
-            body: {
-              kind: kindSelect ? kindSelect.value : 'question',
-              target: targets,
-              blocking: blockingInput ? blockingInput.checked : false,
-              assigned_to: assignedSelectNew ? assignedSelectNew.value : 'human',
-              opened_by: 'human',
-              title: title,
-              text: textInput ? textInput.value : ''
-            }
-          });
-          showToast('Inbox item ' + created.id + ' opened.', 'success');
-          window.location.hash = '#/inbox/' + encodeURIComponent(created.id);
-        } catch (error) {
-          showErrorIn(feedback, error, 'Could not open inbox item.');
-          if (button) button.disabled = false;
-        }
-      });
-    }
+    document.getElementById('inbox-filter-assigned').addEventListener('change', function (e) {
+      current.assigned = e.target.value; refreshList();
+    });
+    document.getElementById('inbox-filter-blocking').addEventListener('change', function (e) {
+      current.blocking = e.target.value; refreshList();
+    });
+    document.getElementById('inbox-new-btn').addEventListener('click', function () { openNewInboxModal(''); });
   }
 
   function isClosedInbox(item) {
@@ -1975,70 +3402,61 @@
 
   async function renderInboxDetail(route, seq) {
     var id = route.parts[1];
-    var itemPromise = api('/api/inbox/' + encodeURIComponent(id));
-    var commentsPromise = api(withQuery('/api/comments', { target: id })).then(function (comments) {
-      return { ok: true, items: comments };
-    }).catch(function (error) {
-      return { ok: false, error: error };
-    });
-    var results = await Promise.all([itemPromise, commentsPromise]);
+    var results = await Promise.all([
+      api('/api/inbox/' + encodeURIComponent(id)),
+      api(withQuery('/api/comments', { target: id })).then(function (comments) {
+        return { ok: true, items: comments };
+      }).catch(function (error) { return { ok: false, error: error }; })
+    ]);
     if (!isCurrent(seq)) return;
+
     var item = results[0];
     var commentsResult = results[1];
     var closed = isClosedInbox(item);
     var disabledAttr = closed ? ' disabled' : '';
 
     var targets = Array.isArray(item.target) ? item.target : [];
-    var targetsHtml = targets.length
-      ? '<ul class="plain-list">' + targets.map(function (target) {
-          return '<li>' + documentLink(target) + '</li>';
-        }).join('') + '</ul>'
-      : '<p class="empty-state">No targets.</p>';
-
     var evidence = Array.isArray(item.evidence) ? item.evidence : [];
-    var evidenceHtml = evidence.length
-      ? '<ul class="plain-list">' + evidence.map(function (entry) {
-          return '<li>' + esc(entry) + '</li>';
-        }).join('') + '</ul>'
-      : '<p class="empty-state">No evidence.</p>';
-
     var options = Array.isArray(item.options) ? item.options : [];
-    var optionsListHtml = options.length
-      ? '<ul class="option-list">' + options.map(function (option) {
-          return '<li class="option-item' + (option.recommended ? ' recommended' : '') + '">' +
-            '<p class="entry-title">' + esc(option.id || '') + ' ' +
-              (option.recommended ? '<span class="badge badge-resolved">recommended</span>' : '') + '</p>' +
-            '<p>' + esc(option.text || '') + '</p>' +
-            (option.consequence ? '<span class="option-consequence">Consequence: ' + esc(option.consequence) + '</span>' : '') +
-            '</li>';
-        }).join('') + '</ul>'
-      : '<p class="empty-state">No options.</p>';
-
     var thread = Array.isArray(item.thread) ? item.thread : [];
+
+    var optionsHtmlBlock = !options.length ? '' :
+      '<section class="card"><h2>Proposed options</h2>' +
+      '<ul class="option-list">' + options.map(function (opt) {
+        return '<li class="option-item' + (opt.recommended ? ' recommended' : '') + '">' +
+          '<div class="entry-head">' +
+            '<span><strong class="mono">Option ' + esc(opt.id || '') + '</strong> ' +
+              (opt.recommended ? '<span class="badge badge-resolved">recommended</span>' : '') + '</span>' +
+            (!closed ? '<button type="button" class="button button-small" data-choose-option="' + esc(opt.id || '') + '" data-option-text="' + esc(opt.text || '') + '">Choose option &rarr;</button>' : '') +
+          '</div>' +
+          '<p style="margin:0">' + esc(opt.text || '') + '</p>' +
+          (opt.consequence ? '<span class="option-consequence">Consequence: ' + esc(opt.consequence) + '</span>' : '') +
+        '</li>';
+      }).join('') + '</ul></section>';
+
+    var evidenceHtmlBlock = !evidence.length ? '' :
+      '<section class="card"><h2>Evidence</h2><ul class="plain-list">' +
+      evidence.map(function (entry) { return '<li class="entry">' + esc(entry) + '</li>'; }).join('') +
+      '</ul></section>';
+
     var threadHtml = thread.length
       ? '<ol class="thread-list">' + thread.map(function (entry) {
-          return '<li class="thread-entry">' +
+          var byClass = String(entry.by || '').toLowerCase() === 'human' ? ' by-human' : ' by-agent';
+          return '<li class="thread-entry' + byClass + '">' +
             '<p class="comment-meta"><strong>' + esc(entry.by) + '</strong> &middot; ' + esc(entry.at || '') + '</p>' +
-            '<p class="pre-wrap">' + esc(entry.text || '') + '</p>' +
-            '</li>';
+            '<p class="pre-wrap" style="margin:0.25rem 0 0">' + esc(entry.text || '') + '</p>' +
+          '</li>';
         }).join('') + '</ol>'
-      : '<p class="empty-state">No thread entries.</p>';
+      : '<p class="empty-state">No thread entries yet.</p>';
 
-    var resolutionHtml = '';
-    if (item.resolution) {
-      resolutionHtml = '<section class="card"><h2>Resolution</h2><dl class="kv">' +
-        '<dt>Action</dt><dd>' + esc(item.resolution.action || '') + '</dd>' +
+    var resolutionHtml = !item.resolution ? '' :
+      '<section class="card"><h2>Resolution</h2><dl class="kv">' +
+        '<dt>Action</dt><dd><span class="chip">' + esc(item.resolution.action || '') + '</span></dd>' +
         '<dt>Reference</dt><dd>' + (item.resolution.ref ? documentLink(item.resolution.ref) : '<span class="muted">None</span>') + '</dd>' +
-        '</dl></section>';
-    }
-
-    var decisionText = item.decision != null && item.decision !== ''
-      ? '<span class="pre-wrap">' + esc(item.decision) + '</span>'
-      : '<span class="muted">No decision recorded.</span>';
+      '</dl></section>';
 
     var closedBanner = closed
-      ? '<div class="banner banner-warning">This item has status "' + esc(item.status) +
-        '". Reply, resolve and wontfix actions are disabled.</div>'
+      ? '<div class="banner banner-warning">This item is <strong>' + esc(item.status) + '</strong>. Reply, resolve and wontfix actions are disabled.</div>'
       : '';
 
     var actionOptions = [
@@ -2047,80 +3465,119 @@
       { value: 'adr_updated', label: 'adr_updated' },
       { value: 'new_rule', label: 'new_rule' },
       { value: 'none', label: 'none' }
-    ].map(function (option) {
-      return '<option value="' + esc(option.value) + '">' + esc(option.label) + '</option>';
-    }).join('');
+    ].map(function (o) { return '<option value="' + esc(o.value) + '">' + esc(o.label) + '</option>'; }).join('');
 
-    var html = backLinkHtml('#/inbox', 'Inbox') +
-      pageHeaderHtml(item.title || item.id,
-        esc(item.id) + ' &middot; ' + kindBadge(item.kind) + ' ' + inboxStatusBadge(item.status) + ' ' +
-          blockingBadge(item.blocking) +
-          (item.severity ? ' ' + kindBadge('severity: ' + item.severity) : ''),
-        refreshButtonHtml()) +
-      '<div class="stack">' +
-        closedBanner +
-        '<section class="card"><h2>Metadata</h2><dl class="kv">' +
-          '<dt>Identifier</dt><dd class="mono">' + esc(item.id) + '</dd>' +
-          '<dt>Kind</dt><dd>' + esc(item.kind || '') + '</dd>' +
-          '<dt>Status</dt><dd>' + inboxStatusBadge(item.status) + '</dd>' +
-          '<dt>Blocking</dt><dd>' + (item.blocking ? 'Yes' : 'No') + '</dd>' +
-          '<dt>Opened by</dt><dd>' + esc(item.opened_by || '') + '</dd>' +
-          '<dt>Assigned to</dt><dd>' + esc(item.assigned_to || '') + '</dd>' +
-          '<dt>Severity</dt><dd>' + esc(item.severity || '\u2014') + '</dd>' +
-          '<dt>Decision</dt><dd>' + decisionText + '</dd>' +
-        '</dl></section>' +
-        '<section class="card"><h2>Targets</h2>' + targetsHtml + '</section>' +
-        '<section class="card"><h2>Evidence</h2>' + evidenceHtml + '</section>' +
-        '<section class="card"><h2>Options</h2>' + optionsListHtml + '</section>' +
-        '<section class="card"><h2>Thread</h2>' + threadHtml + '</section>' +
-        resolutionHtml +
-        '<section class="card"><h2>Actions</h2>' +
-          '<div class="stack">' +
-            '<form class="form" id="inbox-reply-form" novalidate>' +
-              '<h3>Reply</h3>' +
-              '<p class="field-hint">A reply moves an open item to answered.</p>' +
-              '<div class="field"><label for="inbox-reply-text">Reply text</label>' +
-                '<textarea id="inbox-reply-text" rows="3" required' + disabledAttr + '></textarea></div>' +
+    var defaultRef = targets.length ? targets[0] : '';
+    var subtitle = '<span class="mono" style="font-weight:650">' + esc(item.id) + '</span>' +
+      kindBadge(item.kind) + ' ' + inboxStatusBadge(item.status) + ' ' + blockingBadge(item.blocking) +
+      (item.severity ? ' ' + kindBadge('severity: ' + item.severity) : '');
+
+    app.innerHTML = breadcrumbWithQueueHtml('#/inbox', 'Inbox', 'inbox', item.id) +
+      pageHeaderHtml(item.title || item.id, subtitle, refreshButtonHtml()) +
+      '<div class="detail-layout">' +
+        '<div class="detail-main">' +
+          closedBanner +
+          optionsHtmlBlock +
+          evidenceHtmlBlock +
+          '<section class="card"><h2>Discussion thread <span class="badge badge-neutral">' + esc(thread.length) + '</span></h2>' + threadHtml + '</section>' +
+          resolutionHtml +
+          commentsCardHtml(item.id, commentsResult.ok ? commentsResult.items : null, commentsResult.ok ? null : commentsResult.error) +
+        '</div>' +
+
+        '<aside class="detail-rail">' +
+          '<section class="rail-card rail-card--review">' +
+            '<h2>Inbox actions</h2>' +
+            '<div class="action-tabs" role="tablist" aria-label="Inbox action">' +
+              '<button type="button" role="tab" class="action-tab" data-inb-tab="reply" aria-selected="true">Reply</button>' +
+              '<button type="button" role="tab" class="action-tab" data-inb-tab="resolve" aria-selected="false">Resolve</button>' +
+              '<button type="button" role="tab" class="action-tab" data-inb-tab="wontfix" aria-selected="false">Wontfix</button>' +
+            '</div>' +
+
+            '<form class="form" id="inbox-reply-form" data-inb-panel="reply" novalidate>' +
+              '<p class="field-hint" style="margin:0">Moves an open item to answered.</p>' +
+              '<div class="field"><label for="inbox-reply-text">Reply</label>' +
+                '<textarea id="inbox-reply-text" rows="4" required placeholder="Answer the question or state your decision..."' + disabledAttr + '></textarea></div>' +
               '<div class="form-feedback" id="inbox-reply-feedback"></div>' +
-              '<div class="form-actions"><button type="submit" class="button button-primary"' + disabledAttr + '>Send reply</button></div>' +
+              '<button type="submit" class="button button-primary button-block"' + disabledAttr + '>Send reply</button>' +
             '</form>' +
-            '<form class="form" id="inbox-resolve-form" novalidate>' +
-              '<h3>Resolve</h3>' +
-              '<div class="form-grid">' +
-                '<div class="field"><label for="inbox-resolve-action">Resolution action</label>' +
-                  '<select id="inbox-resolve-action" required' + disabledAttr + '>' + actionOptions + '</select></div>' +
-                '<div class="field"><label for="inbox-resolve-ref">Reference</label>' +
-                  '<input type="text" id="inbox-resolve-ref" placeholder="Document identifier" required' + disabledAttr + '>' +
-                  '<span class="field-hint">Required when the action is not "none".</span></div>' +
-              '</div>' +
-              '<div class="form-grid">' +
-                '<div class="field"><label for="inbox-resolve-text">Note (optional)</label>' +
-                  '<textarea id="inbox-resolve-text" rows="2"' + disabledAttr + '></textarea></div>' +
-                '<div class="field"><label for="inbox-resolve-decision">Decision (optional)</label>' +
-                  '<textarea id="inbox-resolve-decision" rows="2"' + disabledAttr + '></textarea></div>' +
-              '</div>' +
+
+            '<form class="form" id="inbox-resolve-form" data-inb-panel="resolve" hidden novalidate>' +
+              '<div class="field"><label for="inbox-resolve-action">Action</label>' +
+                '<select id="inbox-resolve-action" required' + disabledAttr + '>' + actionOptions + '</select></div>' +
+              '<div class="field"><label for="inbox-resolve-ref">Reference</label>' +
+                '<input type="text" id="inbox-resolve-ref" value="' + esc(defaultRef) + '" placeholder="Document identifier"' + disabledAttr + '>' +
+                '<span class="field-hint">Required unless action is "none".</span></div>' +
+              '<div class="field"><label for="inbox-resolve-decision">Decision (optional)</label>' +
+                '<textarea id="inbox-resolve-decision" rows="2"' + disabledAttr + '></textarea></div>' +
+              '<div class="field"><label for="inbox-resolve-text">Note (optional)</label>' +
+                '<textarea id="inbox-resolve-text" rows="2"' + disabledAttr + '></textarea></div>' +
               '<div class="form-feedback" id="inbox-resolve-feedback"></div>' +
-              '<div class="form-actions"><button type="submit" class="button button-primary"' + disabledAttr + '>Resolve item</button></div>' +
+              '<button type="submit" class="button button-brass button-block"' + disabledAttr + '>Resolve item</button>' +
             '</form>' +
-            '<form class="form" id="inbox-wontfix-form" novalidate>' +
-              '<h3>Wontfix</h3>' +
-              '<div class="field"><label for="inbox-wontfix-text">Wontfix reason</label>' +
-                '<textarea id="inbox-wontfix-text" rows="3" required' + disabledAttr + '></textarea></div>' +
+
+            '<form class="form" id="inbox-wontfix-form" data-inb-panel="wontfix" hidden novalidate>' +
+              '<div class="field"><label for="inbox-wontfix-text">Reason</label>' +
+                '<textarea id="inbox-wontfix-text" rows="4" required placeholder="Explain why this item will not be fixed..."' + disabledAttr + '></textarea></div>' +
               '<div class="form-feedback" id="inbox-wontfix-feedback"></div>' +
-              '<div class="form-actions"><button type="submit" class="button button-danger"' + disabledAttr + '>Mark wontfix</button></div>' +
+              '<button type="submit" class="button button-danger button-block"' + disabledAttr + '>Mark wontfix</button>' +
             '</form>' +
-          '</div>' +
-        '</section>' +
-        commentsCardHtml(item.id, commentsResult.ok ? commentsResult.items : null, commentsResult.ok ? null : commentsResult.error) +
+          '</section>' +
+
+          '<section class="rail-card">' +
+            '<h3>Targets</h3>' +
+            (targets.length ? linkListHtml(targets) : '<p class="empty-state">No targets.</p>') +
+          '</section>' +
+
+          '<section class="rail-card">' +
+            '<h3>Metadata</h3>' +
+            '<dl class="kv">' +
+              '<dt>Opened by</dt><dd>' + esc(item.opened_by || '') + '</dd>' +
+              '<dt>Assigned</dt><dd>' + esc(item.assigned_to || '') + '</dd>' +
+              '<dt>Blocking</dt><dd>' + (item.blocking ? 'Yes' : 'No') + '</dd>' +
+              '<dt>Severity</dt><dd>' + esc(item.severity || '\u2014') + '</dd>' +
+              '<dt>Decision</dt><dd class="pre-wrap">' + (item.decision ? esc(item.decision) : '<span class="muted">None</span>') + '</dd>' +
+            '</dl>' +
+            '<div style="margin-top:0.75rem"><button type="button" class="button button-quiet button-small button-block" id="inb-edit-yaml">Edit YAML in Files</button></div>' +
+          '</section>' +
+        '</aside>' +
       '</div>';
 
-    app.innerHTML = html;
     bindRefreshButtons();
     setupCommentsPanel(item.id, commentsResult.ok ? null : commentsResult.error);
     bindInboxActions(item, closed);
+    document.getElementById('inb-edit-yaml').addEventListener('click', function () { openYamlForDocument(item.id); });
   }
 
   function bindInboxActions(item, closed) {
+    function switchTab(name) {
+      Array.prototype.forEach.call(app.querySelectorAll('[data-inb-tab]'), function (btn) {
+        btn.setAttribute('aria-selected', String(btn.getAttribute('data-inb-tab') === name));
+      });
+      Array.prototype.forEach.call(app.querySelectorAll('[data-inb-panel]'), function (panel) {
+        panel.hidden = panel.getAttribute('data-inb-panel') !== name;
+      });
+    }
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-inb-tab]'), function (btn) {
+      btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-inb-tab')); });
+    });
+
+    // Option quick-select fills Reply & Decision fields
+    Array.prototype.forEach.call(app.querySelectorAll('[data-choose-option]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var optId = btn.getAttribute('data-choose-option');
+        var optText = btn.getAttribute('data-option-text');
+        var replyArea = document.getElementById('inbox-reply-text');
+        var decArea = document.getElementById('inbox-resolve-decision');
+        var sentence = 'Use option ' + optId + ': ' + optText;
+        if (replyArea) replyArea.value = sentence;
+        if (decArea) decArea.value = optId;
+        switchTab('reply');
+        if (replyArea) replyArea.focus();
+        showToast('Option ' + optId + ' prefilled in reply.', 'info');
+      });
+    });
+
     var replyForm = document.getElementById('inbox-reply-form');
     if (replyForm) {
       replyForm.addEventListener('submit', async function (event) {
@@ -2129,20 +3586,14 @@
         var textarea = document.getElementById('inbox-reply-text');
         var feedback = document.getElementById('inbox-reply-feedback');
         var text = textarea ? textarea.value.trim() : '';
-        if (!text) {
-          showErrorIn(feedback, { message: 'Reply text is required.' });
-          if (textarea) textarea.focus();
-          return;
-        }
+        if (!text) { showErrorIn(feedback, { message: 'Reply text is required.' }); if (textarea) textarea.focus(); return; }
         var button = replyForm.querySelector('button[type="submit"]');
         clearFeedback(feedback);
         if (button) button.disabled = true;
         try {
-          await api('/api/inbox/' + encodeURIComponent(item.id) + '/reply', {
-            method: 'POST',
-            body: { text: text }
-          });
-          showToast('Reply stored. The inbox item is answered.', 'success');
+          await api('/api/inbox/' + encodeURIComponent(item.id) + '/reply', { method: 'POST', body: { text: text } });
+          showToast('Reply stored. Inbox item is now answered.', 'success');
+          refreshNavCounts();
           await reloadView({ preserveScroll: true });
         } catch (error) {
           showErrorIn(feedback, error, 'Could not send reply.');
@@ -2164,30 +3615,18 @@
         var action = actionSelect ? actionSelect.value : '';
         var ref = refInput ? refInput.value.trim() : '';
         clearFeedback(feedback);
-        if (!action) {
-          showErrorIn(feedback, { message: 'An action is required.' });
-          if (actionSelect) actionSelect.focus();
-          return;
-        }
-        if (action !== 'none' && !ref) {
-          showErrorIn(feedback, { message: 'A reference is required when the action is not none.' });
-          if (refInput) refInput.focus();
-          return;
-        }
+        if (!action) { showErrorIn(feedback, { message: 'An action is required.' }); if (actionSelect) actionSelect.focus(); return; }
+        if (action !== 'none' && !ref) { showErrorIn(feedback, { message: 'A reference is required when action is not none.' }); if (refInput) refInput.focus(); return; }
         var body = { action: action };
         if (ref) body.ref = ref;
-        var note = textArea ? textArea.value.trim() : '';
-        if (note) body.text = note;
-        var decision = decisionArea ? decisionArea.value.trim() : '';
-        if (decision) body.decision = decision;
+        if (textArea && textArea.value.trim()) body.text = textArea.value.trim();
+        if (decisionArea && decisionArea.value.trim()) body.decision = decisionArea.value.trim();
         var button = resolveForm.querySelector('button[type="submit"]');
         if (button) button.disabled = true;
         try {
-          await api('/api/inbox/' + encodeURIComponent(item.id) + '/resolve', {
-            method: 'POST',
-            body: body
-          });
+          await api('/api/inbox/' + encodeURIComponent(item.id) + '/resolve', { method: 'POST', body: body });
           showToast('Inbox item resolved.', 'success');
+          refreshNavCounts();
           await reloadView({ preserveScroll: true });
         } catch (error) {
           showErrorIn(feedback, error, 'Could not resolve item.');
@@ -2204,20 +3643,14 @@
         var textarea = document.getElementById('inbox-wontfix-text');
         var feedback = document.getElementById('inbox-wontfix-feedback');
         var reason = textarea ? textarea.value.trim() : '';
-        if (!reason) {
-          showErrorIn(feedback, { message: 'A reason is required to mark an item wontfix.' });
-          if (textarea) textarea.focus();
-          return;
-        }
+        if (!reason) { showErrorIn(feedback, { message: 'A reason is required.' }); if (textarea) textarea.focus(); return; }
         var button = wontfixForm.querySelector('button[type="submit"]');
         clearFeedback(feedback);
         if (button) button.disabled = true;
         try {
-          await api('/api/inbox/' + encodeURIComponent(item.id) + '/wontfix', {
-            method: 'POST',
-            body: { text: reason }
-          });
+          await api('/api/inbox/' + encodeURIComponent(item.id) + '/wontfix', { method: 'POST', body: { text: reason } });
           showToast('Inbox item marked wontfix.', 'success');
+          refreshNavCounts();
           await reloadView({ preserveScroll: true });
         } catch (error) {
           showErrorIn(feedback, error, 'Could not mark item wontfix.');
@@ -2228,95 +3661,124 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Decisions views
+  // Decisions list & detail views (WEB-ADR-001)
   // ---------------------------------------------------------------------------
 
-  async function renderDecisionsList(seq) {
+  async function renderDecisionsList(route, seq) {
     var decisions = await api('/api/decisions');
     if (!isCurrent(seq)) return;
     var list = Array.isArray(decisions) ? decisions : [];
 
-    var content;
-    if (!list.length) {
-      content = '<p class="empty-state">No decision records in the repository.</p>';
-    } else {
-      var rows = list.map(function (dec) {
+    var current = {
+      status: ['', 'proposed', 'accepted', 'rejected', 'draft', 'superseded'].indexOf((route.query.get('status') || '').toLowerCase()) !== -1
+        ? (route.query.get('status') || '').toLowerCase() : '',
+      filter: route.query.get('filter') || ''
+    };
+
+    var counts = { all: list.length, proposed: 0, accepted: 0, rejected: 0, draft: 0 };
+    list.forEach(function (d) {
+      var st = String(d.status || '').toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(counts, st)) counts[st] += 1;
+    });
+
+    function filtered() {
+      var q = current.filter.trim().toLowerCase();
+      return list.filter(function (d) {
+        if (current.status && String(d.status || '').toLowerCase() !== current.status) return false;
+        if (q) {
+          var hay = (String(d.id || '') + ' ' + String(d.title || '') + ' ' + String(d.kind || '')).toLowerCase();
+          if (hay.indexOf(q) === -1) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderTable() {
+      var items = filtered();
+      var el = document.getElementById('decisions-results');
+      if (!el) return;
+      if (!items.length) {
+        el.innerHTML = '<p class="empty-state">' + (list.length ? 'No decisions match the filters.' : 'No decision records yet.') + '</p>';
+        return;
+      }
+      var rows = items.map(function (dec) {
         var href = '#/decisions/' + encodeURIComponent(dec.id);
         return '<tr>' +
-          '<td class="id-cell"><a href="' + esc(href) + '">' + esc(dec.id) + '</a> ' + blockingBadge(dec.blocking) + '</td>' +
-          '<td>' + esc(String(dec.kind || '').toUpperCase()) + '</td>' +
-          '<td><a href="' + esc(href) + '">' + esc(dec.title || '') + '</a></td>' +
+          '<td class="id-cell"><a href="' + esc(href) + '" data-dec-id="' + esc(dec.id) + '">' + esc(dec.id) + '</a> ' + blockingBadge(dec.blocking) + '</td>' +
+          '<td><span class="chip">' + esc(String(dec.kind || '').toUpperCase()) + '</span></td>' +
+          '<td><a href="' + esc(href) + '" data-dec-id="' + esc(dec.id) + '" style="color:var(--text)">' + esc(dec.title || '') + '</a></td>' +
           '<td>' + decisionStatusBadge(dec) + '</td>' +
-          '<td class="nowrap">' + esc(dec.rev != null ? dec.rev : '') + '</td>' +
+          '<td class="nowrap mono muted">r' + esc(dec.rev != null ? dec.rev : '') + '</td>' +
           '<td>' + freshBadge(dec.fresh) + '</td>' +
-          '</tr>';
+        '</tr>';
       }).join('');
-      content = '<div class="table-wrap"><table class="data-table">' +
-        '<caption>' + esc(list.length) + ' decision records</caption>' +
+      el.innerHTML = '<div class="table-wrap"><table class="data-table">' +
+        '<caption>' + esc(items.length) + ' of ' + esc(list.length) + ' decision records</caption>' +
         '<thead><tr><th scope="col">Identifier</th><th scope="col">Kind</th><th scope="col">Title</th>' +
         '<th scope="col">Status</th><th scope="col">Rev</th><th scope="col">Freshness</th></tr></thead>' +
         '<tbody>' + rows + '</tbody></table></div>';
-    }
 
-    app.innerHTML = pageHeaderHtml('Decisions', 'Architecture and technical decision records.', refreshButtonHtml()) +
-      '<div class="stack">' +
-        '<section class="card">' +
-          '<h2>Create a decision record</h2>' +
-          '<form class="form" id="decision-create-form" novalidate>' +
-            '<div class="form-grid">' +
-              '<div class="field"><label for="decision-kind">Kind</label>' +
-                '<select id="decision-kind" name="kind">' +
-                  optionsHtml(['adr', 'tdr'], { adr: 'ADR (architecture)', tdr: 'TDR (technical)' }, 'adr') +
-                '</select></div>' +
-              '<div class="field"><label for="decision-title">Title</label>' +
-                '<input type="text" id="decision-title" name="title" required maxlength="200"></div>' +
-            '</div>' +
-            '<div class="form-feedback" id="decision-create-feedback"></div>' +
-            '<div class="form-actions"><button type="submit" class="button button-primary">Create decision record</button></div>' +
-          '</form>' +
-        '</section>' +
-        '<section class="card"><h2>Decision records</h2>' + content + '</section>' +
-      '</div>';
-
-    bindRefreshButtons();
-
-    var createForm = document.getElementById('decision-create-form');
-    if (createForm) {
-      createForm.addEventListener('submit', async function (event) {
-        event.preventDefault();
-        var kindSelect = document.getElementById('decision-kind');
-        var titleInput = document.getElementById('decision-title');
-        var feedback = document.getElementById('decision-create-feedback');
-        var title = titleInput ? titleInput.value.trim() : '';
-        clearFeedback(feedback);
-        if (!title) {
-          showErrorIn(feedback, { message: 'A title is required for a new decision record.' });
-          if (titleInput) titleInput.focus();
-          return;
-        }
-        var button = createForm.querySelector('button[type="submit"]');
-        if (button) button.disabled = true;
-        try {
-          var created = await api('/api/decisions', {
-            method: 'POST',
-            body: { kind: kindSelect ? kindSelect.value : 'adr', title: title }
-          });
-          showToast('Decision ' + created.id + ' created.', 'success');
-          window.location.hash = '#/decisions/' + encodeURIComponent(created.id);
-        } catch (error) {
-          showErrorIn(feedback, error, 'Could not create decision record.');
-          if (button) button.disabled = false;
-        }
+      Array.prototype.forEach.call(el.querySelectorAll('[data-dec-id]'), function (a) {
+        a.addEventListener('click', function () {
+          state.queue = { kind: 'decision', ids: items.map(function (d) { return d.id; }) };
+        });
       });
     }
+
+    var tabs = [
+      { key: '', label: 'All', count: counts.all },
+      { key: 'proposed', label: 'Proposed', count: counts.proposed },
+      { key: 'accepted', label: 'Accepted', count: counts.accepted },
+      { key: 'rejected', label: 'Rejected', count: counts.rejected },
+      { key: 'draft', label: 'Draft', count: counts.draft }
+    ];
+
+    app.innerHTML = pageHeaderHtml(
+      'Decisions',
+      'Architecture (ADR) and Technical (TDR) decision records.',
+      '<button type="button" class="button button-primary" id="dec-new-btn">+ New decision</button>' + refreshButtonHtml()
+    ) +
+      '<section class="card">' +
+        '<div class="toolbar-row">' +
+          '<div class="pill-tabs" role="tablist" aria-label="Filter decisions by status">' +
+            tabs.map(function (t) {
+              return '<button type="button" role="tab" class="pill-tab" data-dec-status="' + esc(t.key) + '" aria-selected="' + String(current.status === t.key) + '">' +
+                esc(t.label) + ' <span class="pill-count">' + esc(t.count) + '</span></button>';
+            }).join('') +
+          '</div>' +
+          '<div class="field" style="max-width:240px;"><input type="search" id="dec-filter" value="' + esc(current.filter) + '" placeholder="Filter by ID or title..." aria-label="Search decisions"></div>' +
+        '</div>' +
+        '<div id="decisions-results"></div>' +
+      '</section>';
+
+    bindRefreshButtons();
+    renderTable();
+
+    function sync() {
+      writeHashQuery('/decisions', { status: current.status, filter: current.filter.trim() });
+      renderTable();
+    }
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-dec-status]'), function (btn) {
+      btn.addEventListener('click', function () {
+        current.status = btn.getAttribute('data-dec-status') || '';
+        Array.prototype.forEach.call(app.querySelectorAll('[data-dec-status]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        sync();
+      });
+    });
+
+    document.getElementById('dec-filter').addEventListener('input', function (e) { current.filter = e.target.value; sync(); });
+    document.getElementById('dec-new-btn').addEventListener('click', openNewDecisionModal);
   }
 
   function alternativesHtml(alternatives) {
     var list = Array.isArray(alternatives) ? alternatives : [];
-    if (!list.length) return '<p class="empty-state">No alternatives.</p>';
+    if (!list.length) return '<p class="empty-state">No alternatives documented.</p>';
     return '<ul class="entry-list">' + list.map(function (alt) {
       return '<li class="entry"><p class="entry-title">' + esc(alt.option || '') + '</p>' +
-        '<p class="pre-wrap">' + esc(alt.reason || '') + '</p></li>';
+        '<p class="pre-wrap small muted" style="margin:0">' + esc(alt.reason || '') + '</p></li>';
     }).join('') + '</ul>';
   }
 
@@ -2325,126 +3787,147 @@
     var dec = await api('/api/decisions/' + encodeURIComponent(id));
     if (!isCurrent(seq)) return;
     var blocking = Array.isArray(dec.blocking) ? dec.blocking : [];
-    var hasBlocking = blocking.length > 0;
     var kindText = String(dec.kind || '').toUpperCase();
+    var q = queueNeighbors('decision', dec.id);
 
-    var subtitle = esc(dec.id) + ' &middot; ' + esc(kindText) + ' &middot; rev ' + esc(dec.rev) + ' ' +
-      decisionStatusBadge(dec) + ' ' + freshBadge(dec.fresh) + ' ' + blockingBadge(hasBlocking);
+    var subtitle = '<span class="mono" style="font-weight:650">' + esc(dec.id) + '</span>' +
+      '<span class="chip">' + esc(kindText) + '</span>' +
+      '<span class="mono small">rev ' + esc(dec.rev) + '</span>' +
+      decisionStatusBadge(dec) + ' ' + freshBadge(dec.fresh) + ' ' + blockingBadge(blocking.length > 0);
 
-    var html = backLinkHtml('#/decisions', 'Decisions') +
+    app.innerHTML = breadcrumbWithQueueHtml('#/decisions', 'Decisions', 'decision', dec.id) +
       pageHeaderHtml(dec.title || dec.id, subtitle, refreshButtonHtml()) +
-      '<div class="stack">' +
-        blockingRefsCardHtml(blocking) +
-        '<section class="card"><h2>Metadata</h2><dl class="kv">' +
-          '<dt>Identifier</dt><dd class="mono">' + esc(dec.id) + '</dd>' +
-          '<dt>Kind</dt><dd>' + esc(kindText) + '</dd>' +
-          '<dt>Status</dt><dd>' + decisionStatusBadge(dec) + '</dd>' +
-          '<dt>Date</dt><dd>' + esc(dec.date || '\u2014') + '</dd>' +
-          '<dt>Revision</dt><dd>' + esc(dec.rev != null ? dec.rev : '') + '</dd>' +
-          '<dt>Semantic hash</dt><dd class="mono break">' + esc(dec.semantic_hash || '') + '</dd>' +
-          '<dt>Validated hash</dt><dd class="mono break">' + esc(dec.validated_hash || 'Not validated') + '</dd>' +
-          '<dt>Freshness</dt><dd>' + freshBadge(dec.fresh) + '</dd>' +
-          (dec.supersedes ? '<dt>Supersedes</dt><dd>' + documentLink(dec.supersedes) + '</dd>' : '') +
-        '</dl></section>' +
-        '<section class="card"><h2>Context</h2><p class="pre-wrap">' + esc(dec.context || '') + '</p></section>' +
-        '<section class="card"><h2>Decision</h2><p class="pre-wrap">' + esc(dec.decision || '') + '</p></section>' +
-        '<section class="card"><h2>Consequences</h2><p class="pre-wrap">' + esc(dec.consequences || '') + '</p></section>' +
-        '<section class="card"><h2>Alternatives</h2>' + alternativesHtml(dec.alternatives) + '</section>' +
-        '<section class="card"><h2>Links</h2>' + linksListHtml(dec.links) + '</section>' +
-        '<section class="card">' +
-          '<h2>Review actions</h2>' +
-          '<p class="muted small">Accept and reject actions need human confirmation and the terminal review token. A rejection needs a non-empty reason.</p>' +
-          '<div class="form-actions">' +
-            '<button type="button" class="button button-primary" id="decision-accept-button">Accept decision</button>' +
-            '<button type="button" class="button button-danger" id="decision-reject-button">Reject decision</button>' +
-          '</div>' +
-          '<div id="review-feedback" class="form-feedback"></div>' +
-        '</section>' +
-        commentsCardHtml(dec.id, dec.comments, null) +
+      '<div class="detail-layout">' +
+        '<div class="detail-main">' +
+          blockingBannerHtml(blocking) +
+          '<section class="card"><h2>Context</h2><p class="statement-prose">' + esc(dec.context || '') + '</p></section>' +
+          '<section class="card"><h2>Decision</h2><p class="statement-prose">' + esc(dec.decision || '') + '</p></section>' +
+          '<section class="card"><h2>Consequences</h2><p class="pre-wrap">' + esc(dec.consequences || '') + '</p></section>' +
+          '<section class="card"><h2>Alternatives</h2>' + alternativesHtml(dec.alternatives) + '</section>' +
+          '<section class="card"><h2>Links</h2>' + linksListHtml(dec.links) + '</section>' +
+          commentsCardHtml(dec.id, dec.comments, null) +
+        '</div>' +
+
+        '<aside class="detail-rail">' +
+          '<section class="rail-card rail-card--review">' +
+            '<h2>Human review</h2>' +
+            '<p class="small muted" style="margin-bottom:0.75rem">Accepting seals the semantic hash with your terminal review token.</p>' +
+            '<div class="rail-actions">' +
+              (q && q.next
+                ? '<button type="button" class="button button-brass button-block" id="decision-accept-next">Accept &amp; Next &rarr;</button>'
+                : '') +
+              '<div class="rail-actions-row">' +
+                '<button type="button" class="button button-primary" id="decision-accept-button">Accept</button>' +
+                '<button type="button" class="button button-danger" id="decision-reject-button">Reject</button>' +
+              '</div>' +
+            '</div>' +
+            '<div id="review-feedback" class="form-feedback" style="margin-top:0.65rem"></div>' +
+          '</section>' +
+
+          '<section class="rail-card">' +
+            '<h3>Quick actions</h3>' +
+            '<div class="rail-actions">' +
+              '<button type="button" class="button button-quiet button-small button-block" id="dec-edit-yaml">Edit YAML in Files</button>' +
+              '<button type="button" class="button button-quiet button-small button-block" id="dec-open-inbox">Open inbox question</button>' +
+            '</div>' +
+          '</section>' +
+
+          '<section class="rail-card">' +
+            '<h3>Metadata &amp; hashes</h3>' +
+            '<dl class="kv">' +
+              '<dt>Status</dt><dd>' + decisionStatusBadge(dec) + '</dd>' +
+              '<dt>Date</dt><dd class="mono">' + esc(dec.date || '\u2014') + '</dd>' +
+              '<dt>Revision</dt><dd class="mono">' + esc(dec.rev != null ? dec.rev : '') + '</dd>' +
+              '<dt>Semantic</dt><dd>' + hashChipHtml(dec.semantic_hash) + '</dd>' +
+              '<dt>Validated</dt><dd>' + hashChipHtml(dec.validated_hash, 'Not validated') + '</dd>' +
+              '<dt>Freshness</dt><dd>' + freshBadge(dec.fresh) + '</dd>' +
+              (dec.supersedes ? '<dt>Supersedes</dt><dd>' + documentLink(dec.supersedes) + '</dd>' : '') +
+            '</dl>' +
+          '</section>' +
+        '</aside>' +
       '</div>';
 
-    app.innerHTML = html;
     bindRefreshButtons();
     setupCommentsPanel(dec.id, null);
-    bindDecisionReviewActions(dec);
+    bindDecisionReviewActions(dec, q);
+    document.getElementById('dec-edit-yaml').addEventListener('click', function () { openYamlForDocument(dec.id); });
+    document.getElementById('dec-open-inbox').addEventListener('click', function () { openNewInboxModal(dec.id); });
   }
 
-  function bindDecisionReviewActions(dec) {
-    var acceptButton = document.getElementById('decision-accept-button');
-    var rejectButton = document.getElementById('decision-reject-button');
+  function bindDecisionReviewActions(dec, queueInfo) {
+    var acceptBtn = document.getElementById('decision-accept-button');
+    var acceptNextBtn = document.getElementById('decision-accept-next');
+    var rejectBtn = document.getElementById('decision-reject-button');
     var feedback = document.getElementById('review-feedback');
-    if (!acceptButton || !rejectButton) return;
 
-    acceptButton.addEventListener('click', async function () {
+    function setBusy(busy) {
+      if (acceptBtn) acceptBtn.disabled = busy;
+      if (acceptNextBtn) acceptNextBtn.disabled = busy;
+      if (rejectBtn) rejectBtn.disabled = busy;
+    }
+
+    async function doAccept(advance) {
       var confirmed = await askConfirm({
         title: 'Accept decision ' + dec.id,
-        message: 'Record human acceptance for ' + dec.id +
-          '? The current semantic hash becomes the validated hash.',
-        confirmText: 'Accept decision'
+        message: 'Record human acceptance for ' + dec.id + '? The current semantic hash becomes the validated hash.',
+        confirmText: advance ? 'Accept & Next' : 'Accept decision'
       });
       if (!confirmed) return;
       clearFeedback(feedback);
-      acceptButton.disabled = true;
-      rejectButton.disabled = true;
+      setBusy(true);
       try {
         var outcome = await performReview(function (token) {
-          return api('/api/decisions/' + encodeURIComponent(dec.id) + '/accept', {
-            method: 'POST',
-            body: {},
-            token: token
-          });
+          return api('/api/decisions/' + encodeURIComponent(dec.id) + '/accept', { method: 'POST', body: {}, token: token });
         });
-        if (outcome.cancelled) {
-          acceptButton.disabled = false;
-          rejectButton.disabled = false;
-          return;
-        }
+        if (outcome.cancelled) { setBusy(false); return; }
         showToast('Decision ' + dec.id + ' accepted.', 'success');
-        await reloadView({ preserveScroll: true });
+        refreshNavCounts();
+        if (advance && queueInfo && queueInfo.next) {
+          window.location.hash = '#/decisions/' + encodeURIComponent(queueInfo.next);
+        } else {
+          await reloadView({ preserveScroll: true });
+        }
       } catch (error) {
         showErrorIn(feedback, error, 'Acceptance failed.');
-        acceptButton.disabled = false;
-        rejectButton.disabled = false;
+        setBusy(false);
       }
-    });
+    }
 
-    rejectButton.addEventListener('click', async function () {
-      var reason = await askReason({
-        title: 'Reject decision ' + dec.id,
-        message: 'A rejection adds the reason as an open comment on the decision record.',
-        confirmText: 'Reject decision',
-        label: 'Rejection reason',
-        danger: true
-      });
-      if (!reason) return;
-      clearFeedback(feedback);
-      acceptButton.disabled = true;
-      rejectButton.disabled = true;
-      try {
-        var outcome = await performReview(function (token) {
-          return api('/api/decisions/' + encodeURIComponent(dec.id) + '/reject', {
-            method: 'POST',
-            body: { reason: reason },
-            token: token
-          });
+    if (acceptBtn) acceptBtn.addEventListener('click', function () { doAccept(false); });
+    if (acceptNextBtn) acceptNextBtn.addEventListener('click', function () { doAccept(true); });
+
+    if (rejectBtn) {
+      rejectBtn.addEventListener('click', async function () {
+        var reason = await askReason({
+          title: 'Reject decision ' + dec.id,
+          message: 'A rejection adds the reason as an open comment on the decision record.',
+          confirmText: 'Reject decision',
+          label: 'Rejection reason',
+          danger: true
         });
-        if (outcome.cancelled) {
-          acceptButton.disabled = false;
-          rejectButton.disabled = false;
-          return;
+        if (!reason) return;
+        clearFeedback(feedback);
+        setBusy(true);
+        try {
+          var outcome = await performReview(function (token) {
+            return api('/api/decisions/' + encodeURIComponent(dec.id) + '/reject', {
+              method: 'POST', body: { reason: reason }, token: token
+            });
+          });
+          if (outcome.cancelled) { setBusy(false); return; }
+          showToast('Decision ' + dec.id + ' rejected.', 'success');
+          refreshNavCounts();
+          await reloadView({ preserveScroll: true });
+        } catch (error) {
+          showErrorIn(feedback, error, 'Rejection failed.');
+          setBusy(false);
         }
-        showToast('Decision ' + dec.id + ' rejected.', 'success');
-        await reloadView({ preserveScroll: true });
-      } catch (error) {
-        showErrorIn(feedback, error, 'Rejection failed.');
-        acceptButton.disabled = false;
-        rejectButton.disabled = false;
-      }
-    });
+      });
+    }
   }
 
   // ---------------------------------------------------------------------------
-  // Files view
+  // Files browser & YAML editor (WEB-FILE-001)
   // ---------------------------------------------------------------------------
 
   function directoryOf(path) {
@@ -2457,11 +3940,17 @@
     return idx === -1 ? path : path.slice(idx + 1);
   }
 
+  function docRouteFromFilePath(path) {
+    var name = baseName(path);
+    if (!/\.yaml$/i.test(name)) return null;
+    var stem = name.slice(0, -5);
+    return documentRoute(stem);
+  }
+
   function renderFileLinesHtml(content) {
     var lines = String(content == null ? '' : content).split('\n');
     return '<pre class="file-content" tabindex="0" aria-label="File content">' + lines.map(function (line, index) {
-      var number = index + 1;
-      return '<span class="file-line" id="L' + String(number) + '">' + esc(line) + '</span>';
+      return '<span class="file-line" id="L' + String(index + 1) + '">' + esc(line) + '</span>';
     }).join('') + '</pre>';
   }
 
@@ -2469,22 +3958,12 @@
     var lines = String(content == null ? '' : content).split('\n');
     if (lineNumber < 1 || lineNumber > lines.length) return;
     var before = 0;
-    var i;
-    for (i = 0; i < lineNumber - 1; i += 1) {
-      before += lines[i].length + 1;
-    }
+    for (var i = 0; i < lineNumber - 1; i += 1) before += lines[i].length + 1;
     var lineText = lines[lineNumber - 1] || '';
     var style = window.getComputedStyle(editor);
-    var lineHeight = parseFloat(style.lineHeight);
-    if (!isFinite(lineHeight) || lineHeight <= 0) lineHeight = (parseFloat(style.fontSize) || 14) * 1.5;
-    var paddingTop = parseFloat(style.paddingTop) || 0;
-    editor.scrollTop = Math.max(0, paddingTop + (lineNumber - 1) * lineHeight - editor.clientHeight / 2);
-    try {
-      editor.focus();
-      editor.setSelectionRange(before, before + lineText.length);
-    } catch (error) {
-      // Line selection is a convenience only.
-    }
+    var lineHeight = parseFloat(style.lineHeight) || (parseFloat(style.fontSize) || 14) * 1.5;
+    editor.scrollTop = Math.max(0, (lineNumber - 1) * lineHeight - editor.clientHeight / 2);
+    try { editor.focus(); editor.setSelectionRange(before, before + lineText.length); } catch (e) {}
   }
 
   function showFileConflict(container, filePath, onReloaded) {
@@ -2492,13 +3971,12 @@
     container.className = 'banner banner-error';
     container.setAttribute('role', 'alert');
     var p = document.createElement('p');
-    p.textContent = 'Conflict: the file changed on the server since you loaded it. ' +
-      'Your edits are still in the editor. Reload the file to get the current content.';
+    p.textContent = 'Conflict: this file changed on disk since you loaded it. Your edits remain in the editor.';
     container.appendChild(p);
     var button = document.createElement('button');
     button.type = 'button';
     button.className = 'button button-small';
-    button.textContent = 'Reload file';
+    button.textContent = 'Reload from disk';
     button.addEventListener('click', async function () {
       button.disabled = true;
       try {
@@ -2511,22 +3989,34 @@
     container.appendChild(button);
   }
 
-  function bindFileEditor(filePath, initialEtag) {
+  function bindFileEditor(filePath, initialEtag, initialContent) {
     var form = document.getElementById('file-edit-form');
     var editor = document.getElementById('file-editor');
     var feedback = document.getElementById('file-save-feedback');
     var conflictBox = document.getElementById('file-conflict');
     var etagEl = document.getElementById('file-etag');
+    var dirtyBadge = document.getElementById('file-dirty-badge');
     if (!form || !editor) return;
     var currentEtag = initialEtag || '';
+    var savedContent = initialContent;
+
+    function updateDirty() {
+      state.fileDirty = editor.value !== savedContent;
+      if (dirtyBadge) dirtyBadge.hidden = !state.fileDirty;
+    }
+
+    editor.addEventListener('input', updateDirty);
+    editor.addEventListener('keydown', function (event) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
+      }
+    });
 
     form.addEventListener('submit', async function (event) {
       event.preventDefault();
       clearFeedback(feedback);
-      if (conflictBox) {
-        conflictBox.textContent = '';
-        conflictBox.className = '';
-      }
+      if (conflictBox) { conflictBox.textContent = ''; conflictBox.className = ''; }
       var button = form.querySelector('button[type="submit"]');
       if (button) button.disabled = true;
       try {
@@ -2536,24 +4026,27 @@
         });
         currentEtag = saved && saved.etag ? saved.etag : currentEtag;
         if (etagEl) etagEl.textContent = currentEtag;
-        if (saved && typeof saved.content === 'string' && saved.content !== editor.value) {
+        if (saved && typeof saved.content === 'string') {
           editor.value = saved.content;
         }
-        showSuccessIn(feedback, 'File saved.');
-        showToast('File saved: ' + filePath, 'success');
+        savedContent = editor.value;
+        updateDirty();
+        refreshNavCounts();
+        showSuccessIn(feedback, 'File validated and saved.');
+        showToast('Saved: ' + filePath, 'success');
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
           if (conflictBox) {
             showFileConflict(conflictBox, filePath, function (reloaded) {
               currentEtag = reloaded.etag || '';
               editor.value = typeof reloaded.content === 'string' ? reloaded.content : '';
+              savedContent = editor.value;
+              updateDirty();
               if (etagEl) etagEl.textContent = currentEtag;
               clearFeedback(feedback);
-              if (conflictBox) {
-                conflictBox.textContent = '';
-                conflictBox.className = '';
-              }
-              showSuccessIn(feedback, 'File reloaded from the server. Earlier edits were discarded.');
+              conflictBox.textContent = '';
+              conflictBox.className = '';
+              showSuccessIn(feedback, 'Reloaded from disk.');
             });
           }
         } else {
@@ -2570,28 +4063,24 @@
     if (!pane) return;
     var target = 'file:' + filePath;
 
-    var contentPromise = api('/api/files/content?path=' + encodeURIComponent(filePath)).then(function (data) {
-      return { ok: true, data: data };
-    }).catch(function (error) {
-      return { ok: false, error: error };
-    });
-    var commentsPromise = api(withQuery('/api/comments', { target: target })).then(function (comments) {
-      return { ok: true, items: comments };
-    }).catch(function (error) {
-      return { ok: false, error: error };
-    });
-    var results = await Promise.all([contentPromise, commentsPromise]);
+    var results = await Promise.all([
+      api('/api/files/content?path=' + encodeURIComponent(filePath)).then(function (data) {
+        return { ok: true, data: data };
+      }).catch(function (error) { return { ok: false, error: error }; }),
+      api(withQuery('/api/comments', { target: target })).then(function (comments) {
+        return { ok: true, items: comments };
+      }).catch(function (error) { return { ok: false, error: error }; })
+    ]);
     if (!isCurrent(seq) || !pane.isConnected) return;
     var contentResult = results[0];
     var commentsResult = results[1];
 
     if (!contentResult.ok) {
       pane.innerHTML = '<div class="stack">' +
-        '<section class="card error-page"><h2>File error</h2><div id="file-load-error"></div></section>' +
+        '<section class="card"><h2>File error</h2><div id="file-load-error"></div></section>' +
         commentsCardHtml(target, commentsResult.ok ? commentsResult.items : null, commentsResult.ok ? null : commentsResult.error) +
         '</div>';
-      var loadError = document.getElementById('file-load-error');
-      if (loadError) showErrorIn(loadError, contentResult.error, 'Could not open file ' + filePath + '.');
+      showErrorIn(document.getElementById('file-load-error'), contentResult.error, 'Could not open file ' + filePath + '.');
       setupCommentsPanel(target, commentsResult.ok ? null : commentsResult.error);
       return;
     }
@@ -2602,30 +4091,37 @@
     var editable = !!file.editable;
     var kind = file.kind || '';
     var etag = file.etag || '';
+    var docHref = docRouteFromFilePath(resolvedPath);
 
     var metaHtml = '<div class="editor-toolbar">' +
-      '<div><h2 class="break" style="font-size:1rem;margin:0">' + esc(resolvedPath) + '</h2>' +
-      '<p class="comment-meta">' +
-        (kind ? kindBadge(kind) + ' ' : '') +
-        (editable ? '<span class="badge badge-ok">editable</span>' : '<span class="badge badge-neutral">read-only</span>') +
-        ' <span class="mono">ETag: <span id="file-etag">' + esc(etag) + '</span></span></p></div>' +
-      '</div>';
+      '<div>' +
+        '<h2 class="mono break" style="font-size:0.95rem; margin:0">' + esc(resolvedPath) + '</h2>' +
+        '<p class="comment-meta" style="margin:0.2rem 0 0">' +
+          (kind ? kindBadge(kind) + ' ' : '') +
+          (editable ? '<span class="badge badge-ok">editable</span>' : '<span class="badge badge-neutral">read-only</span>') +
+          ' <span class="badge badge-stale" id="file-dirty-badge" hidden>unsaved</span>' +
+          ' <span class="mono">ETag: <span id="file-etag">' + esc(etag) + '</span></span>' +
+        '</p>' +
+      '</div>' +
+      '<div class="form-actions">' +
+        (docHref ? '<a class="button button-small" href="' + esc(docHref) + '">View document &rarr;</a>' : '') +
+      '</div>' +
+    '</div>';
 
-    var bodyHtml;
-    if (editable) {
-      bodyHtml = '<form class="form" id="file-edit-form" novalidate>' +
-        metaHtml +
-        '<div class="field"><label for="file-editor">Content</label>' +
-          '<textarea id="file-editor" class="editor" spellcheck="false">' + esc(content) + '</textarea></div>' +
-        '<div class="form-feedback" id="file-save-feedback"></div>' +
-        '<div id="file-conflict"></div>' +
-        '<div class="form-actions"><button type="submit" class="button button-primary">Save file</button></div>' +
-        '</form>';
-    } else {
-      bodyHtml = metaHtml +
-        '<div class="field"><span class="field-label">Content</span>' +
-          renderFileLinesHtml(content) + '</div>';
-    }
+    var bodyHtml = editable
+      ? '<form class="form" id="file-edit-form" novalidate>' +
+          metaHtml +
+          '<div class="field">' +
+            '<textarea id="file-editor" class="editor" spellcheck="false" aria-label="File content">' + esc(content) + '</textarea>' +
+          '</div>' +
+          '<div class="form-feedback" id="file-save-feedback"></div>' +
+          '<div id="file-conflict"></div>' +
+          '<div class="form-actions">' +
+            '<button type="submit" class="button button-primary">Save file</button>' +
+            '<span class="small muted"><kbd class="kbd">Ctrl+S</kbd> / <kbd class="kbd">⌘S</kbd> &middot; validates schema before writing</span>' +
+          '</div>' +
+        '</form>'
+      : metaHtml + renderFileLinesHtml(content);
 
     pane.innerHTML = '<div class="stack">' +
       '<section class="card">' + bodyHtml + '</section>' +
@@ -2635,20 +4131,13 @@
     setupCommentsPanel(target, commentsResult.ok ? null : commentsResult.error);
 
     if (editable) {
-      bindFileEditor(resolvedPath, etag);
-      if (lineNumber > 0) {
-        var editor = document.getElementById('file-editor');
-        if (editor) selectEditorLine(editor, content, lineNumber);
-      }
+      bindFileEditor(resolvedPath, etag, content);
+      if (lineNumber > 0) selectEditorLine(document.getElementById('file-editor'), content, lineNumber);
     } else if (lineNumber > 0) {
       var lineEl = document.getElementById('L' + String(lineNumber));
       if (lineEl) {
         lineEl.classList.add('highlight');
-        try {
-          lineEl.scrollIntoView({ block: 'center' });
-        } catch (error) {
-          lineEl.scrollIntoView();
-        }
+        try { lineEl.scrollIntoView({ block: 'center' }); } catch (e) { lineEl.scrollIntoView(); }
       }
     }
   }
@@ -2661,151 +4150,1050 @@
     var lineNumber = parseInt(route.query.get('line') || '0', 10);
     if (!isFinite(lineNumber) || lineNumber < 0) lineNumber = 0;
 
-    var groups = {};
-    files.forEach(function (file) {
-      if (!file || !file.path) return;
-      var dir = directoryOf(file.path);
-      if (!groups[dir]) groups[dir] = [];
-      groups[dir].push(file);
-    });
-    var dirs = Object.keys(groups).sort();
-
-    var treeHtml;
-    if (!files.length) {
-      treeHtml = '<p class="empty-state">No files available.</p>';
-    } else {
-      treeHtml = dirs.map(function (dir) {
-        var items = groups[dir].slice().sort(function (a, b) {
-          if (a.path < b.path) return -1;
-          if (a.path > b.path) return 1;
-          return 0;
-        });
-        var itemHtml = items.map(function (file) {
-          var active = file.path === selectedPath;
-          var href = '#/files?path=' + encodeURIComponent(file.path);
-          return '<li><a class="file-link' + (active ? ' active' : '') + '" href="' + esc(href) + '"' +
-            (active ? ' aria-current="page"' : '') + ' title="' + esc(file.path) + '">' +
-            '<span class="break">' + esc(baseName(file.path)) + '</span>' +
-            (file.kind ? '<span class="file-kind">' + esc(file.kind) + '</span>' : '') +
-            '</a></li>';
-        }).join('');
+    function renderTree(query) {
+      var q = String(query || '').trim().toLowerCase();
+      var groups = {};
+      files.forEach(function (file) {
+        if (!file || !file.path) return;
+        if (q && file.path.toLowerCase().indexOf(q) === -1) return;
+        var dir = directoryOf(file.path);
+        if (!groups[dir]) groups[dir] = [];
+        groups[dir].push(file);
+      });
+      var dirs = Object.keys(groups).sort();
+      if (!dirs.length) return '<p class="empty-state">No matching files.</p>';
+      return dirs.map(function (dir) {
+        var items = groups[dir].slice().sort(function (a, b) { return a.path < b.path ? -1 : (a.path > b.path ? 1 : 0); });
         return '<section class="file-group">' +
           '<h3 class="file-group-title">' + esc(dir) + '</h3>' +
-          '<ul class="file-list">' + itemHtml + '</ul>' +
-          '</section>';
+          '<ul class="file-list">' + items.map(function (file) {
+            var active = file.path === selectedPath;
+            return '<li><a class="file-link' + (active ? ' active' : '') + '" href="#/files?path=' + esc(encodeURIComponent(file.path)) + '"' +
+              (active ? ' aria-current="page"' : '') + ' title="' + esc(file.path) + '">' +
+              '<span class="break">' + esc(baseName(file.path)) + '</span>' +
+              (file.kind ? '<span class="file-kind">' + esc(file.kind) + '</span>' : '') +
+              '</a></li>';
+          }).join('') + '</ul></section>';
       }).join('');
     }
 
     var paneHtml = selectedPath
       ? '<p class="loading" role="status">Loading file...</p>'
-      : '<div class="card"><p class="empty-state">Select a file from the list to view its content.</p></div>';
+      : '<div class="card"><p class="empty-state">Select a YAML specification file on the left to inspect or edit it.</p></div>';
 
-    app.innerHTML = pageHeaderHtml('Files', 'Specification files and repository source files.', refreshButtonHtml()) +
+    app.innerHTML = pageHeaderHtml('Files', esc(files.length) + ' files in specification root', refreshButtonHtml()) +
       '<div class="files-layout">' +
         '<aside class="card file-tree" aria-label="Files">' +
-          '<h2 style="font-size:1rem">Files</h2>' + treeHtml +
+          '<input type="search" id="file-tree-filter" class="file-tree-search" placeholder="Filter files..." aria-label="Filter files">' +
+          '<div id="file-tree-list">' + renderTree('') + '</div>' +
         '</aside>' +
         '<div class="file-pane" id="file-pane">' + paneHtml + '</div>' +
       '</div>';
-    bindRefreshButtons();
 
-    if (selectedPath) {
-      await loadFilePane(selectedPath, lineNumber, seq);
-    }
+    bindRefreshButtons();
+    document.getElementById('file-tree-filter').addEventListener('input', function (e) {
+      document.getElementById('file-tree-list').innerHTML = renderTree(e.target.value);
+    });
+
+    if (selectedPath) await loadFilePane(selectedPath, lineNumber, seq);
   }
 
   // ---------------------------------------------------------------------------
-  // Verification view
+  // Verification view (WEB-VERIFY-001)
   // ---------------------------------------------------------------------------
 
   function issueHtml(issue) {
-    var location = issue.file
-      ? fileLocationLink(issue.file, issue.line)
-      : '<span class="muted">No file location</span>';
+    var location = issue.file ? fileLocationLink(issue.file, issue.line) : '<span class="muted">No file location</span>';
     var details = [];
-    if (issue.document) details.push('Document: ' + documentLink(issue.document));
+    if (issue.document) details.push('Doc: ' + documentLink(issue.document));
     if (issue.unit) details.push('Unit: <span class="mono">' + esc(issue.unit) + '</span>');
-    if (issue.tag_kind) details.push('Tag candidate kind: ' + esc(issue.tag_kind));
+    if (issue.tag_kind) details.push('Kind: <span class="chip">' + esc(issue.tag_kind) + '</span>');
     if (issue.target) details.push('Target: ' + documentLink(issue.target));
-    var hashHtml = '';
-    if (issue.old_hash || issue.current_hash) {
-      hashHtml = '<p class="hash-pair">' + esc(issue.old_hash || '\u2014') + ' &rarr; ' +
-        esc(issue.current_hash || '\u2014') + '</p>';
-    }
+    var hashHtml = (issue.old_hash || issue.current_hash)
+      ? '<p class="hash-pair" style="margin:0.25rem 0 0">' + esc(issue.old_hash || '\u2014') + ' &rarr; ' + esc(issue.current_hash || '\u2014') + '</p>'
+      : '';
     return '<li class="issue-item">' +
       '<div class="issue-head">' + verifyStatusBadge(issue.kind) +
         (details.length ? '<span class="comment-meta">' + details.join(' &middot; ') + '</span>' : '') +
       '</div>' +
-      '<p>' + esc(issue.message || '') + '</p>' +
-      '<p class="comment-meta">Location: ' + location + '</p>' +
+      '<p style="margin:0 0 0.25rem">' + esc(issue.message || '') + '</p>' +
+      '<p class="comment-meta" style="margin:0">Location: ' + location + '</p>' +
       hashHtml +
-      '</li>';
+    '</li>';
   }
 
-  function verificationDocumentCardHtml(doc) {
+  function verificationDocumentDetailsHtml(doc) {
     var route = documentRoute(doc.id);
-    var title = route
-      ? '<a href="' + esc(route) + '">' + esc(doc.id) + '</a>'
-      : esc(doc.id);
-    return '<section class="card">' +
-      '<div class="doc-card-header"><h2>' + title + '</h2>' +
-        '<span>' + verifyStatusBadge(doc.status) +
-        (doc.ok ? '' : ' <span class="badge badge-stale">gaps</span>') + '</span></div>' +
-      '<dl class="kv">' +
-        '<dt>Kind</dt><dd>' + esc(doc.kind || '') + '</dd>' +
-        '<dt>Status</dt><dd>' + esc(doc.status || '') + '</dd>' +
-        '<dt>Revision</dt><dd>' + esc(doc.rev != null ? doc.rev : '\u2014') + '</dd>' +
-        '<dt>Hash</dt><dd class="mono break">' + esc(doc.hash || '') + '</dd>' +
-      '</dl>' +
-      '<h3 class="section-title">Rows</h3>' +
-      verificationRowsTableHtml(doc.rows, 'Verification rows for ' + doc.id) +
-      '</section>';
+    var openAttr = !doc.ok ? ' open' : '';
+    var rowCount = Array.isArray(doc.rows) ? doc.rows.length : 0;
+    return '<details class="doc-details"' + openAttr + '>' +
+      '<summary>' +
+        '<span style="display:inline-flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">' +
+          '<span class="mono">' + esc(doc.id) + '</span>' +
+          '<span class="chip">' + esc(doc.kind || '') + '</span>' +
+          verifyStatusBadge(doc.status) +
+          (doc.ok ? '<span class="badge badge-ok">ok</span>' : '<span class="badge badge-stale">gaps</span>') +
+        '</span>' +
+        '<span class="small muted">' + esc(rowCount) + ' rows &middot; ' + (route ? '<a href="' + esc(route) + '">Open &rarr;</a>' : '') + '</span>' +
+      '</summary>' +
+      '<div class="doc-details-body">' +
+        verificationRowsTableHtml(doc.rows, 'Verification rows for ' + doc.id) +
+      '</div>' +
+    '</details>';
   }
 
   async function renderVerify(seq) {
-    var report = await api('/api/verify');
+    var results = await Promise.all([
+      api('/api/verify'),
+      api('/api/overview').catch(function () { return null; })
+    ]);
     if (!isCurrent(seq)) return;
+    var report = results[0] || {};
+    var overview = results[1];
     var documents = Array.isArray(report.documents) ? report.documents : [];
     var issues = Array.isArray(report.issues) ? report.issues : [];
     updateGapCountFromReport(report);
+
+    var rulesTotal = overview && overview.rules ? (overview.rules.total || 0) : 0;
+    var rulesValidated = overview && overview.rules ? (overview.rules.validated || 0) : 0;
+    var noValidatedRules = rulesTotal > 0 && rulesValidated === 0;
+    var draftOnlyBanner = noValidatedRules
+      ? '<section class="banner banner-warning" role="status">' +
+          '<strong>0 of ' + esc(rulesTotal) + ' active rules are validated.</strong> ' +
+          '<code>tropis verify</code> enforces missing-tag coverage only on validated rules. ' +
+          'Open the <a href="#/report" style="color:inherit;text-decoration:underline;font-weight:650">Implementation report</a> to inspect <code>@implements</code> and unit coverage across all draft rules.' +
+        '</section>'
+      : '';
+
+    var gapDocs = documents.filter(function (d) { return !d.ok; });
+    var filterMode = gapDocs.length ? 'gaps' : 'all';
+    var searchQuery = '';
+
+    function renderDocs() {
+      var q = searchQuery.trim().toLowerCase();
+      var list = (filterMode === 'gaps' ? gapDocs : documents).filter(function (d) {
+        if (!q) return true;
+        return String(d.id || '').toLowerCase().indexOf(q) !== -1;
+      });
+      var el = document.getElementById('verify-docs');
+      if (!el) return;
+      el.innerHTML = list.length
+        ? list.map(verificationDocumentDetailsHtml).join('')
+        : '<div class="card"><p class="empty-state">No documents match the current filter.</p></div>';
+    }
 
     var issuesHtml = issues.length
       ? '<ul class="issue-list">' + issues.map(issueHtml).join('') + '</ul>'
       : '<p class="empty-state">No verification issues.</p>';
 
-    var documentsHtml = documents.length
-      ? documents.map(verificationDocumentCardHtml).join('')
-      : '<p class="empty-state">No documents in the verification report.</p>';
+    var statusCardClass = !report.ok ? ' stat-card--alert' : (noValidatedRules ? ' stat-card--warn' : ' stat-card--ok');
+    var statusLabel = !report.ok ? 'Gaps' : (noValidatedRules ? 'Unvalidated' : 'Pass');
 
-    var html = pageHeaderHtml('Verification', 'Coverage, freshness and orphan report from the current repository state.', refreshButtonHtml()) +
+    app.innerHTML = pageHeaderHtml(
+      'Verification',
+      'Live coverage, freshness and orphan report recomputed from disk.',
+      '<a class="button button-quiet" href="#/report">Implementation report</a>' + refreshButtonHtml()
+    ) +
       '<div class="stack">' +
-        '<section class="card"><h2>Summary</h2><dl class="kv">' +
-          '<dt>Overall</dt><dd>' + (report.ok
-            ? '<span class="badge badge-ok">ok</span>'
-            : '<span class="badge badge-stale">gaps found</span>') + '</dd>' +
-          '<dt>Documents</dt><dd>' + esc(documents.length) + '</dd>' +
-          '<dt>Stale</dt><dd>' + esc(report.stale_count != null ? report.stale_count : 0) + '</dd>' +
-          '<dt>Missing</dt><dd>' + esc(report.missing_count != null ? report.missing_count : 0) + '</dd>' +
-          '<dt>Unknown</dt><dd>' + esc(report.unknown_count != null ? report.unknown_count : 0) + '</dd>' +
-          '<dt>Malformed</dt><dd>' + esc(report.malformed_count != null ? report.malformed_count : 0) + '</dd>' +
-          '<dt>Orphans</dt><dd>' + esc(report.orphan_count != null ? report.orphan_count : 0) + '</dd>' +
-          '<dt>Deprecated</dt><dd>' + esc(report.deprecated_count != null ? report.deprecated_count : 0) + '</dd>' +
-        '</dl></section>' +
-        '<section class="card"><h2>Issues</h2>' + issuesHtml + '</section>' +
-        documentsHtml +
+        draftOnlyBanner +
+        '<section class="stats-grid">' +
+          '<div class="stat-card' + statusCardClass + '">' +
+            '<div class="stat-head"><span>Status</span></div>' +
+            '<p class="stat-value">' + esc(statusLabel) + '</p>' +
+            '<div class="stat-meta"><span>' + esc(documents.length) + ' documents (' + esc(rulesValidated) + ' validated rules)</span></div>' +
+          '</div>' +
+          '<div class="stat-card"><div class="stat-head"><span>Stale</span></div><p class="stat-value">' + esc(report.stale_count || 0) + '</p></div>' +
+          '<div class="stat-card"><div class="stat-head"><span>Missing</span></div><p class="stat-value">' + esc(report.missing_count || 0) + '</p></div>' +
+          '<div class="stat-card"><div class="stat-head"><span>Unknown</span></div><p class="stat-value">' + esc(report.unknown_count || 0) + '</p></div>' +
+          '<div class="stat-card"><div class="stat-head"><span>Orphans</span></div><p class="stat-value">' + esc(report.orphan_count || 0) + '</p></div>' +
+          '<div class="stat-card"><div class="stat-head"><span>Malformed</span></div><p class="stat-value">' + esc(report.malformed_count || 0) + '</p></div>' +
+        '</section>' +
+
+        (issues.length ? '<section class="card"><h2>Issues <span class="badge badge-missing">' + esc(issues.length) + '</span></h2>' + issuesHtml + '</section>' : '') +
+
+        '<section class="card">' +
+          '<div class="toolbar-row" style="margin-bottom:0">' +
+            '<div class="pill-tabs" role="tablist" aria-label="Filter verification documents">' +
+              '<button type="button" role="tab" class="pill-tab" data-ver-mode="gaps" aria-selected="' + String(filterMode === 'gaps') + '">Gaps only <span class="pill-count">' + esc(gapDocs.length) + '</span></button>' +
+              '<button type="button" role="tab" class="pill-tab" data-ver-mode="all" aria-selected="' + String(filterMode === 'all') + '">All documents <span class="pill-count">' + esc(documents.length) + '</span></button>' +
+            '</div>' +
+            '<div class="field" style="max-width:240px;"><input type="search" id="verify-search" placeholder="Filter by document ID..." aria-label="Filter documents"></div>' +
+          '</div>' +
+        '</section>' +
+        '<div id="verify-docs" class="stack"></div>' +
       '</div>';
 
-    app.innerHTML = html;
     bindRefreshButtons();
+    renderDocs();
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-ver-mode]'), function (btn) {
+      btn.addEventListener('click', function () {
+        filterMode = btn.getAttribute('data-ver-mode');
+        Array.prototype.forEach.call(app.querySelectorAll('[data-ver-mode]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        renderDocs();
+      });
+    });
+    document.getElementById('verify-search').addEventListener('input', function (e) {
+      searchQuery = e.target.value;
+      renderDocs();
+    });
   }
 
   // ---------------------------------------------------------------------------
-  // Comments list view
+  // Domains list & detail views (with interactive Mermaid graphs)
+  // ---------------------------------------------------------------------------
+
+  async function renderDomainsList(seq) {
+    var domains = await api('/api/domains');
+    if (!isCurrent(seq)) return;
+    var list = Array.isArray(domains) ? domains : [];
+    var direction = 'LR';
+
+    var cardsHtml = !list.length
+      ? '<div class="card"><p class="empty-state">No bounded domains defined in this repository.</p></div>'
+      : '<div class="domains-grid">' + list.map(function (d) {
+          var total = Number(d.rules_total) || 0;
+          var val = Number(d.rules_validated) || 0;
+          var pct = total > 0 ? Math.round((val / total) * 100) : 0;
+          var href = '#/domains/' + encodeURIComponent(d.domain);
+          var depsHtml = (d.depends_on && d.depends_on.length)
+            ? '<div class="domain-deps"><span class="muted">Depends on:</span> ' +
+              d.depends_on.map(function (dep) {
+                return '<a class="chip" href="#/domains/' + esc(encodeURIComponent(dep)) + '">' + esc(dep) + '</a>';
+              }).join(' ') + '</div>'
+            : '<div class="domain-deps"><span class="muted">Root domain (no dependencies)</span></div>';
+          var usedByHtml = (d.depended_by && d.depended_by.length)
+            ? '<div class="domain-deps"><span class="muted">Used by:</span> ' +
+              d.depended_by.map(function (dep) {
+                return '<a class="chip" href="#/domains/' + esc(encodeURIComponent(dep)) + '">' + esc(dep) + '</a>';
+              }).join(' ') + '</div>'
+            : '';
+          return '<article class="domain-card">' +
+            '<div class="domain-card-head">' +
+              '<div>' +
+                '<h3 style="margin:0"><a href="' + esc(href) + '" style="color:var(--text)">' + esc(d.title || d.domain) + '</a></h3>' +
+                '<span class="mono small muted">' + esc(d.domain) + '</span>' +
+              '</div>' +
+              '<span class="domain-prefix">' + esc(d.prefix || d.domain.toUpperCase()) + '</span>' +
+            '</div>' +
+            '<p class="small" style="color:var(--text-2); margin:0">' + esc(d.description || 'No description.') + '</p>' +
+            '<div>' +
+              '<div class="progress progress-sm"><div class="progress-bar" style="width:' + esc(pct) + '%"></div></div>' +
+              '<div class="progress-label"><span>' + esc(val) + ' / ' + esc(total) + ' validated</span><span>' + esc(pct) + '%</span></div>' +
+            '</div>' +
+            depsHtml + usedByHtml +
+            '<div class="domain-metrics">' +
+              '<span><strong>' + esc(total) + '</strong> rules (' + esc(d.rules_draft || 0) + ' draft)</span>' +
+              '<span><strong>' + esc(d.glossary_count || 0) + '</strong> terms</span>' +
+              '<span><strong>' + esc(d.ingress_count || 0) + '</strong> ingress</span>' +
+              '<a href="' + esc(href) + '" style="margin-left:auto; font-weight:600">Inspect &rarr;</a>' +
+            '</div>' +
+          '</article>';
+        }).join('') + '</div>';
+
+    var dirControls = '<div class="pill-tabs" role="tablist" aria-label="Graph direction">' +
+      '<button type="button" role="tab" class="pill-tab" data-dom-dir="LR" aria-selected="true">Horizontal</button>' +
+      '<button type="button" role="tab" class="pill-tab" data-dom-dir="TD" aria-selected="false">Vertical</button>' +
+      '</div>';
+
+    app.innerHTML = pageHeaderHtml(
+      'Domains',
+      esc(list.length) + ' bounded contexts &middot; click any node or card to explore rules, glossary and links',
+      refreshButtonHtml()
+    ) +
+      '<div class="stack">' +
+        (list.length ? '<section class="card">' + mermaidWidgetHtml('domains-arch', 'Domain dependency graph', dirControls) + '</section>' : '') +
+        cardsHtml +
+      '</div>';
+
+    bindRefreshButtons();
+
+    function drawGraph() {
+      if (!list.length) return;
+      var g = buildDomainsMermaid(list, direction, null);
+      renderMermaidBox('domains-arch', g.code, { nodeRoutes: g.nodeRoutes });
+    }
+    drawGraph();
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-dom-dir]'), function (btn) {
+      btn.addEventListener('click', function () {
+        direction = btn.getAttribute('data-dom-dir') || 'LR';
+        Array.prototype.forEach.call(app.querySelectorAll('[data-dom-dir]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        drawGraph();
+      });
+    });
+  }
+
+  function buildDomainRulesMermaid(detail) {
+    var dark = isDarkModeActive();
+    var lines = ['flowchart LR'];
+    var nodeRoutes = {};
+    if (dark) {
+      lines.push('  classDef validated fill:#113224,stroke:#34d399,color:#ecfdf5,stroke-width:2px');
+      lines.push('  classDef draft fill:#2f2410,stroke:#e2b466,color:#fef3c7,stroke-width:1.5px');
+      lines.push('  classDef ext fill:#101a2b,stroke:#93a7be,color:#cbd5e1,stroke-dasharray: 4 3');
+    } else {
+      lines.push('  classDef validated fill:#dcfce7,stroke:#15803d,color:#0b192c,stroke-width:2px');
+      lines.push('  classDef draft fill:#fef3c7,stroke:#c8923b,color:#0b192c,stroke-width:1.5px');
+      lines.push('  classDef ext fill:#f8fafc,stroke:#64748b,color:#334155,stroke-dasharray: 4 3');
+    }
+    var localSet = {};
+    (detail.rules || []).forEach(function (r) {
+      localSet[r.id] = true;
+      var nid = mId('rule', r.id);
+      var cls = (String(r.status || '').toLowerCase() === 'validated' && r.fresh) ? 'validated' : 'draft';
+      var shortTitle = String(r.title || '').length > 32 ? String(r.title).slice(0, 30) + '...' : (r.title || '');
+      lines.push('  ' + nid + '["' + mLabel(r.id) + '\\n' + mLabel(shortTitle) + '"]:::' + cls);
+      nodeRoutes[nid] = '#/rules/' + encodeURIComponent(r.id);
+    });
+    var externalSeen = {};
+    (detail.rule_links || []).forEach(function (l) {
+      var fromId = mId('rule', l.from);
+      var toId = localSet[l.to] ? mId('rule', l.to) : mId('ext', l.to);
+      if (!localSet[l.to] && !externalSeen[l.to]) {
+        externalSeen[l.to] = true;
+        lines.push('  ' + toId + '["' + mLabel(l.to) + '"]:::ext');
+        var rt = documentRoute(l.to);
+        if (rt) nodeRoutes[toId] = rt;
+      }
+      var arrow = l.type === 'depends_on' ? ' ==>|' : ' -->|';
+      lines.push('  ' + fromId + arrow + '"' + mLabel(l.type || 'relates_to') + '"| ' + toId);
+    });
+    return { code: lines.join('\n'), nodeRoutes: nodeRoutes };
+  }
+
+  function buildDomainIngressMermaid(detail) {
+    var dark = isDarkModeActive();
+    var lines = ['flowchart LR'];
+    var nodeRoutes = {};
+    if (dark) {
+      lines.push('  classDef ing fill:#162438,stroke:#7cb0e8,color:#f1f5f9,stroke-width:2px');
+      lines.push('  classDef auth fill:#2f2410,stroke:#e2b466,color:#fef3c7,stroke-width:2px');
+      lines.push('  classDef rule fill:#101a2b,stroke:#93a7be,color:#e2e8f0,stroke-width:1.5px');
+    } else {
+      lines.push('  classDef ing fill:#e8eff7,stroke:#1e3a5f,color:#0b192c,stroke-width:2px');
+      lines.push('  classDef auth fill:#fef3c7,stroke:#c8923b,color:#0b192c,stroke-width:2px');
+      lines.push('  classDef rule fill:#ffffff,stroke:#526d85,color:#0b192c,stroke-width:1.5px');
+    }
+    var ingresses = detail.ingresses || [];
+    if (!ingresses.length) {
+      lines.push('  empty["No ingress points in this domain"]');
+      return { code: lines.join('\n'), nodeRoutes: nodeRoutes };
+    }
+    var seenRules = {};
+    ingresses.forEach(function (ing) {
+      var iid = mId('ing', ing.id);
+      var op = String(ing.operation || '').length > 28 ? String(ing.operation).slice(0, 26) + '...' : (ing.operation || '');
+      lines.push('  ' + iid + '(["' + mLabel(ing.id) + '\\n' + mLabel(op) + '"]):::ing');
+      nodeRoutes[iid] = '#/ingresses/' + encodeURIComponent(ing.id);
+      var authMap = {};
+      (ing.authorization || []).forEach(function (a) { authMap[a] = true; });
+      (ing.rules || []).forEach(function (rid) {
+        var rNode = mId('r', rid);
+        if (!seenRules[rid]) {
+          seenRules[rid] = true;
+          lines.push('  ' + rNode + '["' + mLabel(rid) + '"]:::' + (authMap[rid] ? 'auth' : 'rule'));
+          var rt = documentRoute(rid);
+          if (rt) nodeRoutes[rNode] = rt;
+        }
+        if (authMap[rid]) lines.push('  ' + iid + ' ==>|"auth"| ' + rNode);
+        else lines.push('  ' + iid + ' --> ' + rNode);
+      });
+    });
+    return { code: lines.join('\n'), nodeRoutes: nodeRoutes };
+  }
+
+  function buildDomainContextMermaid(detail) {
+    var dark = isDarkModeActive();
+    var lines = ['flowchart LR'];
+    var nodeRoutes = {};
+    if (dark) {
+      lines.push('  classDef self fill:#2f2410,stroke:#e2b466,color:#fef3c7,stroke-width:2.5px');
+      lines.push('  classDef peer fill:#162438,stroke:#7cb0e8,color:#f1f5f9,stroke-width:1.5px');
+    } else {
+      lines.push('  classDef self fill:#fef3c7,stroke:#c8923b,color:#0b192c,stroke-width:2.5px');
+      lines.push('  classDef peer fill:#eef3f9,stroke:#1e3a5f,color:#0b192c,stroke-width:1.5px');
+    }
+    var selfId = mId('ctx', detail.domain);
+    lines.push('  ' + selfId + '["' + mLabel((detail.prefix ? detail.prefix + ' · ' : '') + detail.domain) + '"]:::self');
+    (detail.depended_by || []).forEach(function (caller) {
+      var cid = mId('ctx', caller);
+      lines.push('  ' + cid + '["' + mLabel(caller) + '"]:::peer');
+      lines.push('  ' + cid + ' -->|"depends_on"| ' + selfId);
+      nodeRoutes[cid] = '#/domains/' + encodeURIComponent(caller);
+    });
+    (detail.depends_on || []).forEach(function (dep) {
+      var did = mId('ctx', dep);
+      lines.push('  ' + did + '["' + mLabel(dep) + '"]:::peer');
+      lines.push('  ' + selfId + ' -->|"depends_on"| ' + did);
+      nodeRoutes[did] = '#/domains/' + encodeURIComponent(dep);
+    });
+    return { code: lines.join('\n'), nodeRoutes: nodeRoutes };
+  }
+
+  async function renderDomainDetail(route, seq) {
+    var name = route.parts[1];
+    var detail = await api('/api/domains/' + encodeURIComponent(name));
+    if (!isCurrent(seq)) return;
+
+    var rules = Array.isArray(detail.rules) ? detail.rules : [];
+    var ingresses = Array.isArray(detail.ingresses) ? detail.ingresses : [];
+    var glossary = Array.isArray(detail.glossary) ? detail.glossary : [];
+    var graphMode = 'rules';
+
+    var graphTabs = '<div class="pill-tabs" role="tablist" aria-label="Domain graph mode">' +
+      '<button type="button" role="tab" class="pill-tab" data-dg-mode="rules" aria-selected="true">Rules &amp; Links</button>' +
+      '<button type="button" role="tab" class="pill-tab" data-dg-mode="ingress" aria-selected="false">Ingress &rarr; Rules</button>' +
+      '<button type="button" role="tab" class="pill-tab" data-dg-mode="context" aria-selected="false">Domain Context</button>' +
+      '</div>';
+
+    var rulesTable = !rules.length
+      ? '<p class="empty-state">No rules in this domain.</p>'
+      : '<div class="table-wrap"><table class="data-table">' +
+          '<thead><tr><th scope="col">Identifier</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Rev</th></tr></thead>' +
+          '<tbody>' + rules.map(function (r) {
+            var href = '#/rules/' + encodeURIComponent(r.id);
+            return '<tr>' +
+              '<td class="id-cell"><a href="' + esc(href) + '" data-dom-rule="' + esc(r.id) + '">' + esc(r.id) + '</a> ' + blockingBadge(r.blocking) + '</td>' +
+              '<td><a href="' + esc(href) + '" data-dom-rule="' + esc(r.id) + '" style="color:var(--text)">' + esc(r.title || '') + '</a></td>' +
+              '<td>' + ruleStatusBadge(r) + '</td>' +
+              '<td class="mono muted">r' + esc(r.rev || 1) + '</td>' +
+            '</tr>';
+          }).join('') + '</tbody></table></div>';
+
+    var ingressTable = !ingresses.length
+      ? '<p class="empty-state">No ingress points in this domain.</p>'
+      : '<div class="table-wrap"><table class="data-table">' +
+          '<thead><tr><th scope="col">Identifier</th><th scope="col">Kind</th><th scope="col">Operation</th><th scope="col">Actor</th></tr></thead>' +
+          '<tbody>' + ingresses.map(function (ing) {
+            var href = '#/ingresses/' + encodeURIComponent(ing.id);
+            return '<tr>' +
+              '<td class="id-cell"><a href="' + esc(href) + '">' + esc(ing.id) + '</a></td>' +
+              '<td>' + kindBadge(ing.kind) + '</td>' +
+              '<td class="mono break"><a href="' + esc(href) + '" style="color:var(--text)">' + esc(ing.operation || '') + '</a></td>' +
+              '<td>' + esc(ing.actor || '') + '</td>' +
+            '</tr>';
+          }).join('') + '</tbody></table></div>';
+
+    function renderGlossaryList(query) {
+      var q = String(query || '').trim().toLowerCase();
+      var filtered = glossary.filter(function (t) {
+        if (!q) return true;
+        return (String(t.term || '') + ' ' + String(t.definition || '') + ' ' + (t.not || []).join(' ')).toLowerCase().indexOf(q) !== -1;
+      });
+      if (!filtered.length) return '<p class="empty-state">No matching glossary terms.</p>';
+      return '<dl class="def-list">' + filtered.map(function (t) {
+        var excl = (t.not && t.not.length)
+          ? '<span class="term-exclusion"><strong>Not:</strong> ' + esc(t.not.join(', ')) + '</span>'
+          : '';
+        return '<div><dt>' + esc(t.term) + '</dt><dd>' + esc(t.definition || '') + excl + '</dd></div>';
+      }).join('') + '</dl>';
+    }
+
+    var subtitle = '<span class="domain-prefix">' + esc(detail.prefix || detail.domain.toUpperCase()) + '</span>' +
+      '<span class="mono small">' + esc(detail.domain) + '</span>' +
+      '<span>' + esc(rules.length) + ' rules &middot; ' + esc(glossary.length) + ' terms &middot; ' + esc(ingresses.length) + ' ingress</span>';
+
+    var actions = '<a class="button button-small button-quiet" href="#/rules?domain=' + esc(encodeURIComponent(detail.domain)) + '">Filter in Rules</a>' +
+      '<a class="button button-small button-quiet" href="#/report?domain=' + esc(encodeURIComponent(detail.domain)) + '">Implementation report</a>' +
+      refreshButtonHtml();
+
+    app.innerHTML = breadcrumbWithQueueHtml('#/domains', 'Domains', 'domain', detail.domain) +
+      pageHeaderHtml(detail.title || detail.domain, subtitle, actions) +
+      '<div class="stack">' +
+        (detail.description ? '<section class="card"><p class="statement-prose" style="margin:0">' + esc(detail.description) + '</p></section>' : '') +
+        '<section class="card">' + mermaidWidgetHtml('domain-graph', 'Structured domain graph (click any node)', graphTabs) + '</section>' +
+        '<section class="card">' +
+          '<div class="card-header"><h2>Domain glossary <span class="badge badge-neutral">' + esc(glossary.length) + '</span></h2>' +
+            '<div class="field" style="max-width:240px;"><input type="search" id="glossary-search" placeholder="Search terms..." aria-label="Search glossary"></div></div>' +
+          '<div id="domain-glossary-list">' + renderGlossaryList('') + '</div>' +
+        '</section>' +
+        '<section class="card">' +
+          '<div class="card-header"><h2>Rules <span class="badge badge-neutral">' + esc(rules.length) + '</span></h2></div>' +
+          rulesTable +
+        '</section>' +
+        '<section class="card">' +
+          '<div class="card-header"><h2>Ingress points <span class="badge badge-neutral">' + esc(ingresses.length) + '</span></h2></div>' +
+          ingressTable +
+        '</section>' +
+      '</div>';
+
+    bindRefreshButtons();
+
+    function drawDomainGraph() {
+      var res = graphMode === 'ingress' ? buildDomainIngressMermaid(detail)
+        : (graphMode === 'context' ? buildDomainContextMermaid(detail) : buildDomainRulesMermaid(detail));
+      renderMermaidBox('domain-graph', res.code, { nodeRoutes: res.nodeRoutes });
+    }
+    drawDomainGraph();
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-dg-mode]'), function (btn) {
+      btn.addEventListener('click', function () {
+        graphMode = btn.getAttribute('data-dg-mode') || 'rules';
+        Array.prototype.forEach.call(app.querySelectorAll('[data-dg-mode]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        drawDomainGraph();
+      });
+    });
+
+    document.getElementById('glossary-search').addEventListener('input', function (e) {
+      document.getElementById('domain-glossary-list').innerHTML = renderGlossaryList(e.target.value);
+    });
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-dom-rule]'), function (a) {
+      a.addEventListener('click', function () {
+        state.queue = { kind: 'rule', ids: rules.map(function (r) { return r.id; }) };
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Implementation Status Report view (#/report)
+  // ---------------------------------------------------------------------------
+
+  function classifyTag(tag) {
+    if (!tag) return 'missing';
+    if (String(tag.status || '').toUpperCase() === 'STALE') return 'outdated';
+    if (!tag.hash || !String(tag.hash).trim()) return 'unpinned';
+    return 'ok';
+  }
+
+  function tagUsageRowHtml(tag, targetId, expectedHash, showKind) {
+    var st = classifyTag(tag);
+    var cur = (tag && tag.current_hash) || expectedHash || '';
+    var badgeHtml = '';
+    var detailHtml = '';
+    var actionHtml = '';
+
+    if (st === 'outdated') {
+      badgeHtml = '<span class="badge badge-stale" title="Pinned hash differs from current semantic hash">OUTDATED</span>';
+      detailHtml = '<span class="hash-diff"><del>#' + esc(tag.hash || '') + '</del>&rarr;<strong>#' + esc(cur) + '</strong></span>';
+      if (targetId && tag.file) {
+        var ackCmd = 'tropis ack ' + targetId + ' --file ' + tag.file;
+        actionHtml = '<button type="button" class="tag-copy-btn" data-copy="' + esc(ackCmd) + '" title="Copy tropis ack command">Copy ack</button>';
+      }
+    } else if (st === 'unpinned') {
+      badgeHtml = '<span class="badge badge-unpinned" title="Tag has no #hash pin">NOT PINNED</span>';
+      detailHtml = cur
+        ? '<span class="small muted">no hash (current <code class="mono">#' + esc(cur) + '</code>)</span>'
+        : '<span class="small muted">no hash pin</span>';
+      if (targetId && cur) {
+        var pinnedSnippet = '// @' + (tag.kind || 'implements') + '(' + targetId + '#' + cur + ')';
+        actionHtml = '<button type="button" class="tag-copy-btn" data-copy="' + esc(pinnedSnippet) + '" title="Copy pinned tag with current hash">Pin #' + esc(cur) + '</button>';
+      }
+    } else {
+      badgeHtml = '<span class="badge badge-ok" title="Pinned to current semantic hash">PINNED &middot; OK</span>';
+      detailHtml = tag.hash ? '<span class="mono small muted">#' + esc(tag.hash) + '</span>' : '';
+    }
+
+    var kindHtml = showKind ? '<span class="chip">@' + esc(tag.kind || '') + '</span>' : '';
+    return '<span class="tag-usage-item">' +
+      badgeHtml +
+      kindHtml +
+      fileLocationLink(tag.file, tag.line) +
+      detailHtml +
+      actionHtml +
+    '</span>';
+  }
+
+  function analyzeRuleImplementation(rule) {
+    if (!rule.traceable) {
+      return {
+        implState: 'not_traceable',
+        unitsTotal: 0,
+        unitsOk: 0,
+        unitsOutdated: 0,
+        unitsUnpinned: 0,
+        unitsMissing: 0,
+        outdatedCount: 0,
+        unpinnedCount: 0
+      };
+    }
+    var implTags = (rule.tags || []).filter(function (t) { return t.kind === 'implements'; });
+    var implOutdated = implTags.some(function (t) { return classifyTag(t) === 'outdated'; });
+    var implUnpinned = implTags.some(function (t) { return classifyTag(t) === 'unpinned'; });
+    var implOk = implTags.some(function (t) { return classifyTag(t) === 'ok'; });
+    var implState = implOutdated ? 'outdated' : (implUnpinned ? 'unpinned' : (implOk ? 'ok' : 'missing'));
+
+    var unitsTotal = 0;
+    var unitsOk = 0;
+    var unitsOutdated = 0;
+    var unitsUnpinned = 0;
+    var unitsMissing = 0;
+    var outdatedCount = implTags.filter(function (t) { return classifyTag(t) === 'outdated'; }).length;
+    var unpinnedCount = implTags.filter(function (t) { return classifyTag(t) === 'unpinned'; }).length;
+
+    (rule.units || []).forEach(function (u) {
+      var tags = u.tags || [];
+      var uOutdated = tags.filter(function (t) { return classifyTag(t) === 'outdated'; }).length;
+      var uUnpinned = tags.filter(function (t) { return classifyTag(t) === 'unpinned'; }).length;
+      var hasOk = tags.some(function (t) { return classifyTag(t) === 'ok'; });
+      var requiresVerify = Array.isArray(u.verify) && u.verify.length > 0;
+      outdatedCount += uOutdated;
+      unpinnedCount += uUnpinned;
+      if (!requiresVerify && !tags.length) return;
+      unitsTotal += 1;
+      if (uOutdated > 0) unitsOutdated += 1;
+      else if (uUnpinned > 0) unitsUnpinned += 1;
+      else if (hasOk) unitsOk += 1;
+      else unitsMissing += 1;
+    });
+
+    return {
+      implState: implState,
+      unitsTotal: unitsTotal,
+      unitsOk: unitsOk,
+      unitsOutdated: unitsOutdated,
+      unitsUnpinned: unitsUnpinned,
+      unitsMissing: unitsMissing,
+      outdatedCount: outdatedCount,
+      unpinnedCount: unpinnedCount
+    };
+  }
+
+  function analyzeIngressImplementation(ing) {
+    var tags = ing.tags || [];
+    var outdatedCount = tags.filter(function (t) { return classifyTag(t) === 'outdated'; }).length;
+    var unpinnedCount = tags.filter(function (t) { return classifyTag(t) === 'unpinned'; }).length;
+    var hasOk = tags.some(function (t) { return classifyTag(t) === 'ok'; });
+    var state = outdatedCount > 0 ? 'outdated' : (unpinnedCount > 0 ? 'unpinned' : (hasOk ? 'ok' : 'missing'));
+    return {
+      state: state,
+      outdatedCount: outdatedCount,
+      unpinnedCount: unpinnedCount
+    };
+  }
+
+  function implStateBadge(st) {
+    if (st === 'ok') return '<span class="badge badge-ok">@implements &middot; pinned</span>';
+    if (st === 'outdated') return '<span class="badge badge-stale">@implements &middot; outdated</span>';
+    if (st === 'unpinned') return '<span class="badge badge-unpinned">@implements &middot; not pinned</span>';
+    if (st === 'not_traceable') return '<span class="badge badge-neutral">not traceable</span>';
+    return '<span class="badge badge-missing">missing @implements</span>';
+  }
+
+  async function renderImplementationReport(route, seq) {
+    var results = await Promise.all([
+      api('/api/report'),
+      api('/api/domains').catch(function () { return []; })
+    ]);
+    if (!isCurrent(seq)) return;
+
+    var report = results[0] || {};
+    var domains = Array.isArray(results[1]) ? results[1] : [];
+    var rules = Array.isArray(report.rules) ? report.rules : [];
+    var ingresses = Array.isArray(report.ingresses) ? report.ingresses : [];
+
+    var analyzed = rules.map(function (r) {
+      return { rule: r, stats: analyzeRuleImplementation(r) };
+    });
+    var analyzedIngresses = ingresses.map(function (ing) {
+      return { ingress: ing, stats: analyzeIngressImplementation(ing) };
+    });
+
+    // Global & per-domain aggregation
+    var totals = {
+      traceable: 0,
+      implOk: 0,
+      implMissing: 0,
+      implOutdated: 0,
+      implUnpinned: 0,
+      rulesOutdated: 0,
+      rulesUnpinned: 0,
+      unitsTotal: 0,
+      unitsOk: 0,
+      outdatedTags: 0,
+      unpinnedTags: 0,
+      fullyCovered: 0,
+      partialUnits: 0,
+      notTraceable: 0
+    };
+    var healthByDomain = {};
+    domains.forEach(function (d) {
+      healthByDomain[d.domain] = { domain: d.domain, prefix: d.prefix, title: d.title, rules: 0, implOk: 0, units: 0, unitsOk: 0, outdated: 0, unpinned: 0 };
+    });
+
+    analyzed.forEach(function (entry) {
+      var r = entry.rule;
+      var s = entry.stats;
+      if (!healthByDomain[r.domain]) {
+        healthByDomain[r.domain] = { domain: r.domain, prefix: '', title: r.domain, rules: 0, implOk: 0, units: 0, unitsOk: 0, outdated: 0, unpinned: 0 };
+      }
+      var dh = healthByDomain[r.domain];
+      if (!r.traceable) {
+        totals.notTraceable += 1;
+        return;
+      }
+      totals.traceable += 1;
+      dh.rules += 1;
+      totals.unitsTotal += s.unitsTotal;
+      totals.unitsOk += s.unitsOk;
+      totals.outdatedTags += s.outdatedCount;
+      totals.unpinnedTags += s.unpinnedCount;
+      dh.units += s.unitsTotal;
+      dh.unitsOk += s.unitsOk;
+      dh.outdated += s.outdatedCount;
+      dh.unpinned += s.unpinnedCount;
+
+      if (s.implState === 'ok') { totals.implOk += 1; dh.implOk += 1; }
+      else if (s.implState === 'outdated') totals.implOutdated += 1;
+      else if (s.implState === 'unpinned') totals.implUnpinned += 1;
+      else totals.implMissing += 1;
+
+      if (s.outdatedCount > 0) totals.rulesOutdated += 1;
+      if (s.unpinnedCount > 0) totals.rulesUnpinned += 1;
+
+      if (s.implState === 'ok' && s.unitsMissing === 0 && s.unitsOutdated === 0 && s.unitsUnpinned === 0) totals.fullyCovered += 1;
+      else if (s.unitsMissing > 0 || s.unitsOutdated > 0 || s.unitsUnpinned > 0) totals.partialUnits += 1;
+    });
+
+    var ingTotals = { ok: 0, outdated: 0, unpinned: 0, missing: 0 };
+    analyzedIngresses.forEach(function (entry) {
+      var st = entry.stats;
+      totals.outdatedTags += st.outdatedCount;
+      totals.unpinnedTags += st.unpinnedCount;
+      if (st.state === 'ok') ingTotals.ok += 1;
+      else if (st.state === 'outdated') ingTotals.outdated += 1;
+      else if (st.state === 'unpinned') ingTotals.unpinned += 1;
+      else ingTotals.missing += 1;
+    });
+
+    var implPct = totals.traceable > 0 ? Math.round((totals.implOk / totals.traceable) * 100) : 0;
+    var unitPct = totals.unitsTotal > 0 ? Math.round((totals.unitsOk / totals.unitsTotal) * 100) : 0;
+    var ingPct = ingresses.length > 0 ? Math.round((ingTotals.ok / ingresses.length) * 100) : 100;
+
+    var initialFilter = route.query.get('filter') || 'all';
+    if (initialFilter === 'stale') initialFilter = 'outdated';
+
+    var current = {
+      tab: route.query.get('tab') === 'ingresses' ? 'ingresses' : 'rules',
+      filter: initialFilter,
+      ingressFilter: route.query.get('ing_filter') || 'all',
+      domain: route.query.get('domain') || '',
+      search: route.query.get('q') || ''
+    };
+
+    var domainNames = Object.keys(healthByDomain).sort();
+
+    function renderDomainBars() {
+      var el = document.getElementById('report-domain-bars');
+      if (!el) return;
+      el.innerHTML = domainNames.map(function (dn) {
+        var h = healthByDomain[dn];
+        var rp = h.rules > 0 ? Math.round((h.implOk / h.rules) * 100) : 100;
+        var up = h.units > 0 ? Math.round((h.unitsOk / h.units) * 100) : 100;
+        var active = current.domain === dn;
+        var statusChips = '';
+        if (h.outdated > 0) statusChips += '<span class="badge badge-stale">' + esc(h.outdated) + ' outdated</span>';
+        if (h.unpinned > 0) statusChips += '<span class="badge badge-unpinned">' + esc(h.unpinned) + ' not pinned</span>';
+        if (!statusChips) statusChips = '<span class="mono small muted">' + esc(rp) + '%</span>';
+        return '<button type="button" class="domain-bar-card' + (active ? ' is-active' : '') + '" data-rep-dom="' + esc(dn) + '">' +
+          '<div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem; flex-wrap:wrap;">' +
+            '<strong>' + esc(dn) + '</strong>' +
+            '<span style="display:inline-flex; gap:0.3rem; flex-wrap:wrap;">' + statusChips + '</span>' +
+          '</div>' +
+          '<div class="progress progress-sm"><div class="progress-bar" style="width:' + esc(rp) + '%"></div></div>' +
+          '<div class="progress-label"><span>Pinned impl: ' + esc(h.implOk) + '/' + esc(h.rules) + '</span><span>Units: ' + esc(h.unitsOk) + '/' + esc(h.units) + ' (' + esc(up) + '%)</span></div>' +
+        '</button>';
+      }).join('');
+    }
+
+    function renderRuleRows() {
+      var q = current.search.trim().toLowerCase();
+      var list = analyzed.filter(function (entry) {
+        var r = entry.rule;
+        var s = entry.stats;
+        if (current.domain && r.domain !== current.domain) return false;
+        if (current.filter === 'missing' && s.implState !== 'missing') return false;
+        if (current.filter === 'outdated' && s.outdatedCount === 0) return false;
+        if (current.filter === 'unpinned' && s.unpinnedCount === 0) return false;
+        if (current.filter === 'partial' && !(s.unitsMissing > 0 || s.unitsOutdated > 0 || s.unitsUnpinned > 0)) return false;
+        if (current.filter === 'covered' && !(r.traceable && s.implState === 'ok' && s.unitsMissing === 0 && s.unitsOutdated === 0 && s.unitsUnpinned === 0)) return false;
+        if (current.filter === 'untraceable' && r.traceable) return false;
+        if (q) {
+          var hay = (r.id + ' ' + (r.title || '') + ' ' + (r.domain || '')).toLowerCase();
+          if (hay.indexOf(q) === -1) return false;
+        }
+        return true;
+      });
+
+      if (!list.length) return '<div class="card"><p class="empty-state">No rules match the current implementation filters.</p></div>';
+
+      return list.map(function (entry) {
+        var r = entry.rule;
+        var s = entry.stats;
+        var implTags = (r.tags || []).filter(function (t) { return t.kind === 'implements'; });
+        var implSnippet = '// @implements(' + r.id + '#' + (r.hash || '') + ')';
+        var shouldOpen = s.outdatedCount > 0 || s.unpinnedCount > 0;
+
+        var implLocationsHtml = implTags.length
+          ? '<ul class="plain-list">' + implTags.map(function (t) {
+              return '<li>' + tagUsageRowHtml(t, r.id, r.hash, false) + '</li>';
+            }).join('') + '</ul>'
+          : '<p class="small muted" style="margin:0">No <code>@implements</code> tag found in source code.</p>';
+
+        var unitsHtml = !(r.units && r.units.length)
+          ? '<p class="empty-state">No verification units.</p>'
+          : '<div class="table-wrap"><table class="data-table">' +
+              '<thead><tr><th scope="col">Unit</th><th scope="col">Required</th><th scope="col">Locations &amp; pin status</th><th scope="col">Copy tag</th></tr></thead>' +
+              '<tbody>' + r.units.map(function (u) {
+                var tags = u.tags || [];
+                var verifyKinds = (u.verify || []).length
+                  ? u.verify.map(function (k) { return '<span class="chip">' + esc(k) + '</span>'; }).join(' ')
+                  : '<span class="muted small">optional</span>';
+                var locs = tags.length
+                  ? '<div class="tag-usage-stack">' + tags.map(function (t) {
+                      return tagUsageRowHtml(t, u.id, u.hash, true);
+                    }).join('') + '</div>'
+                  : ((u.verify && u.verify.length) ? '<span class="badge badge-missing">MISSING</span>' : '<span class="muted small">&mdash;</span>');
+                var copyKind = (u.verify && u.verify.length) ? u.verify[0] : 'test';
+                var tagSnippet = '// @' + copyKind + '(' + u.id + '#' + (u.hash || '') + ')';
+                return '<tr>' +
+                  '<td><div class="report-unit-row"><strong class="mono">' + esc(u.id) + '</strong><span class="small muted">' + esc(u.description || '') + '</span></div></td>' +
+                  '<td>' + verifyKinds + '</td>' +
+                  '<td>' + locs + '</td>' +
+                  '<td><button type="button" class="tag-copy-btn" data-copy="' + esc(tagSnippet) + '" title="Copy pinned verification tag">@' + esc(copyKind) + '</button></td>' +
+                '</tr>';
+              }).join('') + '</tbody></table></div>';
+
+        return '<details class="doc-details"' + (shouldOpen ? ' open' : '') + '>' +
+          '<summary>' +
+            '<span style="display:inline-flex; align-items:center; gap:0.5rem; flex-wrap:wrap; min-width:0;">' +
+              '<a class="mono" href="#/rules/' + esc(encodeURIComponent(r.id)) + '" onclick="event.stopPropagation()">' + esc(r.id) + '</a>' +
+              '<span class="chip">' + esc(r.domain) + '</span>' +
+              implStateBadge(s.implState) +
+              (s.outdatedCount > 0 ? '<span class="badge badge-stale">' + esc(s.outdatedCount) + ' outdated</span>' : '') +
+              (s.unpinnedCount > 0 ? '<span class="badge badge-unpinned">' + esc(s.unpinnedCount) + ' not pinned</span>' : '') +
+              (s.unitsTotal > 0 ? '<span class="chip">' + esc(s.unitsOk) + '/' + esc(s.unitsTotal) + ' units</span>' : '') +
+              '<span class="small muted" style="font-weight:450">' + esc(r.title || '') + '</span>' +
+            '</span>' +
+            '<span style="display:inline-flex; align-items:center; gap:0.45rem; flex-shrink:0;">' +
+              (r.traceable ? '<button type="button" class="tag-copy-btn" data-copy="' + esc(implSnippet) + '">Copy @implements</button>' : '') +
+            '</span>' +
+          '</summary>' +
+          '<div class="doc-details-body stack">' +
+            '<div><h3 class="section-title" style="margin-top:0">Implementation tags</h3>' + implLocationsHtml + '</div>' +
+            ((r.ingresses && r.ingresses.length) ? '<div><h3 class="section-title" style="margin-top:0">Ingress points</h3>' + linkListHtml(r.ingresses) + '</div>' : '') +
+            '<div><h3 class="section-title" style="margin-top:0">Verification units</h3>' + unitsHtml + '</div>' +
+          '</div>' +
+        '</details>';
+      }).join('');
+    }
+
+    function renderIngressRows() {
+      var q = current.search.trim().toLowerCase();
+      var list = analyzedIngresses.filter(function (entry) {
+        var ing = entry.ingress;
+        var st = entry.stats;
+        if (current.ingressFilter !== 'all' && st.state !== current.ingressFilter) return false;
+        if (q && (ing.id + ' ' + (ing.operation || '') + ' ' + (ing.actor || '')).toLowerCase().indexOf(q) === -1) return false;
+        return true;
+      });
+      if (!list.length) return '<div class="card"><p class="empty-state">No ingress points match the filter.</p></div>';
+      return '<section class="card"><div class="table-wrap"><table class="data-table">' +
+        '<thead><tr><th scope="col">Ingress</th><th scope="col">Operation</th><th scope="col">Rules</th><th scope="col">Tags &amp; pin status</th><th scope="col">Copy tag</th></tr></thead>' +
+        '<tbody>' + list.map(function (entry) {
+          var ing = entry.ingress;
+          var tags = ing.tags || [];
+          var tagsHtml = tags.length
+            ? '<div class="tag-usage-stack">' + tags.map(function (t) {
+                return tagUsageRowHtml(t, ing.id, ing.hash, true);
+              }).join('') + '</div>'
+            : '<span class="badge badge-missing">MISSING</span>';
+          var snippet = '// @implements(' + ing.id + '#' + (ing.hash || '') + ')';
+          return '<tr>' +
+            '<td class="id-cell"><a href="#/ingresses/' + esc(encodeURIComponent(ing.id)) + '">' + esc(ing.id) + '</a></td>' +
+            '<td class="mono break">' + esc(ing.operation || '') + '</td>' +
+            '<td>' + (ing.rules || []).map(documentLink).join(' ') + '</td>' +
+            '<td>' + tagsHtml + '</td>' +
+            '<td><button type="button" class="tag-copy-btn" data-copy="' + esc(snippet) + '" title="Copy pinned @implements tag">@implements</button></td>' +
+          '</tr>';
+        }).join('') + '</tbody></table></div></section>';
+    }
+
+    function renderMatrix() {
+      writeHashQuery('/report', {
+        tab: current.tab === 'ingresses' ? 'ingresses' : '',
+        filter: current.filter !== 'all' ? current.filter : '',
+        ing_filter: current.ingressFilter !== 'all' ? current.ingressFilter : '',
+        domain: current.domain,
+        q: current.search.trim()
+      });
+      var el = document.getElementById('report-matrix');
+      if (el) el.innerHTML = current.tab === 'ingresses' ? renderIngressRows() : renderRuleRows();
+      renderDomainBars();
+      var domSel = document.getElementById('report-domain');
+      if (domSel) domSel.value = current.domain;
+    }
+
+    var filterPills = [
+      { key: 'all', label: 'All', count: rules.length },
+      { key: 'missing', label: 'Missing @implements', count: totals.implMissing },
+      { key: 'outdated', label: 'Outdated', count: totals.rulesOutdated },
+      { key: 'unpinned', label: 'Not pinned', count: totals.rulesUnpinned },
+      { key: 'partial', label: 'Partial units', count: totals.partialUnits },
+      { key: 'covered', label: 'Fully covered', count: totals.fullyCovered },
+      { key: 'untraceable', label: 'Not traceable', count: totals.notTraceable }
+    ];
+
+    var ingressFilterPills = [
+      { key: 'all', label: 'All', count: ingresses.length },
+      { key: 'missing', label: 'Missing', count: ingTotals.missing },
+      { key: 'outdated', label: 'Outdated', count: ingTotals.outdated },
+      { key: 'unpinned', label: 'Not pinned', count: ingTotals.unpinned },
+      { key: 'ok', label: 'Pinned OK', count: ingTotals.ok }
+    ];
+
+    var domainOptions = '<option value="">All domains</option>' + domainNames.map(function (dn) {
+      return '<option value="' + esc(dn) + '"' + (dn === current.domain ? ' selected' : '') + '>' + esc(dn) + '</option>';
+    }).join('');
+
+    app.innerHTML = pageHeaderHtml(
+      'Implementation report',
+      'Live traceability matrix between specification rules, units, ingress points and source code tags (pinned, outdated, not pinned, missing).',
+      '<a class="button button-quiet" href="#/verify">Verification gaps</a>' + refreshButtonHtml()
+    ) +
+      '<div class="stack">' +
+        '<section class="stats-grid">' +
+          '<div class="stat-card' + (implPct === 100 && totals.traceable > 0 ? ' stat-card--ok' : '') + '">' +
+            '<div class="stat-head"><span>Implemented (pinned)</span></div>' +
+            '<p class="stat-value">' + esc(implPct) + '%</p>' +
+            '<div class="stat-meta"><span><strong>' + esc(totals.implOk) + '</strong> / ' + esc(totals.traceable) + ' traceable</span></div>' +
+          '</div>' +
+          '<div class="stat-card' + (unitPct === 100 && totals.unitsTotal > 0 ? ' stat-card--ok' : '') + '">' +
+            '<div class="stat-head"><span>Units covered</span></div>' +
+            '<p class="stat-value">' + esc(unitPct) + '%</p>' +
+            '<div class="stat-meta"><span><strong>' + esc(totals.unitsOk) + '</strong> / ' + esc(totals.unitsTotal) + ' pinned units</span></div>' +
+          '</div>' +
+          '<div class="stat-card' + (totals.outdatedTags > 0 ? ' stat-card--alert' : ' stat-card--ok') + '">' +
+            '<div class="stat-head"><span>Outdated tags</span></div>' +
+            '<p class="stat-value">' + esc(totals.outdatedTags) + '</p>' +
+            '<div class="stat-meta"><span>Hash mismatch &middot; run tropis ack</span></div>' +
+          '</div>' +
+          '<div class="stat-card' + (totals.unpinnedTags > 0 ? ' stat-card--warn' : ' stat-card--ok') + '">' +
+            '<div class="stat-head"><span>Not pinned tags</span></div>' +
+            '<p class="stat-value">' + esc(totals.unpinnedTags) + '</p>' +
+            '<div class="stat-meta"><span>Missing #hash pin</span></div>' +
+          '</div>' +
+          '<div class="stat-card' + (totals.implMissing > 0 ? ' stat-card--alert' : ' stat-card--ok') + '">' +
+            '<div class="stat-head"><span>Missing @implements</span></div>' +
+            '<p class="stat-value">' + esc(totals.implMissing) + '</p>' +
+            '<div class="stat-meta"><span>Traceable rules without tag</span></div>' +
+          '</div>' +
+          '<div class="stat-card' + (ingPct === 100 && ingresses.length > 0 ? ' stat-card--ok' : '') + '">' +
+            '<div class="stat-head"><span>Ingress coverage</span></div>' +
+            '<p class="stat-value">' + esc(ingPct) + '%</p>' +
+            '<div class="stat-meta"><span><strong>' + esc(ingTotals.ok) + '</strong> / ' + esc(ingresses.length) + ' pinned</span></div>' +
+          '</div>' +
+        '</section>' +
+
+        (domains.length ? '<section class="card">' + mermaidWidgetHtml('report-health-graph', 'Implementation health by domain (green = pinned & covered, brass = partial or unpinned, red = missing or outdated)', '') + '</section>' : '') +
+
+        '<section class="card">' +
+          '<div class="card-header"><h2>Progress by domain</h2><span class="small muted">Click a domain to filter the matrix below</span></div>' +
+          '<div id="report-domain-bars" class="domain-bars-grid"></div>' +
+        '</section>' +
+
+        '<section class="card">' +
+          '<div class="toolbar-row">' +
+            '<div class="pill-tabs" role="tablist" aria-label="Report section">' +
+              '<button type="button" role="tab" class="pill-tab" data-rep-tab="rules" aria-selected="' + String(current.tab === 'rules') + '">Rules <span class="pill-count">' + esc(rules.length) + '</span></button>' +
+              '<button type="button" role="tab" class="pill-tab" data-rep-tab="ingresses" aria-selected="' + String(current.tab === 'ingresses') + '">Ingresses <span class="pill-count">' + esc(ingresses.length) + '</span></button>' +
+            '</div>' +
+            '<div class="filter-bar" style="margin-bottom:0">' +
+              '<div class="field" style="max-width:220px;"><input type="search" id="report-search" value="' + esc(current.search) + '" placeholder="Search ID or title..." aria-label="Search report"></div>' +
+              '<div class="field field-compact"><select id="report-domain" aria-label="Filter by domain">' + domainOptions + '</select></div>' +
+            '</div>' +
+          '</div>' +
+          '<div id="report-rule-filters" class="pill-tabs" role="tablist" aria-label="Filter rule implementation status"' + (current.tab === 'ingresses' ? ' hidden' : '') + '>' +
+            filterPills.map(function (p) {
+              return '<button type="button" role="tab" class="pill-tab" data-rep-filter="' + esc(p.key) + '" aria-selected="' + String(current.filter === p.key) + '">' +
+                esc(p.label) + ' <span class="pill-count">' + esc(p.count) + '</span></button>';
+            }).join('') +
+          '</div>' +
+          '<div id="report-ingress-filters" class="pill-tabs" role="tablist" aria-label="Filter ingress implementation status"' + (current.tab !== 'ingresses' ? ' hidden' : '') + '>' +
+            ingressFilterPills.map(function (p) {
+              return '<button type="button" role="tab" class="pill-tab" data-rep-ing-filter="' + esc(p.key) + '" aria-selected="' + String(current.ingressFilter === p.key) + '">' +
+                esc(p.label) + ' <span class="pill-count">' + esc(p.count) + '</span></button>';
+            }).join('') +
+          '</div>' +
+        '</section>' +
+
+        '<div id="report-matrix" class="stack"></div>' +
+      '</div>';
+
+    bindRefreshButtons();
+    renderMatrix();
+
+    if (domains.length) {
+      var g = buildDomainsMermaid(domains, 'LR', healthByDomain);
+      renderMermaidBox('report-health-graph', g.code, { nodeRoutes: g.nodeRoutes });
+    }
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-rep-tab]'), function (btn) {
+      btn.addEventListener('click', function () {
+        current.tab = btn.getAttribute('data-rep-tab') || 'rules';
+        Array.prototype.forEach.call(app.querySelectorAll('[data-rep-tab]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        var rf = document.getElementById('report-rule-filters');
+        if (rf) rf.hidden = current.tab === 'ingresses';
+        var inf = document.getElementById('report-ingress-filters');
+        if (inf) inf.hidden = current.tab !== 'ingresses';
+        renderMatrix();
+      });
+    });
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-rep-filter]'), function (btn) {
+      btn.addEventListener('click', function () {
+        current.filter = btn.getAttribute('data-rep-filter') || 'all';
+        Array.prototype.forEach.call(app.querySelectorAll('[data-rep-filter]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        renderMatrix();
+      });
+    });
+
+    Array.prototype.forEach.call(app.querySelectorAll('[data-rep-ing-filter]'), function (btn) {
+      btn.addEventListener('click', function () {
+        current.ingressFilter = btn.getAttribute('data-rep-ing-filter') || 'all';
+        Array.prototype.forEach.call(app.querySelectorAll('[data-rep-ing-filter]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
+        renderMatrix();
+      });
+    });
+
+    document.getElementById('report-domain').addEventListener('change', function (e) {
+      current.domain = e.target.value;
+      renderMatrix();
+    });
+    document.getElementById('report-search').addEventListener('input', function (e) {
+      current.search = e.target.value;
+      renderMatrix();
+    });
+
+    document.getElementById('report-domain-bars').addEventListener('click', function (e) {
+      var card = e.target.closest('[data-rep-dom]');
+      if (!card) return;
+      var dn = card.getAttribute('data-rep-dom');
+      current.domain = current.domain === dn ? '' : dn;
+      renderMatrix();
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Comments list view (WEB-CMT-001)
   // ---------------------------------------------------------------------------
 
   function commentsListHtml(comments) {
     var list = Array.isArray(comments) ? comments : [];
-    if (!list.length) return '<p class="empty-state">No comments match the filters.</p>';
+    if (!list.length) return '<p class="empty-state">No comments match the current filters.</p>';
     return '<div class="comment-thread">' + list.map(function (comment) {
       var replies = Array.isArray(comment.replies) ? comment.replies : [];
       var resolved = String(comment.status || '').toLowerCase() === 'resolved';
@@ -2818,105 +5206,180 @@
         '<p class="comment-meta">Target: ' + commentTargetLink(comment.target) + '</p>' +
         '<p class="comment-body">' + esc(comment.text) + '</p>' +
         (replies.length ? '<ul class="replies">' + replies.map(replyHtml).join('') + '</ul>' : '') +
-        '</article>';
+      '</article>';
     }).join('') + '</div>';
   }
 
   async function renderCommentsList(route, seq) {
-    var initialTarget = route.query.get('target') || '';
-    var initialStatus = route.query.get('status') || '';
-    if (['', 'open', 'resolved'].indexOf(initialStatus) === -1) initialStatus = '';
-    var initialParams = { target: initialTarget, status: initialStatus };
-    var comments = await api(withQuery('/api/comments', initialParams));
+    var current = {
+      target: route.query.get('target') || '',
+      status: ['', 'open', 'resolved'].indexOf(route.query.get('status') || '') !== -1 ? (route.query.get('status') || '') : ''
+    };
+    var comments = await api(withQuery('/api/comments', current));
     if (!isCurrent(seq)) return;
 
-    var statusLabels = { '': 'All statuses', open: 'Open', resolved: 'Resolved' };
-    var html = pageHeaderHtml('Comments', 'All comments on documents and files.', refreshButtonHtml()) +
-      '<div class="stack">' +
-        '<section class="card">' +
-          '<form class="filter-bar" id="comments-filter-form">' +
-            '<div class="field"><label for="comments-filter-target">Target</label>' +
-              '<input type="text" id="comments-filter-target" value="' + esc(initialTarget) +
-                '" placeholder="Document identifier or file:PATH"></div>' +
-            '<div class="field"><label for="comments-filter-status">Status</label>' +
-              '<select id="comments-filter-status">' +
-                optionsHtml(['', 'open', 'resolved'], statusLabels, initialStatus) +
-              '</select></div>' +
-            '<div class="field"><button type="submit" class="button button-primary">Apply filters</button></div>' +
+    app.innerHTML = pageHeaderHtml('Comments', 'All review comments across documents and specification files.', refreshButtonHtml()) +
+      '<section class="card">' +
+        '<div class="toolbar-row">' +
+          '<div class="pill-tabs" role="tablist" aria-label="Filter comments by status">' +
+            ['', 'open', 'resolved'].map(function (st) {
+              var label = st === '' ? 'All' : (st === 'open' ? 'Open' : 'Resolved');
+              return '<button type="button" role="tab" class="pill-tab" data-cmt-status="' + esc(st) + '" aria-selected="' + String(current.status === st) + '">' + esc(label) + '</button>';
+            }).join('') +
+          '</div>' +
+          '<form class="filter-bar" id="comments-filter-form" style="margin-bottom:0">' +
+            '<div class="field" style="max-width:260px;"><input type="search" id="comments-filter-target" value="' + esc(current.target) + '" placeholder="Target ID or file:PATH" aria-label="Filter by target"></div>' +
+            '<button type="submit" class="button button-small">Apply</button>' +
           '</form>' +
-        '</section>' +
-        '<section class="card"><h2>Comment list</h2><div id="comments-results">' +
-          commentsListHtml(comments) + '</div></section>' +
-      '</div>';
+        '</div>' +
+        '<div id="comments-results">' + commentsListHtml(comments) + '</div>' +
+      '</section>';
 
-    app.innerHTML = html;
     bindRefreshButtons();
 
-    var form = document.getElementById('comments-filter-form');
-    var targetInput = document.getElementById('comments-filter-target');
-    var statusSelect = document.getElementById('comments-filter-status');
-    var resultsEl = document.getElementById('comments-results');
-
     async function refreshList() {
-      var params = {
-        target: targetInput ? targetInput.value.trim() : '',
-        status: statusSelect ? statusSelect.value : ''
-      };
-      writeHashQuery('/comments', params);
-      if (!resultsEl) return;
-      resultsEl.innerHTML = '<p class="loading" role="status">Loading...</p>';
+      writeHashQuery('/comments', { target: current.target.trim(), status: current.status });
+      var el = document.getElementById('comments-results');
+      if (!el) return;
+      el.innerHTML = '<p class="loading" role="status">Loading...</p>';
       try {
-        var fresh = await api(withQuery('/api/comments', params));
-        if (!resultsEl.isConnected) return;
-        resultsEl.innerHTML = commentsListHtml(fresh);
+        var fresh = await api(withQuery('/api/comments', { target: current.target.trim(), status: current.status }));
+        if (!el.isConnected) return;
+        el.innerHTML = commentsListHtml(fresh);
       } catch (error) {
-        if (!resultsEl.isConnected) return;
-        resultsEl.innerHTML = '<div id="comments-list-error"></div>';
-        var errorEl = document.getElementById('comments-list-error');
-        if (errorEl) showErrorIn(errorEl, error, 'Could not load comments.');
+        if (!el.isConnected) return;
+        el.innerHTML = '<div id="comments-list-error"></div>';
+        showErrorIn(document.getElementById('comments-list-error'), error, 'Could not load comments.');
       }
     }
 
-    if (form) {
-      form.addEventListener('submit', function (event) {
-        event.preventDefault();
+    Array.prototype.forEach.call(app.querySelectorAll('[data-cmt-status]'), function (btn) {
+      btn.addEventListener('click', function () {
+        current.status = btn.getAttribute('data-cmt-status') || '';
+        Array.prototype.forEach.call(app.querySelectorAll('[data-cmt-status]'), function (b) {
+          b.setAttribute('aria-selected', String(b === btn));
+        });
         refreshList();
       });
-    }
-    if (statusSelect) statusSelect.addEventListener('change', refreshList);
+    });
+
+    document.getElementById('comments-filter-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      current.target = document.getElementById('comments-filter-target').value;
+      refreshList();
+    });
   }
 
   // ---------------------------------------------------------------------------
-  // Initialization
+  // Global keyboard shortcuts & Initialization
   // ---------------------------------------------------------------------------
+
+  function isTypingTarget(el) {
+    if (!el) return false;
+    var tag = (el.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
 
   async function init() {
     state.token = readStoredToken();
     updateTokenButton();
+    applyTheme(readStoredTheme());
+
+    var kbdEl = document.getElementById('search-kbd');
+    if (kbdEl && !/Mac|iPhone|iPad/i.test(navigator.platform || '')) {
+      kbdEl.textContent = 'Ctrl K';
+    }
 
     var tokenButton = document.getElementById('token-button');
     if (tokenButton) {
       tokenButton.addEventListener('click', async function () {
+        if (!state.reviewAuthRequired) {
+          showToast('Review token is disabled (--no-token on loopback).', 'info');
+          return;
+        }
         var token = await askToken('Enter the terminal review token printed by tropis serve. The token stays in this session only.');
         if (token) showToast('Review token stored for this tab session.', 'success');
       });
     }
 
+    var themeButton = document.getElementById('theme-button');
+    if (themeButton) {
+      themeButton.addEventListener('click', function () {
+        var order = ['auto', 'light', 'dark'];
+        var next = order[(order.indexOf(state.theme) + 1) % order.length];
+        applyTheme(next);
+        rerenderActiveMermaid();
+      });
+    }
+
+    var searchButton = document.getElementById('quick-search-button');
+    if (searchButton) {
+      searchButton.addEventListener('click', openCommandPalette);
+    }
+
+    document.addEventListener('click', function (event) {
+      var copyBtn = event.target && event.target.closest ? event.target.closest('[data-copy]') : null;
+      if (copyBtn) {
+        event.preventDefault();
+        event.stopPropagation();
+        copyToClipboard(copyBtn.getAttribute('data-copy'), copyBtn);
+      }
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        openCommandPalette();
+        return;
+      }
+      if (event.key === 'Escape' && drawerState.el && drawerState.el.classList.contains('is-open')) {
+        event.preventDefault();
+        closeGraphDrawer();
+        return;
+      }
+      var fsWidget = document.querySelector('.mermaid-widget.is-fullscreen');
+      if (fsWidget) {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setMermaidFullscreen(fsWidget, false);
+          return;
+        }
+        if (!isTypingTarget(document.activeElement)) {
+          var fsStage = fsWidget.querySelector('.mermaid-stage');
+          if (fsStage && fsStage._mz) {
+            if (event.key === '+' || event.key === '=') { event.preventDefault(); fsStage._mz.zoomBy(1.25); return; }
+            if (event.key === '-' || event.key === '_') { event.preventDefault(); fsStage._mz.zoomBy(0.8); return; }
+            if (event.key === '0') { event.preventDefault(); fsStage._mz.fit(); return; }
+            if (event.key === '1') { event.preventDefault(); fsStage._mz.reset100(); return; }
+          }
+        }
+      }
+      if (document.querySelector('.modal-backdrop') || isTypingTarget(document.activeElement)) return;
+      if (event.key === '[') {
+        var prev = document.getElementById('queue-prev');
+        if (prev && prev.href) { event.preventDefault(); window.location.hash = prev.getAttribute('href'); }
+      } else if (event.key === ']') {
+        var next = document.getElementById('queue-next');
+        if (next && next.href) { event.preventDefault(); window.location.hash = next.getAttribute('href'); }
+      }
+    });
+
     initTermTooltips();
     window.addEventListener('hashchange', function () {
+      closeGraphDrawer();
+      document.body.classList.remove('has-mermaid-fullscreen');
       renderRoute({ preserveScroll: false });
     });
 
     var skipLink = document.getElementById('skip-link');
     if (skipLink) {
-      skipLink.addEventListener('click', function (event) {
-        event.preventDefault();
+      skipLink.addEventListener('click', function () {
         var main = document.getElementById('main-content');
         if (main) main.focus();
       });
     }
 
-    await refreshNavGapCount();
+    await refreshNavCounts();
     await renderRoute({ preserveScroll: false });
   }
 

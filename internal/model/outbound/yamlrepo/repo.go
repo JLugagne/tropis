@@ -21,6 +21,7 @@ type repository struct {
 }
 
 // New returns the YAML repository confined to repoRoot.
+// @implements(MDL-FILE-001#1ee50090)
 func New(repoRoot string) tropisrepo.Repository {
 	root, err := atomicfile.ResolveRoot(repoRoot)
 	if err != nil {

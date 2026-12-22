@@ -52,6 +52,11 @@ func (a *adapter) Check(ctx context.Context) (*clidom.CheckReport, error) {
 			File: f.File, Field: f.Field, Code: f.Code, Message: f.Message,
 		})
 	}
+	for _, w := range report.Warnings {
+		out.Warnings = append(out.Warnings, clidom.CheckFinding{
+			File: w.File, Field: w.Field, Code: w.Code, Message: w.Message,
+		})
+	}
 	return out, nil
 }
 

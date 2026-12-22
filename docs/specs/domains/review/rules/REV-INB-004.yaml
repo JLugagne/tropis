@@ -1,23 +1,21 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: REV-INB-004
 domain: review
 title: Inbox life cycle is append-only and records each transition
-status: draft
-rev: 1
-statement: >-
-  An inbox item has one status: open, answered, resolved or wontfix. Each status
-  change appends a thread entry with an author and a UTC timestamp. The
-  referential never rewrites or removes an old thread entry.
-terms: [Inbox item, Thread entry, Resolution, Review status]
+status: validated
+rev: 2
+validated_hash: 53262c8b
+glossary_hash: 04d56cb0
+statement: 'An inbox item has one status: open, answered, resolved or wontfix. Each status change appends a thread entry with an author and a UTC timestamp. The referential never rewrites or removes an old thread entry.'
+terms:
+  - Inbox item
+  - Thread entry
+  - Resolution
+  - Review status
 invariants:
   - id: REV-INB-004.I1
-    text: >-
-      The allowed status transitions are open to answered, open or answered to
-      resolved, and open or answered to wontfix.
+    text: The allowed status transitions are open to answered, open or answered to resolved, and open or answered to wontfix.
   - id: REV-INB-004.I2
-    text: >-
-      A resolved item has a resolution object with an action. A reply or
-      resolve transition can also record a non-empty decision string.
+    text: A resolved item has a resolution object with an action. A reply or resolve transition can also record a non-empty decision string.
   - id: REV-INB-004.I3
     text: Thread entries are append-only with an author and a UTC timestamp.
 scenarios:
@@ -45,5 +43,7 @@ errors:
     when: A reply targets a resolved or wontfix item.
     response: The reply is refused with an explanatory error.
 links:
-  - { type: depends_on, target: REV-INB-001 }
-  - { type: relates_to, target: REV-INB-003 }
+  - type: depends_on
+    target: REV-INB-001
+  - type: relates_to
+    target: REV-INB-003

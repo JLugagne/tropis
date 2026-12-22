@@ -1,6 +1,7 @@
 package e2eapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -259,6 +261,7 @@ func decodeAPIError(t *testing.T, step string, body []byte) apiError {
 	return env
 }
 
+// @e2e(WEB-RULE-001.S1#f0a5e60e, WEB-SEC-001.S1#52a84624)
 func TestWebServeEndToEnd(t *testing.T) {
 	env := setupWebEnv(t)
 	if len(env.token) != 64 {
@@ -325,19 +328,8 @@ func TestWebServeEndToEnd(t *testing.T) {
 	resp, body = env.sendJSON(t, http.MethodGet, "/api/rules/"+validateRule, "", nil)
 	expectStatus(t, "GET rule detail", resp, body, http.StatusOK)
 	ruleDetail := decodeBody[v1.RuleDetail](t, "rule detail", body)
-	if ruleDetail.ID != validateRule || ruleDetail.Statement == "" || ruleDetail.Status != "draft" {
+	if ruleDetail.ID != validateRule || ruleDetail.Statement == "" {
 		t.Fatalf("rule detail = %+v", ruleDetail)
-	}
-
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/rules/"+validateRule+"/validate", "", nil)
-	expectStatus(t, "validate without token", resp, body, http.StatusUnauthorized)
-	decodeAPIError(t, "validate without token", body)
-
-	resp, body = env.sendJSON(t, http.MethodPost, "/api/rules/"+validateRule+"/validate", env.token, nil)
-	expectStatus(t, "validate with token", resp, body, http.StatusOK)
-	validated := decodeBody[v1.RuleDetail](t, "validated rule", body)
-	if validated.Status != "validated" || !validated.Fresh || validated.ValidatedHash == "" || validated.GlossaryHash == "" {
-		t.Fatalf("validated rule = %+v", validated)
 	}
 
 	resp, body = env.sendJSON(t, http.MethodPost, "/api/rules/"+rejectRule+"/reject", env.token, map[string]string{"reason": ""})
@@ -360,6 +352,17 @@ func TestWebServeEndToEnd(t *testing.T) {
 	}
 	if !foundReason {
 		t.Fatalf("reject reason not found in comments: %+v", rejected.Comments)
+	}
+
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/rules/"+rejectRule+"/validate", "", nil)
+	expectStatus(t, "validate without token", resp, body, http.StatusUnauthorized)
+	decodeAPIError(t, "validate without token", body)
+
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/rules/"+rejectRule+"/validate", env.token, nil)
+	expectStatus(t, "validate with token", resp, body, http.StatusOK)
+	validated := decodeBody[v1.RuleDetail](t, "validated rule", body)
+	if validated.Status != "validated" || !validated.Fresh || validated.ValidatedHash == "" || validated.GlossaryHash == "" {
+		t.Fatalf("validated rule = %+v", validated)
 	}
 
 	// Ingress points.
@@ -547,6 +550,31 @@ func TestWebServeEndToEnd(t *testing.T) {
 	resp, body = env.sendJSON(t, http.MethodGet, "/api/does-not-exist", "", nil)
 	expectStatus(t, "unknown route", resp, body, http.StatusNotFound)
 	decodeAPIError(t, "unknown route", body)
+
+	// Domains, implementation report and offline mermaid bundle work end to end.
+	resp, body = env.sendJSON(t, http.MethodGet, "/api/domains", "", nil)
+	expectStatus(t, "GET domains", resp, body, http.StatusOK)
+	domains := decodeBody[[]v1.DomainSummary](t, "domains", body)
+	if len(domains) == 0 {
+		t.Fatal("GET /api/domains returned no domains")
+	}
+	resp, body = env.sendJSON(t, http.MethodGet, "/api/domains/"+url.PathEscape(domains[0].Domain), "", nil)
+	expectStatus(t, "GET domain detail", resp, body, http.StatusOK)
+	domDetail := decodeBody[v1.DomainDetail](t, "domain detail", body)
+	if domDetail.Domain != domains[0].Domain {
+		t.Fatalf("domain detail = %+v", domDetail)
+	}
+	resp, body = env.sendJSON(t, http.MethodGet, "/api/report", "", nil)
+	expectStatus(t, "GET report", resp, body, http.StatusOK)
+	mapping := decodeBody[v1.MappingReport](t, "mapping report", body)
+	if len(mapping.Rules) == 0 {
+		t.Fatal("GET /api/report returned no rules")
+	}
+	resp, body = env.sendJSON(t, http.MethodGet, "/assets/mermaid.min.js", "", nil)
+	expectStatus(t, "GET mermaid.min.js", resp, body, http.StatusOK)
+	if len(body) < 1000 {
+		t.Fatalf("mermaid.min.js unexpectedly small: %d bytes", len(body))
+	}
 }
 
 func hasRule(rules []v1.RuleSummary, id string) bool {
@@ -556,4 +584,317 @@ func hasRule(rules []v1.RuleSummary, id string) bool {
 		}
 	}
 	return false
+}
+
+func TestWebServeNoTokenEndToEnd(t *testing.T) {
+	src := sourceRoot(t)
+	temp := t.TempDir()
+	copyTree(t, filepath.Join(src, "docs", "specs"), filepath.Join(temp, "docs", "specs"))
+	configData, err := os.ReadFile(filepath.Join(src, ".tropis.yaml"))
+	if err != nil {
+		t.Fatalf("read .tropis.yaml: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(temp, ".tropis.yaml"), configData, 0o644); err != nil {
+		t.Fatalf("write .tropis.yaml: %v", err)
+	}
+
+	modelMod, err := model.New(model.Deps{RepoRoot: temp})
+	if err != nil {
+		t.Fatalf("model.New: %v", err)
+	}
+	reviewMod, err := review.New(review.Deps{Model: modelMod.Queries(), ModelCommands: modelMod.Commands()})
+	if err != nil {
+		t.Fatalf("review.New: %v", err)
+	}
+	traceMod, err := traceability.New(traceability.Deps{RepoRoot: temp, Model: modelMod.Queries()})
+	if err != nil {
+		t.Fatalf("traceability.New: %v", err)
+	}
+	webMod, err := web.New(web.Deps{
+		RepoRoot:       temp,
+		Model:          modelMod.Queries(),
+		Review:         reviewMod.Queries(),
+		ReviewCommands: reviewMod.Commands(),
+		Verify:         traceMod.Queries(),
+	})
+	if err != nil {
+		t.Fatalf("web.New: %v", err)
+	}
+
+	// Non-loopback with --no-token and --no-token + --token must fail immediately.
+	if err := webMod.Serve(context.Background(), webdomain.ServeInput{Addr: "0.0.0.0:0", NoToken: true}); err == nil {
+		t.Fatal("Serve(0.0.0.0:0, NoToken: true) succeeded, want error")
+	}
+	if err := webMod.Serve(context.Background(), webdomain.ServeInput{Addr: "127.0.0.1:0", Token: "secret", NoToken: true}); err == nil {
+		t.Fatal("Serve(127.0.0.1:0, Token + NoToken) succeeded, want error")
+	}
+
+	// Loopback with --no-token allows review mutations without a Bearer token.
+	ctx, cancel := context.WithCancel(context.Background())
+	ready := make(chan readyInfo, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- webMod.Serve(ctx, webdomain.ServeInput{
+			Addr:    "127.0.0.1:0",
+			NoToken: true,
+			OnReady: func(u, tok string) { ready <- readyInfo{url: u, token: tok} },
+		})
+	}()
+
+	var info readyInfo
+	select {
+	case info = <-ready:
+	case err := <-done:
+		t.Fatalf("server exited early: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for --no-token server")
+	}
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	if info.token != "" {
+		t.Fatalf("OnReady token = %q, want empty in --no-token mode", info.token)
+	}
+
+	env := &webEnv{baseURL: info.url, client: &http.Client{Timeout: 5 * time.Second}}
+	resp, body := env.sendJSON(t, http.MethodGet, "/api/rules", "", nil)
+	expectStatus(t, "GET rules", resp, body, http.StatusOK)
+	if got := resp.Header.Get("X-Tropis-Review-Auth"); got != "none" {
+		t.Fatalf("X-Tropis-Review-Auth = %q, want none", got)
+	}
+	rules := decodeBody[[]v1.RuleSummary](t, "rules", body)
+	if len(rules) == 0 {
+		t.Fatal("no rules returned")
+	}
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/rules/"+rules[0].ID+"/validate", "", map[string]any{})
+	expectStatus(t, "validate rule without token", resp, body, http.StatusOK)
+	validated := decodeBody[v1.RuleDetail](t, "validated rule", body)
+	if validated.Status != "validated" {
+		t.Fatalf("status = %q, want validated", validated.Status)
+	}
+}
+
+// @integration(WEB-SRV-001.S2#ad968288, WEB-ADR-001.S2#f3e5ee50, WEB-ADR-001.S3#bf5c2e57, WEB-CMT-001.S4#f5432174, WEB-FILE-001.S3#4f0f14f7, WEB-FILE-001.S5#977ee727, WEB-INB-001.S3#9af7bebf, WEB-INB-001.E1#17ce08ee, WEB-SEC-001.S2#f31bb7c1, WEB-SEC-001.S3#1579e397)
+func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
+	env := setupWebEnv(t)
+
+	// WEB-SRV-001.S2: External edit to a rule YAML file is reflected without restarting the server.
+	ruleRel := "docs/specs/domains/model/rules/MDL-VAL-001.yaml"
+	ruleDiskPath := filepath.Join(env.root, filepath.FromSlash(ruleRel))
+	origBytes, err := os.ReadFile(ruleDiskPath)
+	if err != nil {
+		t.Fatalf("read rule on disk: %v", err)
+	}
+	oldTitle := "title: Human validation writes mechanical fields only through the CLI"
+	newTitle := "title: Human validation writes mechanical fields only through the CLI (external edit)"
+	if !strings.Contains(string(origBytes), oldTitle) {
+		t.Fatalf("unexpected title in %s", ruleRel)
+	}
+	editedBytes := []byte(strings.Replace(string(origBytes), oldTitle, newTitle, 1))
+	if err := os.WriteFile(ruleDiskPath, editedBytes, 0o644); err != nil {
+		t.Fatalf("write external rule edit: %v", err)
+	}
+	resp, body := env.sendJSON(t, http.MethodGet, "/api/rules/MDL-VAL-001", "", nil)
+	expectStatus(t, "GET externally edited rule", resp, body, http.StatusOK)
+	reloadedRule := decodeBody[v1.RuleDetail](t, "reloaded rule", body)
+	if !strings.Contains(reloadedRule.Title, "(external edit)") {
+		t.Fatalf("external edit not reflected without restart: title = %q", reloadedRule.Title)
+	}
+
+	// WEB-FILE-001.S3 & WEB-SEC-001.S2: Removing required statement fails with 422 and keeps file byte-identical.
+	resp, body = env.sendJSON(t, http.MethodGet, "/api/files/content?path="+url.QueryEscape(ruleRel), "", nil)
+	expectStatus(t, "GET rule file content", resp, body, http.StatusOK)
+	fc := decodeBody[v1.FileContent](t, "rule file content", body)
+	beforeBadSave, err := os.ReadFile(ruleDiskPath)
+	if err != nil {
+		t.Fatalf("read before bad save: %v", err)
+	}
+	withoutStatement := strings.Replace(fc.Content, "statement:", "removed_statement:", 1)
+	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", "", map[string]string{
+		"path": ruleRel, "content": withoutStatement, "etag": fc.ETag,
+	})
+	expectStatus(t, "save rule without statement", resp, body, http.StatusUnprocessableEntity)
+	badErr := decodeAPIError(t, "save without statement", body)
+	if len(badErr.Error.Details) == 0 {
+		t.Fatalf("422 error has no details: %+v", badErr)
+	}
+	afterBadSave, err := os.ReadFile(ruleDiskPath)
+	if err != nil {
+		t.Fatalf("read after bad save: %v", err)
+	}
+	if !bytes.Equal(beforeBadSave, afterBadSave) {
+		t.Fatal("file changed on disk after schema validation failure")
+	}
+
+	// WEB-FILE-001.S5: Draft rule save setting status=validated and validated_hash is refused with 422.
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/rules/MDL-VAL-001/reject", env.token, map[string]string{"reason": "Draft for mechanical test."})
+	expectStatus(t, "reject rule to draft", resp, body, http.StatusOK)
+	resp, body = env.sendJSON(t, http.MethodGet, "/api/files/content?path="+url.QueryEscape(ruleRel), "", nil)
+	expectStatus(t, "GET draft rule file", resp, body, http.StatusOK)
+	draftFC := decodeBody[v1.FileContent](t, "draft rule file", body)
+	beforeMech, err := os.ReadFile(ruleDiskPath)
+	if err != nil {
+		t.Fatalf("read draft rule before mechanical edit: %v", err)
+	}
+	mechEdit := strings.Replace(draftFC.Content, "status: draft", "status: validated\nvalidated_hash: aaaaaaaa", 1)
+	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", "", map[string]string{
+		"path": ruleRel, "content": mechEdit, "etag": draftFC.ETag,
+	})
+	expectStatus(t, "save draft rule with mechanical edits", resp, body, http.StatusUnprocessableEntity)
+	decodeAPIError(t, "mechanical edit", body)
+	afterMech, err := os.ReadFile(ruleDiskPath)
+	if err != nil {
+		t.Fatalf("read draft rule after mechanical edit: %v", err)
+	}
+	if !bytes.Equal(beforeMech, afterMech) {
+		t.Fatal("draft rule changed on disk after mechanical field refusal")
+	}
+
+	// WEB-ADR-001.S2: Rejecting a proposed ADR records status=rejected and adds reason as an open comment.
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions", "", map[string]string{"kind": "adr", "title": "Decision to reject"})
+	expectStatus(t, "create ADR for rejection", resp, body, http.StatusCreated)
+	decToReject := decodeBody[v1.Decision](t, "ADR to reject", body)
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions/"+decToReject.ID+"/reject", env.token, map[string]string{"reason": "Needs alternatives analysis."})
+	expectStatus(t, "reject ADR", resp, body, http.StatusOK)
+	rejectedDec := decodeBody[v1.Decision](t, "rejected ADR", body)
+	if rejectedDec.Status != "rejected" {
+		t.Fatalf("rejected decision status = %q, want rejected", rejectedDec.Status)
+	}
+	foundADRReason := false
+	for _, c := range rejectedDec.Comments {
+		if c.Text == "Needs alternatives analysis." && c.Status == "open" && c.Author == "human" {
+			foundADRReason = true
+		}
+	}
+	if !foundADRReason {
+		t.Fatalf("ADR rejection reason not found as open comment: %+v", rejectedDec.Comments)
+	}
+
+	// WEB-ADR-001.S3 & WEB-CMT-001.S4: Accepted ADR edited via file save returns to proposed (fresh=false); comment targets ADR ID.
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions", "", map[string]string{"kind": "adr", "title": "Decision to accept and edit"})
+	expectStatus(t, "create ADR to accept", resp, body, http.StatusCreated)
+	decToAccept := decodeBody[v1.Decision](t, "ADR to accept", body)
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/decisions/"+decToAccept.ID+"/accept", env.token, nil)
+	expectStatus(t, "accept ADR", resp, body, http.StatusOK)
+
+	adrFileRel := "docs/specs/decisions/" + decToAccept.ID + ".yaml"
+	resp, body = env.sendJSON(t, http.MethodGet, "/api/files/content?path="+url.QueryEscape(adrFileRel), "", nil)
+	expectStatus(t, "GET accepted ADR file", resp, body, http.StatusOK)
+	adrFC := decodeBody[v1.FileContent](t, "accepted ADR file", body)
+	editedADR := strings.Replace(adrFC.Content, "decision:", "decision: Updated architectural choice.\n#", 1)
+	if editedADR == adrFC.Content {
+		t.Fatalf("ADR file did not contain decision field: %s", adrFC.Content)
+	}
+	// Replace the decision value cleanly line-by-line so YAML remains valid.
+	lines := strings.Split(adrFC.Content, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "decision:") {
+			lines[i] = "decision: Updated architectural decision text."
+			break
+		}
+	}
+	editedADR = strings.Join(lines, "\n")
+	resp, body = env.sendJSON(t, http.MethodPut, "/api/files", "", map[string]string{
+		"path": adrFileRel, "content": editedADR, "etag": adrFC.ETag,
+	})
+	expectStatus(t, "save edited accepted ADR", resp, body, http.StatusOK)
+
+	resp, body = env.sendJSON(t, http.MethodGet, "/api/decisions/"+decToAccept.ID, "", nil)
+	expectStatus(t, "GET reopened ADR", resp, body, http.StatusOK)
+	reopenedADR := decodeBody[v1.Decision](t, "reopened ADR", body)
+	if reopenedADR.Status != "proposed" || reopenedADR.Fresh {
+		t.Fatalf("edited accepted ADR = status:%q fresh:%v, want proposed/false", reopenedADR.Status, reopenedADR.Fresh)
+	}
+
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", "", map[string]string{
+		"target": decToAccept.ID, "text": "Comment on decision record",
+	})
+	expectStatus(t, "add comment on ADR", resp, body, http.StatusCreated)
+	resp, body = env.sendJSON(t, http.MethodGet, "/api/decisions/"+decToAccept.ID, "", nil)
+	expectStatus(t, "GET ADR with comment", resp, body, http.StatusOK)
+	adrWithComment := decodeBody[v1.Decision](t, "ADR with comment", body)
+	foundADRComment := false
+	for _, c := range adrWithComment.Comments {
+		if c.Target == decToAccept.ID && c.Text == "Comment on decision record" {
+			foundADRComment = true
+		}
+	}
+	if !foundADRComment {
+		t.Fatalf("comment targeting %s not returned in decision view: %+v", decToAccept.ID, adrWithComment.Comments)
+	}
+
+	// WEB-INB-001.S3 & WEB-INB-001.E1: Resolve answered inbox item with rule_updated + ref; closed item refuses reply/resolve.
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox", "", map[string]any{
+		"kind": "question", "target": []string{"MDL-HASH-003"}, "blocking": false,
+		"title": "Resolve rule_updated test", "text": "Should we update the rule?",
+	})
+	expectStatus(t, "open inbox for rule_updated", resp, body, http.StatusCreated)
+	inb := decodeBody[v1.InboxItem](t, "opened inbox", body)
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+inb.ID+"/reply", "", map[string]string{"text": "Yes, update MDL-HASH-003."})
+	expectStatus(t, "reply inbox", resp, body, http.StatusOK)
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+inb.ID+"/resolve", "", map[string]string{
+		"action": "rule_updated", "ref": "MDL-HASH-003",
+	})
+	expectStatus(t, "resolve inbox with rule_updated", resp, body, http.StatusOK)
+	resolvedInb := decodeBody[v1.InboxItem](t, "resolved inbox", body)
+	if resolvedInb.Status != "resolved" || resolvedInb.Resolution == nil ||
+		resolvedInb.Resolution.Action != "rule_updated" || resolvedInb.Resolution.Ref != "MDL-HASH-003" {
+		t.Fatalf("resolved inbox = %+v", resolvedInb)
+	}
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/inbox/"+inb.ID+"/reply", "", map[string]string{"text": "After close"})
+	if resp.StatusCode != http.StatusConflict && resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("reply to resolved inbox status = %d, want 409 or 422: %s", resp.StatusCode, body)
+	}
+	decodeAPIError(t, "reply resolved inbox", body)
+
+	// WEB-SEC-001.S3: Two concurrent HTTP mutations to the same comment both succeed with neither update lost.
+	resp, body = env.sendJSON(t, http.MethodPost, "/api/comments", "", map[string]string{
+		"target": "MDL-HASH-003", "text": "Concurrent test comment",
+	})
+	expectStatus(t, "create comment for concurrency test", resp, body, http.StatusCreated)
+	concComment := decodeBody[v1.Comment](t, "concurrent comment", body)
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	statuses := make([]int, 2)
+	for i, text := range []string{"reply-one", "reply-two"} {
+		wg.Add(1)
+		go func(idx int, msg string) {
+			defer wg.Done()
+			req, err := http.NewRequest(http.MethodPost, env.baseURL+"/api/comments/"+concComment.ID+"/reply", strings.NewReader(`{"text":"`+msg+`"}`))
+			if err != nil {
+				errs[idx] = err
+				return
+			}
+			req.Header.Set("Content-Type", "application/json")
+			r, err := env.client.Do(req)
+			if err != nil {
+				errs[idx] = err
+				return
+			}
+			defer r.Body.Close()
+			_, _ = io.ReadAll(r.Body)
+			statuses[idx] = r.StatusCode
+		}(i, text)
+	}
+	wg.Wait()
+	for i := 0; i < 2; i++ {
+		if errs[i] != nil || statuses[i] != http.StatusOK {
+			t.Fatalf("concurrent reply %d: status=%d err=%v", i, statuses[i], errs[i])
+		}
+	}
+	resp, body = env.sendJSON(t, http.MethodGet, "/api/comments?target=MDL-HASH-003", "", nil)
+	expectStatus(t, "GET comments after concurrent replies", resp, body, http.StatusOK)
+	allComments := decodeBody[[]v1.Comment](t, "comments after concurrent replies", body)
+	var finalComment *v1.Comment
+	for i := range allComments {
+		if allComments[i].ID == concComment.ID {
+			finalComment = &allComments[i]
+			break
+		}
+	}
+	if finalComment == nil || len(finalComment.Replies) != 2 {
+		t.Fatalf("expected 2 preserved replies, got %+v", finalComment)
+	}
 }

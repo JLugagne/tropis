@@ -1,20 +1,20 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: TRC-REPORT-001
 domain: traceability
 title: The verify command reports coverage and fails on a verification gap
-status: draft
-rev: 1
-statement: >-
-  The verify command checks tags against documents. It writes a verification
-  report in compact JSON by default. With --format md, it writes Markdown.
-  verify exits 0 only when no STALE, MISSING, UNKNOWN or malformed tag remains.
-terms: [Verification report, Coverage, Stale tag, Orphan tag, Tag kind]
+status: validated
+rev: 2
+validated_hash: 7755462e
+glossary_hash: cd18f49b
+statement: The verify command checks tags against documents. It writes a verification report in compact JSON by default. With --format md, it writes Markdown. verify exits 0 only when no STALE, MISSING, UNKNOWN or malformed tag remains.
+terms:
+  - Verification report
+  - Coverage
+  - Stale tag
+  - Orphan tag
+  - Tag kind
 invariants:
   - id: TRC-REPORT-001.I1
-    text: >-
-      The report lists each validated rule and required ingress point with unit
-      status ok, STALE, MISSING or UNKNOWN. Each tag entry gives a file and line
-      reference.
+    text: The report lists each validated rule and required ingress point with unit status ok, STALE, MISSING or UNKNOWN. Each tag entry gives a file and line reference.
   - id: TRC-REPORT-001.I2
     text: verify exits 0 only when no stale, missing, orphan or malformed tag remains. It exits 1 in all other cases.
   - id: TRC-REPORT-001.I3
@@ -27,9 +27,7 @@ scenarios:
   - id: TRC-REPORT-001.S2
     given: One scenario tag is stale and one error case has no required integration tag.
     when: tropis verify runs.
-    then: >-
-      The report has a STALE entry with the old and current hash. It also has a
-      MISSING entry. The exit code is 1.
+    then: The report has a STALE entry with the old and current hash. It also has a MISSING entry. The exit code is 1.
   - id: TRC-REPORT-001.S3
     given: A user gives --format md.
     when: tropis verify runs.
@@ -39,8 +37,13 @@ errors:
     when: The repository has no readable configuration file.
     response: verify fails with exit code 1 and a diagnostic on standard error.
 links:
-  - { type: depends_on, target: TRC-COV-001 }
-  - { type: depends_on, target: TRC-COV-002 }
-  - { type: depends_on, target: TRC-STALE-001 }
-  - { type: depends_on, target: TRC-ORPHAN-001 }
-  - { type: relates_to, target: CLI-RDY-001 }
+  - type: depends_on
+    target: TRC-COV-001
+  - type: depends_on
+    target: TRC-COV-002
+  - type: depends_on
+    target: TRC-STALE-001
+  - type: depends_on
+    target: TRC-ORPHAN-001
+  - type: relates_to
+    target: CLI-RDY-001

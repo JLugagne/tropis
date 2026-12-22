@@ -1,0 +1,51 @@
+id: WEB-GRAPH-001
+domain: web
+title: The Web UI renders interactive diagrams with zoom and a node inspector drawer
+status: validated
+rev: 2
+validated_hash: aec201d2
+glossary_hash: fb3d31cd
+statement: The Web UI renders domain, rule, ingress and implementation health diagrams with embedded Mermaid assets. Each diagram supports pan, zoom, fit, full scale and fullscreen display. Selection of a diagram node opens the graph inspector drawer without a page change.
+terms:
+  - Web UI
+  - Embedded asset
+  - UI view
+  - Graph inspector
+invariants:
+  - id: WEB-GRAPH-001.I1
+    text: The diagram viewport renders the vector SVG at full resolution and supports drag pan, zoom controls, fit to view, 100 percent scale and fullscreen mode.
+  - id: WEB-GRAPH-001.I2
+    text: A click on a diagram node opens the graph inspector drawer with the live document details and keeps the diagram position and zoom.
+  - id: WEB-GRAPH-001.I3
+    text: The graph inspector drawer shows linked documents inside the drawer with back history and gives a direct link to open the full page.
+  - id: WEB-GRAPH-001.I4
+    text: Each diagram exposes source toggle, source copy and SVG download controls and reloads with the active color theme.
+scenarios:
+  - id: WEB-GRAPH-001.S1
+    given: A domains diagram or domain rule diagram on the screen.
+    when: The user zooms, pans, selects fit or opens fullscreen mode.
+    then: The diagram scales cleanly with sharp vector text and stays interactive.
+  - id: WEB-GRAPH-001.S2
+    given: An interactive diagram with rule and domain nodes.
+    when: The user clicks a rule node.
+    then: The graph inspector drawer opens on the right with the rule details and keeps the diagram visible.
+  - id: WEB-GRAPH-001.S3
+    given: The graph inspector drawer is open on a domain.
+    when: The user selects a rule inside the drawer and then presses Escape.
+    then: The drawer shows the rule with a back button, and Escape closes the drawer without exit from fullscreen.
+errors:
+  - id: WEB-GRAPH-001.E1
+    when: Mermaid fails to render a diagram source.
+    response: The view shows a warning banner and displays the raw Mermaid source without a crash.
+  - id: WEB-GRAPH-001.E2
+    when: The API fails to load a node selected in the graph inspector drawer.
+    response: The drawer shows the error message and stays open so the user can select another node.
+links:
+  - type: depends_on
+    target: WEB-SRV-001
+  - type: depends_on
+    target: WEB-API-001
+  - type: relates_to
+    target: WEB-RULE-001
+  - type: relates_to
+    target: WEB-VERIFY-001

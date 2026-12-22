@@ -1,23 +1,20 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: MDL-LINK-001
 domain: model
 title: Links resolve to documents that exist and dependency impact uses the link graph
-status: draft
-rev: 1
-statement: >-
-  A link references a document that exists. The impact of a change comes from a
-  transitive walk of the link graph. Content changes in a linked target never
-  change a rule semantic hash. A change to a rule `depends_on` list changes its
-  semantic hash.
-terms: [Link, Rule, Domain]
+status: validated
+rev: 2
+validated_hash: 625278c9
+glossary_hash: d8f2b27c
+statement: A link references a document that exists. The impact of a change comes from a transitive walk of the link graph. Content changes in a linked target never change a rule semantic hash. A change to a rule `depends_on` list changes its semantic hash.
+terms:
+  - Link
+  - Rule
+  - Domain
 invariants:
   - id: MDL-LINK-001.I1
     text: Each link target is a rule, ingress point or decision record that exists.
   - id: MDL-LINK-001.I2
-    text: >-
-      A dependency impact calculation walks links transitively and tracks
-      visited nodes so link cycles terminate. Content changes in a target rule
-      never cascade to another rule semantic hash.
+    text: A dependency impact calculation walks links transitively and tracks visited nodes so link cycles terminate. Content changes in a target rule never cascade to another rule semantic hash.
 scenarios:
   - id: MDL-LINK-001.S1
     given: A rule declares depends_on for another rule.
@@ -40,6 +37,9 @@ errors:
     when: A link target is not in the referential.
     response: check fails with a suspect link diagnostic.
 links:
-  - { type: depends_on, target: MDL-DOM-001 }
-  - { type: depends_on, target: MDL-ID-001 }
-  - { type: relates_to, target: REV-INB-001 }
+  - type: depends_on
+    target: MDL-DOM-001
+  - type: depends_on
+    target: MDL-ID-001
+  - type: relates_to
+    target: REV-INB-001

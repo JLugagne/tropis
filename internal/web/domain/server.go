@@ -8,6 +8,8 @@ type ServeInput struct {
 	Addr string
 	// Token is the review token. A non-loopback address requires it.
 	Token string
+	// NoToken disables review token authentication on loopback addresses only.
+	NoToken bool
 	// OnReady is called after the listener succeeds with the base URL and the
 	// effective review token.
 	OnReady func(url, token string)

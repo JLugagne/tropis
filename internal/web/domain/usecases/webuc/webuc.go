@@ -10,6 +10,8 @@ import (
 // Queries read the local web views. They never mutate files.
 type Queries interface {
 	Overview(ctx context.Context) (*domain.Overview, error)
+	ListDomains(ctx context.Context) ([]domain.DomainSummary, error)
+	GetDomain(ctx context.Context, name string) (*domain.DomainDetail, error)
 	ListRules(ctx context.Context) ([]domain.RuleSummary, error)
 	GetRule(ctx context.Context, id string) (*domain.RuleDetail, error)
 	ListIngresses(ctx context.Context) ([]domain.IngressSummary, error)
@@ -22,6 +24,7 @@ type Queries interface {
 	ListFiles(ctx context.Context) ([]domain.FileEntry, error)
 	ReadFile(ctx context.Context, path string) (*domain.FileContent, error)
 	Verify(ctx context.Context) (*domain.VerificationReport, error)
+	Report(ctx context.Context, id string) (*domain.MappingReport, error)
 }
 
 // Commands apply review mutations, inbox and comment changes and file saves.

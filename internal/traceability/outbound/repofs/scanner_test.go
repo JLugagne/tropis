@@ -35,6 +35,7 @@ func findTag(tags []domain.Tag, file string, line int, kind, doc, unit string) *
 	return nil
 }
 
+// @test(TRC-SCAN-001.S1#2d4e38c4, TRC-SCAN-001.S2#67377880)
 func TestScannerExtractsLanguagesAndRespectsExclusions(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\n\n// @implements(ABC-DEF-001#a1b2c3d4)\nfunc main() {}\n")
@@ -111,6 +112,7 @@ func TestScannerSkipsSymlinkOutsideRoot(t *testing.T) {
 	}
 }
 
+// @test(TRC-SCAN-001.E1#e46154bc)
 func TestScannerUnreadableFileWarning(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read files with mode 000")

@@ -1,0 +1,14 @@
+# Built binaries
+/tropis
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+dist/
+build/
+
+# Test binaries and coverage outputs
+*.test
+*.out
+coverage.*

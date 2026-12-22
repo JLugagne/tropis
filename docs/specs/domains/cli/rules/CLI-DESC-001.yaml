@@ -1,26 +1,19 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: CLI-DESC-001
 domain: cli
 title: The describe command shows a document and its context as Markdown
-status: draft
-rev: 1
-statement: >-
-  The describe command takes a rule, ingress point, decision record or inbox
-  item identifier and prints Markdown. For a rule, the Markdown gives the
-  statement, normative units, glossary definitions, links and optional
-  interaction diagram. With --format json, it prints the same content as JSON.
-terms: [Subcommand, Report format]
+status: validated
+rev: 2
+validated_hash: afe6513f
+glossary_hash: eb2b699c
+statement: The describe command takes a rule, ingress point, decision record or inbox item identifier and prints Markdown. For a rule, the Markdown gives the statement, normative units, glossary definitions, links and optional interaction diagram. With --format json, it prints the same content as JSON.
+terms:
+  - Subcommand
+  - Report format
 invariants:
   - id: CLI-DESC-001.I1
-    text: >-
-      describe accepts a rule, ingress point, decision record or inbox item
-      identifier and prints Markdown by default. With --format json it prints
-      structured JSON.
+    text: describe accepts a rule, ingress point, decision record or inbox item identifier and prints Markdown by default. With --format json it prints structured JSON.
   - id: CLI-DESC-001.I2
-    text: >-
-      The output gives the title, status, freshness, statement, terms with
-      definitions and exclusions, invariants, scenarios, errors, links and
-      interaction when present.
+    text: The output gives the title, status, freshness, statement, terms with definitions and exclusions, invariants, scenarios, errors, links and interaction when present.
   - id: CLI-DESC-001.I3
     text: An unknown identifier fails with exit code 1 and a diagnostic on standard error. The command prints no partial output.
 scenarios:
@@ -48,6 +41,9 @@ errors:
     when: The target YAML document is not valid.
     response: Exit code 1 and a diagnostic that names the file.
 links:
-  - { type: depends_on, target: MDL-TERM-001 }
-  - { type: depends_on, target: MDL-LINK-001 }
-  - { type: depends_on, target: CLI-OUT-001 }
+  - type: depends_on
+    target: MDL-TERM-001
+  - type: depends_on
+    target: MDL-LINK-001
+  - type: depends_on
+    target: CLI-OUT-001

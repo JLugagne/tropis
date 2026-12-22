@@ -1,32 +1,24 @@
-# yaml-language-server: $schema=../schema/decision.json
 id: ADR-0002
 kind: adr
 title: The CLI computes semantic hashes only
-status: proposed
+status: accepted
 date: "2026-12-21"
-rev: 1
-context: >-
-  Verification tags pin documents to content, so a change to a rule is visible.
-  Agents and humans often calculate hashes incorrectly or copy old values. Git
-  history cannot give content identity because rebase, squash and cherry-pick
-  change it.
-decision: >-
-  Compute a deterministic semantic hash from canonical JSON of normative content
-  only. Keep the first eight hexadecimal characters of the SHA-256 digest.
-  Implement the calculation in one place only: the CLI. Expose rule hashes and
-  unit hashes through the hash command. Agents and humans read hashes and never
-  compute them.
-consequences: >-
-  Hash normalization becomes a compatibility surface that we must document and
-  test. One scenario change invalidates only that scenario unit. Agents and
-  humans need the CLI to write tags and validation fields.
+rev: 2
+validated_hash: 33e618f8
+context: Verification tags pin documents to content, so a change to a rule is visible. Agents and humans often calculate hashes incorrectly or copy old values. Git history cannot give content identity because rebase, squash and cherry-pick change it.
+decision: 'Compute a deterministic semantic hash from canonical JSON of normative content only. Keep the first eight hexadecimal characters of the SHA-256 digest. Implement the calculation in one place only: the CLI. Expose rule hashes and unit hashes through the hash command. Agents and humans read hashes and never compute them.'
+consequences: Hash normalization becomes a compatibility surface that we must document and test. One scenario change invalidates only that scenario unit. Agents and humans need the CLI to write tags and validation fields.
 alternatives:
   - option: Git commit hashes as content identity
     reason: Rebase and squash change them, and they do not relate to normative content.
   - option: The hash of the complete YAML file and its format
     reason: A comment or format change causes a false staleness error.
 links:
-  - { type: relates_to, target: MDL-HASH-001 }
-  - { type: relates_to, target: MDL-HASH-002 }
-  - { type: relates_to, target: CLI-HASH-001 }
-  - { type: relates_to, target: CLI-SKILL-001 }
+  - type: relates_to
+    target: MDL-HASH-001
+  - type: relates_to
+    target: MDL-HASH-002
+  - type: relates_to
+    target: CLI-HASH-001
+  - type: relates_to
+    target: CLI-SKILL-001

@@ -1,65 +1,43 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: CLI-SYNC-001
 domain: cli
 title: The sync command reopens stale documents and supports a read-only check mode
-status: draft
-rev: 1
-statement: >-
-  The sync command compares each validated rule and each accepted decision
-  record with its recorded hash. It sets a stale rule to draft and a stale
-  decision record to proposed. It opens one change_request inbox item for each
-  stale document. With `--check`, it reports the stale documents and exits 1
-  without a file change.
-terms: [Subcommand, Report format, Exit code]
+status: validated
+rev: 2
+validated_hash: dde633fa
+glossary_hash: 2accf535
+statement: The sync command compares each validated rule and each accepted decision record with its recorded hash. It sets a stale rule to draft and a stale decision record to proposed. It opens one change_request inbox item for each stale document. With `--check`, it reports the stale documents and exits 1 without a file change.
+terms:
+  - Subcommand
+  - Report format
+  - Exit code
 invariants:
   - id: CLI-SYNC-001.I1
-    text: >-
-      `sync` checks each validated rule and each accepted decision record. It
-      compares validated_hash with the current semantic hash and, for a rule,
-      compares glossary_hash with the current glossary hash.
+    text: '`sync` checks each validated rule and each accepted decision record. It compares validated_hash with the current semantic hash and, for a rule, compares glossary_hash with the current glossary hash.'
   - id: CLI-SYNC-001.I2
-    text: >-
-      For each stale rule, `sync` sets status to draft. For each stale decision
-      record, `sync` sets status to proposed. When no open change_request inbox
-      item already targets the document, `sync` opens one with `opened_by:
-      agent`, `assigned_to: human` and `blocking: false`.
+    text: 'For each stale rule, `sync` sets status to draft. For each stale decision record, `sync` sets status to proposed. When no open change_request inbox item already targets the document, `sync` opens one with `opened_by: agent`, `assigned_to: human` and `blocking: false`.'
   - id: CLI-SYNC-001.I3
-    text: >-
-      `sync` does not change validated_hash, glossary_hash, rev, tag hashes or
-      code. A run with no stale document makes no change.
+    text: '`sync` does not change validated_hash, glossary_hash, rev, tag hashes or code. A run with no stale document makes no change.'
   - id: CLI-SYNC-001.I4
-    text: >-
-      With `--check`, `sync` writes no file and opens no inbox item. It exits 1
-      when at least one document is stale and 0 when no document is stale.
+    text: With `--check`, `sync` writes no file and opens no inbox item. It exits 1 when at least one document is stale and 0 when no document is stale.
   - id: CLI-SYNC-001.I5
-    text: >-
-      Without `--check`, `sync` writes each changed file and each new inbox
-      item atomically. It reports each reopened document.
+    text: Without `--check`, `sync` writes each changed file and each new inbox item atomically. It reports each reopened document.
 scenarios:
   - id: CLI-SYNC-001.S1
     given: A validated rule has a current semantic hash that differs from validated_hash.
     when: tropis sync runs.
-    then: >-
-      The rule status becomes draft. An open change_request inbox item targets
-      the rule. The command exits 0.
+    then: The rule status becomes draft. An open change_request inbox item targets the rule. The command exits 0.
   - id: CLI-SYNC-001.S2
     given: A validated rule has a current glossary hash that differs from glossary_hash.
     when: tropis sync runs.
-    then: >-
-      The rule status becomes draft. An open change_request inbox item targets
-      the rule. The semantic hash, validated_hash and tag hashes stay the same.
+    then: The rule status becomes draft. An open change_request inbox item targets the rule. The semantic hash, validated_hash and tag hashes stay the same.
   - id: CLI-SYNC-001.S3
     given: An accepted decision record has a current semantic hash that differs from validated_hash.
     when: tropis sync runs.
-    then: >-
-      The record status becomes proposed. An open change_request inbox item
-      targets the record. The command exits 0.
+    then: The record status becomes proposed. An open change_request inbox item targets the record. The command exits 0.
   - id: CLI-SYNC-001.S4
     given: A stale validated rule and an accepted decision record exist.
     when: tropis sync --check runs.
-    then: >-
-      The report lists both documents and the exit code is 1. No file changes
-      and no new inbox item exists.
+    then: The report lists both documents and the exit code is 1. No file changes and no new inbox item exists.
   - id: CLI-SYNC-001.S5
     given: No document has a stale validated_hash or glossary_hash.
     when: tropis sync runs.
@@ -76,11 +54,19 @@ errors:
     when: sync --check finds at least one stale document.
     response: Exit code 1 with a report of each stale document and no file change.
 links:
-  - { type: depends_on, target: MDL-HASH-003 }
-  - { type: depends_on, target: MDL-HASH-004 }
-  - { type: depends_on, target: MDL-STAT-001 }
-  - { type: depends_on, target: REV-ADR-001 }
-  - { type: depends_on, target: CLI-OUT-001 }
-  - { type: depends_on, target: CLI-SAFE-001 }
-  - { type: relates_to, target: MDL-VAL-001 }
-  - { type: relates_to, target: CLI-VAL-001 }
+  - type: depends_on
+    target: MDL-HASH-003
+  - type: depends_on
+    target: MDL-HASH-004
+  - type: depends_on
+    target: MDL-STAT-001
+  - type: depends_on
+    target: REV-ADR-001
+  - type: depends_on
+    target: CLI-OUT-001
+  - type: depends_on
+    target: CLI-SAFE-001
+  - type: relates_to
+    target: MDL-VAL-001
+  - type: relates_to
+    target: CLI-VAL-001

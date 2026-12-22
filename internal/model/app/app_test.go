@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/model/app"
@@ -11,6 +12,7 @@ import (
 	"github.com/JLugagne/tropis/internal/model/domain/repositories/tropisrepo/tropisrepotest"
 )
 
+// @test(MDL-TERM-001.S2#12f8cf21)
 func TestCheckReportsSchemaAndReferenceProblems(t *testing.T) {
 	badRule := []byte("id: MDL-ID-001\ndomain: model\nstatus: draft\nstatement: X\n")
 	missingTerm := []byte("id: MDL-ID-002\ndomain: model\ntitle: T\nstatus: draft\nrev: 1\nstatement: S\nterms: [Ghost]\n")
@@ -54,8 +56,21 @@ func TestCheckReportsSchemaAndReferenceProblems(t *testing.T) {
 	if !find("docs/specs/domains/model/rules/MDL-ID-002.yaml", "UNKNOWN_TERM") {
 		t.Errorf("expected unknown term finding, got %+v", report.Findings)
 	}
+	foundNamed := false
+	for _, f := range report.Findings {
+		if f.Code == "UNKNOWN_TERM" && strings.Contains(f.Message, "MDL-ID-002") && strings.Contains(f.Message, "Ghost") {
+			foundNamed = true
+		}
+	}
+	if !foundNamed {
+		t.Errorf("expected UNKNOWN_TERM finding to name rule and term, got %+v", report.Findings)
+	}
+	if len(report.Warnings) != 1 || report.Warnings[0].Code != "NO_VALIDATED_RULES" {
+		t.Errorf("expected NO_VALIDATED_RULES warning, got %+v", report.Warnings)
+	}
 }
 
+// @test(MDL-VAL-001.E1#53f100c7)
 func TestHashesUnknownID(t *testing.T) {
 	repo := &tropisrepotest.MockRepository{
 		LoadConfigFn: func(ctx context.Context) (tropisrepo.ConfigDocument, error) {
@@ -69,5 +84,9 @@ func TestHashesUnknownID(t *testing.T) {
 	_, err := a.Hashes(context.Background(), "MDL-NO-999")
 	if !errors.Is(err, domain.ErrUnknownDocument) {
 		t.Fatalf("expected ErrUnknownDocument, got %v", err)
+	}
+	_, err = a.Describe(context.Background(), "MDL-NO-999")
+	if !errors.Is(err, domain.ErrUnknownDocument) {
+		t.Fatalf("Describe unknown ID expected ErrUnknownDocument, got %v", err)
 	}
 }

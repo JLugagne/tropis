@@ -14,11 +14,17 @@ import (
 
 // withSecurity applies the security checks in order: Host, Origin on
 // mutations, JSON Content-Type on API mutations and Bearer authentication.
+// @implements(WEB-SEC-001#3545d982)
 func withSecurity(next http.Handler, cfg domain.SecurityConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !cfg.AllowedHost(r.Host) {
 			httpjson.Error(w, r, http.StatusForbidden, "FORBIDDEN", "host is not allowed")
 			return
+		}
+		if cfg.DisableReviewAuth && cfg.Loopback && !cfg.RequireAllAuth {
+			w.Header().Set("X-Tropis-Review-Auth", "none")
+		} else {
+			w.Header().Set("X-Tropis-Review-Auth", "required")
 		}
 		if isMutation(r.Method) {
 			if origin := r.Header.Get("Origin"); origin != "" && !originAllowed(origin, r.Host) {
@@ -82,6 +88,9 @@ func originAllowed(origin, host string) bool {
 func authRequired(r *http.Request, cfg domain.SecurityConfig) bool {
 	if cfg.RequireAllAuth && isMutation(r.Method) {
 		return true
+	}
+	if cfg.DisableReviewAuth && cfg.Loopback {
+		return false
 	}
 	return isReviewEndpoint(r)
 }

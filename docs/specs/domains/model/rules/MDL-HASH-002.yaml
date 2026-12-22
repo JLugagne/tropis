@@ -1,20 +1,20 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: MDL-HASH-002
 domain: model
 title: Each invariant, scenario and error case has its own semantic hash
-status: draft
-rev: 1
-statement: >-
-  Each invariant, scenario and error case has a unit hash. The CLI computes the
-  unit hash from the normalized content of that unit only. A change in one unit
-  invalidates only the verification tags for that unit.
-terms: [Semantic hash, Unit hash, Invariant, Scenario, Error case]
+status: validated
+rev: 2
+validated_hash: c5fb3b42
+glossary_hash: 70fd594e
+statement: Each invariant, scenario and error case has a unit hash. The CLI computes the unit hash from the normalized content of that unit only. A change in one unit invalidates only the verification tags for that unit.
+terms:
+  - Semantic hash
+  - Unit hash
+  - Invariant
+  - Scenario
+  - Error case
 invariants:
   - id: MDL-HASH-002.I1
-    text: >-
-      The unit hash of an invariant hashes text. A scenario unit hash hashes
-      given, when and then. An error unit hash hashes when and response. Each
-      unit hash excludes id and verify.
+    text: The unit hash of an invariant hashes text. A scenario unit hash hashes given, when and then. An error unit hash hashes when and response. Each unit hash excludes id and verify.
   - id: MDL-HASH-002.I2
     text: A change in one unit changes its unit hash and the rule semantic hash. Sibling unit hashes do not change.
   - id: MDL-HASH-002.I3
@@ -37,6 +37,9 @@ errors:
     when: A verification tag gives a unit suffix that is not in the rule.
     response: verify fails with an orphan tag error.
 links:
-  - { type: depends_on, target: MDL-HASH-001 }
-  - { type: relates_to, target: TRC-ORPHAN-001 }
-  - { type: relates_to, target: TRC-COV-002 }
+  - type: depends_on
+    target: MDL-HASH-001
+  - type: relates_to
+    target: TRC-ORPHAN-001
+  - type: relates_to
+    target: TRC-COV-002

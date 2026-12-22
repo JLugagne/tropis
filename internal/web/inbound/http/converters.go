@@ -409,3 +409,114 @@ func toOverview(o *domain.Overview) v1.Overview {
 		},
 	}
 }
+
+func toDomainSummaries(in []domain.DomainSummary) []v1.DomainSummary {
+	out := make([]v1.DomainSummary, 0, len(in))
+	for _, d := range in {
+		out = append(out, v1.DomainSummary{
+			Domain:          d.Domain,
+			Prefix:          d.Prefix,
+			Title:           d.Title,
+			Description:     d.Description,
+			DependsOn:       append([]string(nil), d.DependsOn...),
+			DependedBy:      append([]string(nil), d.DependedBy...),
+			GlossaryCount:   d.GlossaryCount,
+			RulesTotal:      d.RulesTotal,
+			RulesValidated:  d.RulesValidated,
+			RulesDraft:      d.RulesDraft,
+			RulesDeprecated: d.RulesDeprecated,
+			IngressCount:    d.IngressCount,
+		})
+	}
+	return out
+}
+
+func toDomainDetail(d *domain.DomainDetail) v1.DomainDetail {
+	glossary := toTerms(d.Glossary)
+	if glossary == nil {
+		glossary = []v1.Term{}
+	}
+	rules := make([]v1.RuleSummary, 0, len(d.Rules))
+	for _, r := range d.Rules {
+		rules = append(rules, toRuleSummary(r))
+	}
+	ruleLinks := make([]v1.DomainRuleLink, 0, len(d.RuleLinks))
+	for _, l := range d.RuleLinks {
+		ruleLinks = append(ruleLinks, v1.DomainRuleLink{From: l.From, Type: l.Type, To: l.To})
+	}
+	ingresses := make([]v1.IngressSummary, 0, len(d.Ingresses))
+	for _, ing := range d.Ingresses {
+		ingresses = append(ingresses, toIngressSummary(ing))
+	}
+	return v1.DomainDetail{
+		Domain:      d.Domain,
+		Prefix:      d.Prefix,
+		Title:       d.Title,
+		Description: d.Description,
+		DependsOn:   append([]string(nil), d.DependsOn...),
+		DependedBy:  append([]string(nil), d.DependedBy...),
+		Glossary:    glossary,
+		Rules:       rules,
+		RuleLinks:   ruleLinks,
+		Ingresses:   ingresses,
+	}
+}
+
+func toTagUsages(in []domain.TagUsage) []v1.TagUsage {
+	out := make([]v1.TagUsage, 0, len(in))
+	for _, t := range in {
+		out = append(out, v1.TagUsage{
+			Kind:        t.Kind,
+			File:        t.File,
+			Line:        t.Line,
+			Status:      t.Status,
+			Hash:        t.Hash,
+			CurrentHash: t.CurrentHash,
+		})
+	}
+	return out
+}
+
+func toMappingReport(rep *domain.MappingReport) v1.MappingReport {
+	rules := make([]v1.RuleMapping, 0, len(rep.Rules))
+	for _, r := range rep.Rules {
+		units := make([]v1.UnitMapping, 0, len(r.Units))
+		for _, u := range r.Units {
+			units = append(units, v1.UnitMapping{
+				ID:          u.ID,
+				Suffix:      u.Suffix,
+				Kind:        u.Kind,
+				Description: u.Description,
+				Verify:      append([]string(nil), u.Verify...),
+				Hash:        u.Hash,
+				Tags:        toTagUsages(u.Tags),
+			})
+		}
+		rules = append(rules, v1.RuleMapping{
+			ID:        r.ID,
+			Domain:    r.Domain,
+			Title:     r.Title,
+			Status:    r.Status,
+			Rev:       r.Rev,
+			Traceable: r.Traceable,
+			Hash:      r.Hash,
+			Ingresses: append([]string(nil), r.Ingresses...),
+			Tags:      toTagUsages(r.Tags),
+			Units:     units,
+		})
+	}
+	ingresses := make([]v1.IngressMapping, 0, len(rep.Ingresses))
+	for _, ing := range rep.Ingresses {
+		ingresses = append(ingresses, v1.IngressMapping{
+			ID:          ing.ID,
+			IngressKind: ing.IngressKind,
+			Operation:   ing.Operation,
+			Actor:       ing.Actor,
+			Status:      ing.Status,
+			Hash:        ing.Hash,
+			Rules:       append([]string(nil), ing.Rules...),
+			Tags:        toTagUsages(ing.Tags),
+		})
+	}
+	return v1.MappingReport{Rules: rules, Ingresses: ingresses}
+}

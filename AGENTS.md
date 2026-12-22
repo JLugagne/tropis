@@ -97,6 +97,7 @@ tropis describe <id> [--format md|json]
 tropis check [--format md|json]
 tropis ready [<id>] [--format md|json]
 tropis verify [--format md|json]
+tropis report [<id>] [--format md|json]
 tropis hash <id>
 tropis validate <id>
 tropis reject <id> --reason "<why>"
@@ -106,7 +107,7 @@ tropis new rule|ingress|decision ...
 tropis inbox list|show|open|reply|resolve|wontfix ...
 tropis comment list|add|reply|resolve ...
 tropis skill [--install] [--path dir] [--force]
-tropis serve [--addr 127.0.0.1:8080] [--token <secret>]
+tropis serve [--addr 127.0.0.1:8080] [--token <secret> | --no-token]
 ```
 
 Output is compact JSON by default. The `describe` command outputs Markdown by

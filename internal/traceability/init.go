@@ -76,6 +76,11 @@ func (m *Module) Verify(ctx context.Context) (*tracdomain.Report, error) {
 	return m.app.Verify(ctx)
 }
 
+// Report implements verifyuc.VerifyQueries.
+func (m *Module) Report(ctx context.Context, id string) (*tracdomain.MappingReport, error) {
+	return m.app.Report(ctx, id)
+}
+
 // Ack implements verifyuc.AckCommands.
 func (m *Module) Ack(ctx context.Context, target, file string) (*tracdomain.AckResult, error) {
 	return m.app.Ack(ctx, target, file)

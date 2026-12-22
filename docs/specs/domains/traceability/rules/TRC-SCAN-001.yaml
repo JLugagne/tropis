@@ -1,14 +1,16 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: TRC-SCAN-001
 domain: traceability
 title: The scanner works for each language and obeys exclusions
-status: draft
-rev: 1
-statement: >-
-  The scanner walks the repository line by line. It uses regular expressions on
-  comment lines and needs no parser for a source language. It skips binary
-  files, the tropis root and excluded paths.
-terms: [Scanner, Excluded path, Verification tag, Tag kind]
+status: validated
+rev: 2
+validated_hash: "65215392"
+glossary_hash: 5ff657a4
+statement: The scanner walks the repository line by line. It uses regular expressions on comment lines and needs no parser for a source language. It skips binary files, the tropis root and excluded paths.
+terms:
+  - Scanner
+  - Excluded path
+  - Verification tag
+  - Tag kind
 invariants:
   - id: TRC-SCAN-001.I1
     text: The scanner uses line-oriented regular expressions and no AST, parser or tree-sitter grammar.
@@ -36,5 +38,7 @@ errors:
     when: The scanner cannot read a candidate source file.
     response: The scanner writes a warning on standard error and continues the scan.
 links:
-  - { type: relates_to, target: TRC-TAG-001 }
-  - { type: relates_to, target: ADR-0003 }
+  - type: relates_to
+    target: TRC-TAG-001
+  - type: relates_to
+    target: ADR-0003

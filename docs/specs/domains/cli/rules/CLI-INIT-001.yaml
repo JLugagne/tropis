@@ -1,14 +1,16 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: CLI-INIT-001
 domain: cli
 title: The init command scaffolds a new tropis repository and keeps files that exist
-status: draft
-rev: 1
-statement: >-
-  The init command creates the configuration file, the tropis root with JSON
-  schemas and directory layout, and the agent skill in a target directory. It
-  skips each path that exists and reports what it did. It is idempotent.
-terms: [Command, Scaffold, Configuration file, Skeleton]
+status: validated
+rev: 2
+validated_hash: e660acb4
+glossary_hash: 93f70e6d
+statement: The init command creates the configuration file, the tropis root with JSON schemas and directory layout, and the agent skill in a target directory. It skips each path that exists and reports what it did. It is idempotent.
+terms:
+  - Command
+  - Scaffold
+  - Configuration file
+  - Skeleton
 invariants:
   - id: CLI-INIT-001.I1
     text: init creates the configuration file at the repository root. It creates the tropis root tree with schema, domains, decisions, inbox and comments directories.
@@ -43,6 +45,9 @@ errors:
     when: The target path is a file and not a directory.
     response: Exit code 1 with a diagnostic and no filesystem change.
 links:
-  - { type: relates_to, target: CLI-SKILL-001 }
-  - { type: relates_to, target: MDL-FILE-001 }
-  - { type: relates_to, target: CLI-OUT-001 }
+  - type: relates_to
+    target: CLI-SKILL-001
+  - type: relates_to
+    target: MDL-FILE-001
+  - type: relates_to
+    target: CLI-OUT-001

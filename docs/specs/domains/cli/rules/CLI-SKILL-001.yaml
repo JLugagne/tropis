@@ -1,34 +1,23 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: CLI-SKILL-001
 domain: cli
 title: The skill command emits or installs the embedded agent instructions
-status: draft
-rev: 1
-statement: >-
-  The skill command prints the agent skill in the binary to standard output. With
-  --install, it writes the skill to the agent skill directory. It creates
-  directories as necessary and needs no package manager, script or network
-  access.
-terms: [Subcommand, Skill]
+status: validated
+rev: 2
+validated_hash: 37a52f6e
+glossary_hash: b302d8eb
+statement: The skill command prints the agent skill in the binary to standard output. With --install, it writes the skill to the agent skill directory. It creates directories as necessary and needs no package manager, script or network access.
+terms:
+  - Subcommand
+  - Skill
 invariants:
   - id: CLI-SKILL-001.I1
     text: The skill content is in the binary. tropis skill with no flag prints it unchanged.
   - id: CLI-SKILL-001.I2
-    text: >-
-      tropis skill --install writes .claude/skills/tropis/SKILL.md relative to the
-      repository root, or relative to --path when given. It reports the written
-      path.
+    text: tropis skill --install writes .claude/skills/tropis/SKILL.md relative to the repository root, or relative to --path when given. It reports the written path.
   - id: CLI-SKILL-001.I3
-    text: >-
-      Installation needs no external tool, script or network access. It skips a
-      different file that exists unless --force is given.
+    text: Installation needs no external tool, script or network access. It skips a different file that exists unless --force is given.
   - id: CLI-SKILL-001.I4
-    text: >-
-      The skill tells agents to read the inbox first and use describe and hash.
-      It tells agents to write normative text with ASD-STE100 concepts, add
-      verification tags and run check and verify. It tells agents never to run
-      validate, reject or serve, never to compute hashes and never to edit
-      mechanical fields.
+    text: The skill tells agents to read the inbox first and use describe and hash. It tells agents to write normative text with ASD-STE100 concepts, add verification tags and run check and verify. It tells agents never to run validate, reject or serve, never to compute hashes and never to edit mechanical fields.
 scenarios:
   - id: CLI-SKILL-001.S1
     given: The tropis binary on a machine with no network access.
@@ -62,9 +51,15 @@ errors:
     when: A user gives an unknown flag.
     response: Exit code 2 with usage details on standard error.
 links:
-  - { type: relates_to, target: CLI-INIT-001 }
-  - { type: relates_to, target: CLI-HASH-001 }
-  - { type: relates_to, target: CLI-INBOX-001 }
-  - { type: relates_to, target: REV-VAL-001 }
-  - { type: relates_to, target: ADR-0002 }
-  - { type: relates_to, target: MDL-TEXT-001 }
+  - type: relates_to
+    target: CLI-INIT-001
+  - type: relates_to
+    target: CLI-HASH-001
+  - type: relates_to
+    target: CLI-INBOX-001
+  - type: relates_to
+    target: REV-VAL-001
+  - type: relates_to
+    target: ADR-0002
+  - type: relates_to
+    target: MDL-TEXT-001

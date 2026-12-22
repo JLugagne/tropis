@@ -9,6 +9,7 @@ import (
 	v1 "github.com/JLugagne/tropis/pkg/web/http/v1"
 )
 
+// @implements(WEB-INB-001#6272bdd2)
 func (s *server) handleListInbox(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	filter := domain.InboxFilter{
@@ -52,6 +53,7 @@ func (s *server) handleGetInbox(w http.ResponseWriter, r *http.Request) {
 	httpjson.Respond(w, r, http.StatusOK, toInboxItem(item))
 }
 
+// @implements(WEB-IN-004#15b66722)
 func (s *server) handleOpenInbox(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeBody[v1.InboxOpenRequest](w, r)
 	if !ok {

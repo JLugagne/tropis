@@ -16,12 +16,13 @@ terms:
       operation is not a mutation.
   - term: Embedded asset
     definition: >-
-      An HTML, CSS or JavaScript file in the binary. The local server serves the
-      asset without a build step.
+      An HTML, CSS, JavaScript, SVG or Mermaid file in the binary. The local
+      server serves the asset without a build step.
   - term: UI view
     definition: >-
-      A screen of the Web UI that a user can open, such as the overview, rules,
-      inbox, decisions, files or verification view.
+      A screen of the Web UI that a user can open, such as the overview,
+      domains, rules, inbox, decisions, files, verification or implementation
+      report view.
   - term: Review action
     definition: >-
       A control in the Web UI that validates, rejects, resolves or comments on
@@ -48,3 +49,12 @@ terms:
     definition: An ADR or TDR document.
   - term: Inbox item
     definition: A review inbox entry. The inbox view displays and handles it.
+  - term: Implementation report
+    definition: >-
+      The UI view that maps rules, units and ingress points to source code tags.
+      It separates pinned fresh tags, outdated tags, unpinned tags and absent
+      tags.
+  - term: Graph inspector
+    definition: >-
+      A side drawer that shows details of a diagram node without a page change.
+      It keeps the diagram zoom and position on the screen.

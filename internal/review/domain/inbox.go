@@ -209,6 +209,20 @@ func (i *InboxItem) IsClosed() bool {
 // IsBlockingOpen reports whether the item currently blocks its targets.
 func (i *InboxItem) IsBlockingOpen() bool { return i.blocking && i.IsOpen() }
 
+// IsSubstantive reports whether the item requires human resolution rather than
+// a mechanical agent fix.
+func (i *InboxItem) IsSubstantive() bool {
+	if i.blocking {
+		return true
+	}
+	switch i.kind {
+	case InboxKindQuestion, InboxKindContradiction, InboxKindMissingRule:
+		return true
+	default:
+		return false
+	}
+}
+
 // Reply appends a thread entry and moves an open item to answered.
 func (i *InboxItem) Reply(by string, at time.Time, text string, decision *string) error {
 	if !ValidAuthor(by) {
@@ -237,6 +251,12 @@ func (i *InboxItem) Resolve(action, ref, by string, at time.Time, text string, d
 	}
 	if i.IsClosed() {
 		return ErrClosedItem
+	}
+	if by == AuthorAgent && i.IsSubstantive() {
+		return Wrap(ErrForbidden, "AGENT_RESOLVE_FORBIDDEN", "only a human can resolve substantive or blocking inbox items")
+	}
+	if by == AuthorAgent && strings.TrimSpace(text) == "" {
+		return ErrEmptyText
 	}
 	if !ValidResolutionAction(action) {
 		return Wrap(ErrInvalidAction, "INVALID_ACTION", "resolution action is required or invalid")

@@ -47,6 +47,8 @@ func (a *Adapter) Snapshot(ctx context.Context) (*modelport.Snapshot, error) {
 		rv := modelport.RuleView{
 			ID:        ruleID,
 			Kind:      "rule",
+			Domain:    r.Domain(),
+			Title:     r.Title(),
 			Status:    string(r.Status()),
 			Rev:       r.Rev(),
 			Traceable: r.Traceable(),
@@ -56,41 +58,47 @@ func (a *Adapter) Snapshot(ctx context.Context) (*modelport.Snapshot, error) {
 		for _, inv := range r.Invariants() {
 			suffix := modeldomain.UnitSuffix(inv.ID)
 			rv.Units = append(rv.Units, modelport.UnitView{
-				ID:     fullUnitID(ruleID, inv.ID, suffix),
-				Suffix: suffix,
-				Kind:   "invariant",
-				Hash:   unitHashes[suffix],
+				ID:          fullUnitID(ruleID, inv.ID, suffix),
+				Suffix:      suffix,
+				Kind:        "invariant",
+				Description: inv.Text,
+				Hash:        unitHashes[suffix],
 			})
 		}
 		for _, sc := range r.Scenarios() {
 			suffix := modeldomain.UnitSuffix(sc.ID)
 			rv.Units = append(rv.Units, modelport.UnitView{
-				ID:     fullUnitID(ruleID, sc.ID, suffix),
-				Suffix: suffix,
-				Kind:   "scenario",
-				Verify: append([]string(nil), sc.Verify...),
-				Hash:   unitHashes[suffix],
+				ID:          fullUnitID(ruleID, sc.ID, suffix),
+				Suffix:      suffix,
+				Kind:        "scenario",
+				Description: scenarioDescription(sc),
+				Verify:      append([]string(nil), sc.Verify...),
+				Hash:        unitHashes[suffix],
 			})
 		}
 		for _, ec := range r.Errors() {
 			suffix := modeldomain.UnitSuffix(ec.ID)
 			rv.Units = append(rv.Units, modelport.UnitView{
-				ID:     fullUnitID(ruleID, ec.ID, suffix),
-				Suffix: suffix,
-				Kind:   "error",
-				Verify: append([]string(nil), ec.Verify...),
-				Hash:   unitHashes[suffix],
+				ID:          fullUnitID(ruleID, ec.ID, suffix),
+				Suffix:      suffix,
+				Kind:        "error",
+				Description: errorDescription(ec),
+				Verify:      append([]string(nil), ec.Verify...),
+				Hash:        unitHashes[suffix],
 			})
 		}
 		snap.Rules = append(snap.Rules, rv)
 	}
 	for _, ing := range ref.Ingresses {
 		snap.Ingresses = append(snap.Ingresses, modelport.IngressView{
-			ID:     string(ing.ID()),
-			Kind:   "ingress",
-			Status: "validated",
-			Hash:   modeldomain.HashIngress(ing),
-			Rules:  append([]string(nil), ing.Rules()...),
+			ID:          string(ing.ID()),
+			Kind:        "ingress",
+			IngressKind: ing.Kind(),
+			Operation:   ing.Operation(),
+			Actor:       ing.Actor(),
+			Status:      "validated",
+			Hash:        modeldomain.HashIngress(ing),
+			Rules:       append([]string(nil), ing.Rules()...),
 		})
 	}
 	return snap, nil
@@ -101,4 +109,12 @@ func fullUnitID(ruleID, unitID, suffix string) string {
 		return unitID
 	}
 	return ruleID + "." + suffix
+}
+
+func scenarioDescription(s modeldomain.Scenario) string {
+	return "Given " + s.Given + "; when " + s.When + "; then " + s.Then
+}
+
+func errorDescription(e modeldomain.ErrorCase) string {
+	return "When " + e.When + "; response " + e.Response
 }

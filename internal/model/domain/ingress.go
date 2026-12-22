@@ -27,6 +27,7 @@ type Ingress struct {
 var ingressKinds = map[string]bool{"http": true, "event": true, "cli": true, "webhook": true}
 
 // NewIngress creates an ingress point.
+// @implements(MDL-ING-001#60122bc7)
 func NewIngress(d IngressData, now time.Time) (*Ingress, error) {
 	if _, err := ParseIngressID(string(d.ID)); err != nil {
 		return nil, err

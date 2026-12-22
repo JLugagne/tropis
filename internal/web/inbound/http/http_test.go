@@ -3,12 +3,15 @@ package http_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/JLugagne/tropis/internal/web/domain"
 	"github.com/JLugagne/tropis/internal/web/domain/usecases/webuc"
@@ -19,14 +22,97 @@ import (
 type stubApp struct {
 	webuc.Queries
 	webuc.Commands
-	validateRuleFn func(ctx context.Context, id string) (*domain.RuleDetail, error)
-	rejectRuleFn   func(ctx context.Context, id, reason string) (*domain.RuleDetail, error)
-	getRuleFn      func(ctx context.Context, id string) (*domain.RuleDetail, error)
-	addCommentFn   func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error)
-	saveFileFn     func(ctx context.Context, in domain.FileSaveInput) (*domain.FileSaveResult, error)
+	listRulesFn      func(ctx context.Context) ([]domain.RuleSummary, error)
+	validateRuleFn   func(ctx context.Context, id string) (*domain.RuleDetail, error)
+	rejectRuleFn     func(ctx context.Context, id, reason string) (*domain.RuleDetail, error)
+	getRuleFn        func(ctx context.Context, id string) (*domain.RuleDetail, error)
+	acceptDecisionFn func(ctx context.Context, id string) (*domain.Decision, error)
+	rejectDecisionFn func(ctx context.Context, id, reason string) (*domain.Decision, error)
+	listCommentsFn   func(ctx context.Context, filter domain.CommentFilter) ([]domain.Comment, error)
+	addCommentFn     func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error)
+	listInboxFn      func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error)
+	openInboxFn      func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error)
+	replyInboxFn     func(ctx context.Context, id string, in domain.ReplyInboxInput) (*domain.InboxItem, error)
+	resolveInboxFn   func(ctx context.Context, id string, in domain.ResolveInboxInput) (*domain.InboxItem, error)
+	readFileFn       func(ctx context.Context, path string) (*domain.FileContent, error)
+	saveFileFn       func(ctx context.Context, in domain.FileSaveInput) (*domain.FileSaveResult, error)
+	listDomainsFn    func(ctx context.Context) ([]domain.DomainSummary, error)
+	getDomainFn      func(ctx context.Context, name string) (*domain.DomainDetail, error)
+	verifyFn         func(ctx context.Context) (*domain.VerificationReport, error)
+	reportFn         func(ctx context.Context, id string) (*domain.MappingReport, error)
 }
 
 var _ webhttp.App = (*stubApp)(nil)
+
+func (s *stubApp) ListRules(ctx context.Context) ([]domain.RuleSummary, error) {
+	if s.listRulesFn == nil {
+		panic("unexpected ListRules call")
+	}
+	return s.listRulesFn(ctx)
+}
+
+func (s *stubApp) AcceptDecision(ctx context.Context, id string) (*domain.Decision, error) {
+	if s.acceptDecisionFn == nil {
+		panic("unexpected AcceptDecision call")
+	}
+	return s.acceptDecisionFn(ctx, id)
+}
+
+func (s *stubApp) RejectDecision(ctx context.Context, id, reason string) (*domain.Decision, error) {
+	if s.rejectDecisionFn == nil {
+		panic("unexpected RejectDecision call")
+	}
+	return s.rejectDecisionFn(ctx, id, reason)
+}
+
+func (s *stubApp) ListComments(ctx context.Context, filter domain.CommentFilter) ([]domain.Comment, error) {
+	if s.listCommentsFn == nil {
+		panic("unexpected ListComments call")
+	}
+	return s.listCommentsFn(ctx, filter)
+}
+
+func (s *stubApp) ListInbox(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+	if s.listInboxFn == nil {
+		panic("unexpected ListInbox call")
+	}
+	return s.listInboxFn(ctx, filter)
+}
+
+func (s *stubApp) OpenInbox(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
+	if s.openInboxFn == nil {
+		panic("unexpected OpenInbox call")
+	}
+	return s.openInboxFn(ctx, in)
+}
+
+func (s *stubApp) ReplyInbox(ctx context.Context, id string, in domain.ReplyInboxInput) (*domain.InboxItem, error) {
+	if s.replyInboxFn == nil {
+		panic("unexpected ReplyInbox call")
+	}
+	return s.replyInboxFn(ctx, id, in)
+}
+
+func (s *stubApp) ResolveInbox(ctx context.Context, id string, in domain.ResolveInboxInput) (*domain.InboxItem, error) {
+	if s.resolveInboxFn == nil {
+		panic("unexpected ResolveInbox call")
+	}
+	return s.resolveInboxFn(ctx, id, in)
+}
+
+func (s *stubApp) ReadFile(ctx context.Context, path string) (*domain.FileContent, error) {
+	if s.readFileFn == nil {
+		panic("unexpected ReadFile call")
+	}
+	return s.readFileFn(ctx, path)
+}
+
+func (s *stubApp) Verify(ctx context.Context) (*domain.VerificationReport, error) {
+	if s.verifyFn == nil {
+		panic("unexpected Verify call")
+	}
+	return s.verifyFn(ctx)
+}
 
 func (s *stubApp) ValidateRule(ctx context.Context, id string) (*domain.RuleDetail, error) {
 	if s.validateRuleFn == nil {
@@ -63,11 +149,34 @@ func (s *stubApp) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domai
 	return s.saveFileFn(ctx, in)
 }
 
+func (s *stubApp) ListDomains(ctx context.Context) ([]domain.DomainSummary, error) {
+	if s.listDomainsFn == nil {
+		panic("unexpected ListDomains call")
+	}
+	return s.listDomainsFn(ctx)
+}
+
+func (s *stubApp) GetDomain(ctx context.Context, name string) (*domain.DomainDetail, error) {
+	if s.getDomainFn == nil {
+		panic("unexpected GetDomain call")
+	}
+	return s.getDomainFn(ctx, name)
+}
+
+func (s *stubApp) Report(ctx context.Context, id string) (*domain.MappingReport, error) {
+	if s.reportFn == nil {
+		panic("unexpected Report call")
+	}
+	return s.reportFn(ctx, id)
+}
+
 func testAssets() fs.FS {
 	return fstest.MapFS{
-		"index.html": {Data: []byte("<!doctype html><title>Tropis UI</title>")},
-		"styles.css": {Data: []byte("body { margin: 0; }")},
-		"app.js":     {Data: []byte("console.log('tropis ui');")},
+		"index.html":     {Data: []byte("<!doctype html><title>Tropis UI</title>")},
+		"styles.css":     {Data: []byte("body { margin: 0; }")},
+		"app.js":         {Data: []byte("console.log('tropis ui');")},
+		"favicon.svg":    {Data: []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>")},
+		"mermaid.min.js": {Data: []byte("window.mermaid={};")},
 	}
 }
 
@@ -112,6 +221,7 @@ func decodeError(t *testing.T, rec *httptest.ResponseRecorder) errorEnvelope {
 	return env
 }
 
+// @test(WEB-SRV-001.S3#9933c103)
 func TestStaticAssetsAndNoTokenLeak(t *testing.T) {
 	const token = "super-secret-review-token"
 	handler := webhttp.SetupRouter(&stubApp{}, testAssets(), loopbackConfig(token))
@@ -146,6 +256,19 @@ func TestStaticAssetsAndNoTokenLeak(t *testing.T) {
 		t.Fatal("app.js leaked the review token")
 	}
 
+	rec = doRequest(t, handler, http.MethodGet, "/assets/favicon.svg", "", nil)
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "image/svg+xml") {
+		t.Fatalf("GET favicon.svg = %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if strings.Contains(rec.Body.String(), token) {
+		t.Fatal("favicon.svg leaked the review token")
+	}
+
+	rec = doRequest(t, handler, http.MethodGet, "/assets/mermaid.min.js", "", nil)
+	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") {
+		t.Fatalf("GET mermaid.min.js = %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+
 	rec = doRequest(t, handler, http.MethodGet, "/assets/missing.js", "", nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("GET missing asset status = %d, want 404", rec.Code)
@@ -159,6 +282,7 @@ func TestStaticAssetsAndNoTokenLeak(t *testing.T) {
 	decodeError(t, rec)
 }
 
+// @test(WEB-SEC-001.S7#82eb17ec, WEB-SEC-001.E3#b35eca3c)
 func TestHostHeaderAllowedAndRejected(t *testing.T) {
 	handler := webhttp.SetupRouter(&stubApp{}, testAssets(), loopbackConfig("tok"))
 
@@ -193,6 +317,7 @@ func TestHostHeaderAllowedAndRejected(t *testing.T) {
 	}
 }
 
+// @test(WEB-SEC-001.S1#52a84624, WEB-SEC-001.S5#a7611863, WEB-SEC-001.S6#d695b8c1, WEB-SEC-001.S10#69ffbbd6, WEB-SEC-001.E3#b35eca3c)
 func TestOriginChecksOnMutations(t *testing.T) {
 	calls := 0
 	app := &stubApp{
@@ -245,6 +370,7 @@ func TestOriginChecksOnMutations(t *testing.T) {
 	}
 }
 
+// @test(WEB-SEC-001.S10#69ffbbd6, WEB-SEC-001.E3#b35eca3c)
 func TestContentTypeChecks(t *testing.T) {
 	app := &stubApp{
 		addCommentFn: func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error) {
@@ -278,6 +404,7 @@ func TestContentTypeChecks(t *testing.T) {
 	}
 }
 
+// @test(WEB-SEC-001.S11#af936279, WEB-SEC-001.E4#ed588548)
 func TestReviewEndpointsRequireTokenOnLoopback(t *testing.T) {
 	app := &stubApp{
 		validateRuleFn: func(ctx context.Context, id string) (*domain.RuleDetail, error) {
@@ -331,6 +458,64 @@ func TestDefaultHandlerRejectsReviewWithEmptyToken(t *testing.T) {
 	}
 }
 
+// @test(WEB-SEC-001.S12#ceb5241c)
+func TestLoopbackNoTokenAllowsReviewAndEnforcesHostAndOrigin(t *testing.T) {
+	app := &stubApp{
+		validateRuleFn: func(ctx context.Context, id string) (*domain.RuleDetail, error) {
+			return &domain.RuleDetail{ID: id, Status: "validated", Fresh: true, Statement: "S"}, nil
+		},
+	}
+	cfg := domain.SecurityConfig{
+		Addr:              "127.0.0.1:8080",
+		Loopback:          true,
+		DisableReviewAuth: true,
+	}
+	handler := webhttp.SetupRouter(app, testAssets(), cfg)
+
+	rec := doRequest(t, handler, http.MethodPost, "/api/rules/MDL-ID-001/validate", "{}", map[string]string{
+		"Content-Type": "application/json",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("validate without token in --no-token mode status = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("X-Tropis-Review-Auth"); got != "none" {
+		t.Fatalf("X-Tropis-Review-Auth = %q, want none", got)
+	}
+
+	// Cross-origin, invalid Host and non-JSON mutations must still be rejected.
+	rec = doRequest(t, handler, http.MethodPost, "/api/rules/MDL-ID-001/validate", "{}", map[string]string{
+		"Content-Type": "application/json",
+		"Origin":       "http://evil.example",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin in --no-token mode status = %d, want 403", rec.Code)
+	}
+
+	evilReq := httptest.NewRequest(http.MethodPost, "/api/rules/MDL-ID-001/validate", strings.NewReader("{}"))
+	evilReq.Host = "evil.example:8080"
+	evilReq.Header.Set("Content-Type", "application/json")
+	evilRec := httptest.NewRecorder()
+	handler.ServeHTTP(evilRec, evilReq)
+	if evilRec.Code != http.StatusForbidden {
+		t.Fatalf("invalid Host in --no-token mode status = %d, want 403", evilRec.Code)
+	}
+
+	rec = doRequest(t, handler, http.MethodPost, "/api/rules/MDL-ID-001/validate", "{}", map[string]string{
+		"Content-Type": "text/plain",
+	})
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("non-JSON in --no-token mode status = %d, want 415", rec.Code)
+	}
+
+	// Default loopback config exposes X-Tropis-Review-Auth: required.
+	defaultHandler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
+	rec = doRequest(t, defaultHandler, http.MethodGet, "/assets/styles.css", "", nil)
+	if got := rec.Header().Get("X-Tropis-Review-Auth"); got != "required" {
+		t.Fatalf("default X-Tropis-Review-Auth = %q, want required", got)
+	}
+}
+
+// @test(WEB-SEC-001.S8#b0ff2f0d, WEB-SEC-001.E4#ed588548)
 func TestRequireAllAuthOutsideLoopback(t *testing.T) {
 	calls := 0
 	app := &stubApp{
@@ -339,15 +524,15 @@ func TestRequireAllAuthOutsideLoopback(t *testing.T) {
 			return &domain.Comment{ID: "CMT-0001", Target: in.Target, Text: in.Text, Status: "open"}, nil
 		},
 	}
-	cfg := domain.SecurityConfig{
-		Addr: "192.168.1.5:8080", Loopback: false, ReviewToken: "secret", RequireAllAuth: true,
-		AllowedHosts: []string{"192.168.1.5"},
+	cfg, err := domain.ResolveSecurity("0.0.0.0:8080", "secret")
+	if err != nil {
+		t.Fatalf("ResolveSecurity(0.0.0.0:8080, secret): %v", err)
 	}
 	handler := webhttp.SetupRouter(app, testAssets(), cfg)
 	body := `{"target":"X-A-001","text":"hi"}`
 
 	req := httptest.NewRequest(http.MethodPost, "/api/comments", strings.NewReader(body))
-	req.Host = "192.168.1.5:8080"
+	req.Host = "127.0.0.1:8080"
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -359,7 +544,7 @@ func TestRequireAllAuthOutsideLoopback(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodPost, "/api/comments", strings.NewReader(body))
-	req.Host = "192.168.1.5:8080"
+	req.Host = "127.0.0.1:8080"
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer secret")
 	rec = httptest.NewRecorder()
@@ -369,6 +554,7 @@ func TestRequireAllAuthOutsideLoopback(t *testing.T) {
 	}
 }
 
+// @test(WEB-API-001.S4#2c5d068a, WEB-API-001.E1#2c758edf)
 func TestUnknownRouteAndIdentifier(t *testing.T) {
 	app := &stubApp{
 		getRuleFn: func(ctx context.Context, id string) (*domain.RuleDetail, error) {
@@ -386,12 +572,12 @@ func TestUnknownRouteAndIdentifier(t *testing.T) {
 		t.Errorf("unknown route code = %q", env.Error.Code)
 	}
 
-	rec = doRequest(t, handler, http.MethodGet, "/api/rules/X-A-999", "", nil)
+	rec = doRequest(t, handler, http.MethodGet, "/api/rules/UNKNOWN-000", "", nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown rule status = %d, want 404", rec.Code)
 	}
 	env = decodeError(t, rec)
-	if env.Error.Code != "RULE_NOT_FOUND" || !strings.Contains(env.Error.Message, "X-A-999") {
+	if env.Error.Code != "RULE_NOT_FOUND" || !strings.Contains(env.Error.Message, "UNKNOWN-000") {
 		t.Errorf("unknown rule error = %+v", env.Error)
 	}
 
@@ -401,6 +587,55 @@ func TestUnknownRouteAndIdentifier(t *testing.T) {
 	}
 }
 
+func TestDomainsAndReportEndpoints(t *testing.T) {
+	app := &stubApp{
+		listDomainsFn: func(ctx context.Context) ([]domain.DomainSummary, error) {
+			return []domain.DomainSummary{{Domain: "model", Prefix: "MDL", Title: "Model", RulesTotal: 3}}, nil
+		},
+		getDomainFn: func(ctx context.Context, name string) (*domain.DomainDetail, error) {
+			if name != "model" {
+				return nil, domain.Wrap(domain.ErrDomainNotFound, "DOMAIN_NOT_FOUND", "domain "+name+" does not exist")
+			}
+			return &domain.DomainDetail{Domain: "model", Prefix: "MDL", Title: "Model"}, nil
+		},
+		reportFn: func(ctx context.Context, id string) (*domain.MappingReport, error) {
+			return &domain.MappingReport{
+				Rules:     []domain.RuleMapping{{ID: "MDL-ID-001", Domain: "model", Traceable: true}},
+				Ingresses: []domain.IngressMapping{},
+			}, nil
+		},
+	}
+	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
+
+	rec := doRequest(t, handler, http.MethodGet, "/api/domains", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/domains = %d: %s", rec.Code, rec.Body.String())
+	}
+	var domains []v1.DomainSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &domains); err != nil || len(domains) != 1 || domains[0].Domain != "model" {
+		t.Fatalf("domains = %+v, err=%v", domains, err)
+	}
+
+	rec = doRequest(t, handler, http.MethodGet, "/api/domains/model", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/domains/model = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, handler, http.MethodGet, "/api/domains/unknown", "", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET /api/domains/unknown = %d, want 404", rec.Code)
+	}
+
+	rec = doRequest(t, handler, http.MethodGet, "/api/report?id=MDL-ID-001", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/report = %d: %s", rec.Code, rec.Body.String())
+	}
+	var rep v1.MappingReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || len(rep.Rules) != 1 {
+		t.Fatalf("report = %+v, err=%v", rep, err)
+	}
+}
+
+// @test(WEB-API-001.S3#0693454e, WEB-SEC-001.E5#59f0259f)
 func TestValidationDetailsAndConflictErrors(t *testing.T) {
 	app := &stubApp{
 		rejectRuleFn: func(ctx context.Context, id, reason string) (*domain.RuleDetail, error) {
@@ -435,6 +670,7 @@ func TestValidationDetailsAndConflictErrors(t *testing.T) {
 	}
 }
 
+// @test(WEB-API-001.E2#d05b3389)
 func TestBadRequestsAndOptionalBody(t *testing.T) {
 	calls := 0
 	app := &stubApp{
@@ -471,4 +707,445 @@ func TestBadRequestsAndOptionalBody(t *testing.T) {
 		t.Fatalf("invalid blocking status = %d, want 400", rec.Code)
 	}
 	decodeError(t, rec)
+}
+
+// @test(WEB-API-001.S1#e6d5ec5a, WEB-API-001.S2#f7fde481)
+func TestRulesListAndDetailEndpoints(t *testing.T) {
+	app := &stubApp{
+		listRulesFn: func(ctx context.Context) ([]domain.RuleSummary, error) {
+			return []domain.RuleSummary{
+				{ID: "MDL-ID-001", Domain: "model", Title: "Stable IDs", Status: "validated", Rev: 2, Fresh: true},
+				{ID: "WEB-API-001", Domain: "web", Title: "JSON API", Status: "draft", Rev: 1, Fresh: false},
+			}, nil
+		},
+		getRuleFn: func(ctx context.Context, id string) (*domain.RuleDetail, error) {
+			if id != "MDL-ID-001" {
+				return nil, domain.Wrap(domain.ErrRuleNotFound, "RULE_NOT_FOUND", "rule "+id+" does not exist")
+			}
+			return &domain.RuleDetail{
+				ID:           "MDL-ID-001",
+				Domain:       "model",
+				Title:        "Stable IDs",
+				Status:       "validated",
+				Rev:          2,
+				Fresh:        true,
+				Statement:    "Each rule has a stable identifier.",
+				Terms:        []domain.Term{{Term: "Rule ID", Definition: "Stable rule identifier.", Not: []string{"File name"}}},
+				Links:        []domain.Link{{Type: "relates_to", Target: "MDL-HASH-001"}},
+				Comments:     []domain.Comment{{ID: "CMT-0001", Target: "MDL-ID-001", Author: "human", Text: "Looks good", Status: "open"}},
+				Verification: &domain.VerificationDocument{ID: "MDL-ID-001", Kind: "rule", Status: "validated", OK: true},
+			}, nil
+		},
+	}
+	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
+
+	rec := doRequest(t, handler, http.MethodGet, "/api/rules", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/rules status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var list []v1.RuleSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode /api/rules: %v", err)
+	}
+	if len(list) != 2 || list[0].ID != "MDL-ID-001" || list[0].Domain != "model" || list[0].Title != "Stable IDs" ||
+		list[0].Status != "validated" || list[0].Rev != 2 || !list[0].Fresh {
+		t.Fatalf("list[0] = %+v", list)
+	}
+
+	rec = doRequest(t, handler, http.MethodGet, "/api/rules/MDL-ID-001", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/rules/MDL-ID-001 status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var detail v1.RuleDetail
+	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+		t.Fatalf("decode rule detail: %v", err)
+	}
+	if detail.ID != "MDL-ID-001" || len(detail.Terms) != 1 || detail.Terms[0].Definition != "Stable rule identifier." ||
+		len(detail.Links) != 1 || len(detail.Comments) != 1 || detail.Verification == nil || !detail.Verification.OK {
+		t.Fatalf("detail = %+v", detail)
+	}
+}
+
+// @test(WEB-ADR-001.E1#8480837c, WEB-ADR-001.E2#cbceb058)
+func TestDecisionReviewErrorResponses(t *testing.T) {
+	app := &stubApp{
+		acceptDecisionFn: func(ctx context.Context, id string) (*domain.Decision, error) {
+			return nil, domain.Wrap(domain.ErrDecisionNotFound, "DECISION_NOT_FOUND", "decision "+id+" does not exist")
+		},
+		rejectDecisionFn: func(ctx context.Context, id, reason string) (*domain.Decision, error) {
+			if id == "ADR-9999" {
+				return nil, domain.Wrap(domain.ErrDecisionNotFound, "DECISION_NOT_FOUND", "decision "+id+" does not exist")
+			}
+			if strings.TrimSpace(reason) == "" {
+				return nil, domain.NewValidationError("REASON_REQUIRED", "reason is required", "reason must not be empty")
+			}
+			return &domain.Decision{ID: id, Status: "rejected"}, nil
+		},
+	}
+	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
+	auth := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer tok"}
+
+	rec := doRequest(t, handler, http.MethodPost, "/api/decisions/ADR-9999/accept", "{}", auth)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("accept missing decision status = %d, want 404", rec.Code)
+	}
+	env := decodeError(t, rec)
+	if env.Error.Code != "DECISION_NOT_FOUND" {
+		t.Fatalf("accept missing decision code = %q", env.Error.Code)
+	}
+
+	rec = doRequest(t, handler, http.MethodPost, "/api/decisions/ADR-9999/reject", `{"reason":"no"}`, auth)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("reject missing decision status = %d, want 404", rec.Code)
+	}
+	decodeError(t, rec)
+
+	rec = doRequest(t, handler, http.MethodPost, "/api/decisions/ADR-0001/reject", `{"reason":""}`, auth)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("reject empty reason status = %d, want 422", rec.Code)
+	}
+	env = decodeError(t, rec)
+	if env.Error.Code != "REASON_REQUIRED" || len(env.Error.Details) == 0 {
+		t.Fatalf("reject empty reason error = %+v", env.Error)
+	}
+}
+
+// @test(WEB-FILE-001.S4#f4feeafe, WEB-FILE-001.S5#977ee727, WEB-FILE-001.E1#ceea3655, WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.E1#0b00cbb5, WEB-SEC-001.E2#ce74feac)
+func TestFileEndpointsAndErrors(t *testing.T) {
+	fileTarget := "file:docs/specs/domains/web/rules/WEB-FILE-001.yaml"
+	storedComments := []domain.Comment{}
+	app := &stubApp{
+		readFileFn: func(ctx context.Context, path string) (*domain.FileContent, error) {
+			return nil, domain.Wrap(domain.ErrFileOutsideRoot, "PATH_OUTSIDE_ROOT", "path escapes repository root")
+		},
+		saveFileFn: func(ctx context.Context, in domain.FileSaveInput) (*domain.FileSaveResult, error) {
+			switch in.Path {
+			case "docs/specs/domains/web/rules/WEB-FILE-001.yaml":
+				return nil, domain.NewValidationError("MECHANICAL_FIELD", "mechanical fields cannot be changed by file save", "status cannot be changed", "validated_hash cannot be changed")
+			case "docs/specs/io-fail.yaml":
+				return nil, errors.New("atomic rename failed: disk full")
+			default:
+				return nil, domain.Wrap(domain.ErrFileOutsideRoot, "WRITE_OUTSIDE_TROPIS_ROOT", "writes are limited to the tropis root")
+			}
+		},
+		addCommentFn: func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error) {
+			c := domain.Comment{ID: "CMT-0010", Target: in.Target, Author: in.Author, Text: in.Text, Status: "open"}
+			storedComments = append(storedComments, c)
+			return &c, nil
+		},
+		listCommentsFn: func(ctx context.Context, filter domain.CommentFilter) ([]domain.Comment, error) {
+			var out []domain.Comment
+			for _, c := range storedComments {
+				if filter.Target == "" || c.Target == filter.Target {
+					out = append(out, c)
+				}
+			}
+			return out, nil
+		},
+	}
+	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
+	jsonHeaders := map[string]string{"Content-Type": "application/json"}
+
+	// Path outside root returns 403 JSON error with no file content.
+	rec := doRequest(t, handler, http.MethodGet, "/api/files/content?path=../../etc/passwd", "", nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("read outside root status = %d, want 403", rec.Code)
+	}
+	decodeError(t, rec)
+	if strings.Contains(rec.Body.String(), `"content"`) {
+		t.Fatalf("error response unexpectedly includes content field: %s", rec.Body.String())
+	}
+
+	// Write outside tropis root returns 403 JSON error.
+	rec = doRequest(t, handler, http.MethodPut, "/api/files", `{"path":"README.md","content":"x","etag":"e1"}`, jsonHeaders)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("write outside tropis root status = %d, want 403", rec.Code)
+	}
+	decodeError(t, rec)
+
+	// Mechanical field edit returns 422 with list of validation errors.
+	rec = doRequest(t, handler, http.MethodPut, "/api/files", `{"path":"docs/specs/domains/web/rules/WEB-FILE-001.yaml","content":"status: validated\nvalidated_hash: abcdef01\n","etag":"e1"}`, jsonHeaders)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("mechanical edit status = %d, want 422", rec.Code)
+	}
+	env := decodeError(t, rec)
+	if env.Error.Code != "MECHANICAL_FIELD" || len(env.Error.Details) != 2 {
+		t.Fatalf("mechanical edit error = %+v", env.Error)
+	}
+
+	// Atomic write failure returns 500 JSON error without leaking internal details.
+	rec = doRequest(t, handler, http.MethodPut, "/api/files", `{"path":"docs/specs/io-fail.yaml","content":"x","etag":"e1"}`, jsonHeaders)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("write failure status = %d, want 500", rec.Code)
+	}
+	env = decodeError(t, rec)
+	if env.Error.Code != "INTERNAL_ERROR" || strings.Contains(rec.Body.String(), "disk full") {
+		t.Fatalf("write failure error leaked internals: %s", rec.Body.String())
+	}
+
+	// File comment uses target file:PATH and appears in the file thread.
+	rec = doRequest(t, handler, http.MethodPost, "/api/comments", `{"target":"`+fileTarget+`","text":"Check formatting"}`, jsonHeaders)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add file comment status = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, handler, http.MethodGet, "/api/comments?target="+fileTarget, "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list file comments status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var comments []v1.Comment
+	if err := json.Unmarshal(rec.Body.Bytes(), &comments); err != nil {
+		t.Fatalf("decode comments: %v", err)
+	}
+	if len(comments) != 1 || comments[0].Target != fileTarget || comments[0].Text != "Check formatting" {
+		t.Fatalf("file comments = %+v", comments)
+	}
+}
+
+// @test(WEB-INB-001.S1#f041a5ff, WEB-INB-001.E1#17ce08ee, WEB-INB-001.E2#f1c36324)
+func TestInboxEndpointsAndClosedRefusal(t *testing.T) {
+	app := &stubApp{
+		listInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+			if filter.Status != "open" || filter.Assigned != "human" || filter.Blocking == nil || !*filter.Blocking {
+				t.Fatalf("ListInbox filter = %+v, want status=open assigned=human blocking=true", filter)
+			}
+			return []domain.InboxItem{{ID: "INB-0001", Status: "open", AssignedTo: "human", Blocking: true, Title: "Blocker"}}, nil
+		},
+		replyInboxFn: func(ctx context.Context, id string, in domain.ReplyInboxInput) (*domain.InboxItem, error) {
+			return nil, domain.Wrap(domain.ErrConflict, "INBOX_CLOSED", "cannot reply to closed inbox item "+id)
+		},
+		resolveInboxFn: func(ctx context.Context, id string, in domain.ResolveInboxInput) (*domain.InboxItem, error) {
+			if in.Action == "" {
+				return nil, domain.NewValidationError("ACTION_REQUIRED", "an action is required", "action is required")
+			}
+			return nil, domain.Wrap(domain.ErrConflict, "INBOX_CLOSED", "cannot resolve closed inbox item "+id)
+		},
+	}
+	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
+	jsonHeaders := map[string]string{"Content-Type": "application/json"}
+
+	rec := doRequest(t, handler, http.MethodGet, "/api/inbox?status=open&assigned=human&blocking=true", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET filtered inbox status = %d: %s", rec.Code, rec.Body.String())
+	}
+	var items []v1.InboxItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil || len(items) != 1 || items[0].ID != "INB-0001" {
+		t.Fatalf("filtered inbox = %+v, err=%v", items, err)
+	}
+
+	rec = doRequest(t, handler, http.MethodPost, "/api/inbox/INB-0002/reply", `{"text":"too late"}`, jsonHeaders)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("reply closed inbox status = %d, want 409", rec.Code)
+	}
+	decodeError(t, rec)
+
+	rec = doRequest(t, handler, http.MethodPost, "/api/inbox/INB-0002/resolve", `{"action":"none"}`, jsonHeaders)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("resolve closed inbox status = %d, want 409", rec.Code)
+	}
+	decodeError(t, rec)
+
+	rec = doRequest(t, handler, http.MethodPost, "/api/inbox/INB-0001/resolve", `{"action":""}`, jsonHeaders)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("resolve missing action status = %d, want 422", rec.Code)
+	}
+	env := decodeError(t, rec)
+	if env.Error.Code != "ACTION_REQUIRED" {
+		t.Fatalf("resolve missing action code = %q", env.Error.Code)
+	}
+}
+
+// @test(WEB-VERIFY-001.S1#2134e8e4, WEB-VERIFY-001.S2#2aa18157, WEB-VERIFY-001.S3#48379f70, WEB-VERIFY-001.S5#26ae484d, WEB-VERIFY-001.E1#18478d75)
+func TestVerifyAndReportEndpoints(t *testing.T) {
+	var verifyResult *domain.VerificationReport
+	var verifyErr error
+	app := &stubApp{
+		verifyFn: func(ctx context.Context) (*domain.VerificationReport, error) {
+			return verifyResult, verifyErr
+		},
+		reportFn: func(ctx context.Context, id string) (*domain.MappingReport, error) {
+			return &domain.MappingReport{
+				Rules: []domain.RuleMapping{{
+					ID:        "WEB-API-001",
+					Domain:    "web",
+					Title:     "JSON API",
+					Status:    "validated",
+					Hash:      "new12345",
+					Traceable: true,
+					Tags: []domain.TagUsage{
+						{Kind: "implements", File: "internal/web/router.go", Line: 24, Hash: "old12345", CurrentHash: "new12345", Status: "STALE"},
+						{Kind: "implements", File: "internal/web/extra.go", Line: 10, Hash: "", CurrentHash: "new12345", Status: "ok"},
+					},
+				}},
+				Ingresses: []domain.IngressMapping{},
+			}, nil
+		},
+	}
+	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
+
+	// S1: All fresh, no gaps.
+	verifyResult = &domain.VerificationReport{
+		OK: true,
+		Documents: []domain.VerificationDocument{{
+			ID: "WEB-API-001", Kind: "rule", Status: "validated", OK: true,
+			Rows: []domain.VerificationRow{{
+				Document: "WEB-API-001", Unit: "S1", Kind: "test", Status: "ok",
+				Locations: []domain.TagLocation{{File: "internal/web/inbound/http/http_test.go", Line: 10}},
+			}},
+		}},
+	}
+	rec := doRequest(t, handler, http.MethodGet, "/api/verify", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/verify clean status = %d", rec.Code)
+	}
+	var clean v1.VerificationReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &clean); err != nil || !clean.OK || clean.StaleCount != 0 || clean.MissingCount != 0 || len(clean.Documents) != 1 {
+		t.Fatalf("clean verify = %+v, err=%v", clean, err)
+	}
+
+	// S2 & S3: Stale scenario tag with hashes/file/line and missing integration on error case.
+	verifyResult = &domain.VerificationReport{
+		OK: false, StaleCount: 1, MissingCount: 1,
+		Documents: []domain.VerificationDocument{{
+			ID: "WEB-API-001", Kind: "rule", Status: "validated", OK: false,
+			Rows: []domain.VerificationRow{
+				{
+					Document: "WEB-API-001", Unit: "S1", Kind: "test", Status: "STALE",
+					OldHash: "aaaaaaaa", CurrentHash: "bbbbbbbb",
+					Locations: []domain.TagLocation{{File: "internal/web/inbound/http/http_test.go", Line: 42}},
+				},
+				{
+					Document: "WEB-API-001", Unit: "E1", Kind: "integration", Status: "MISSING", Required: true,
+				},
+			},
+		}},
+	}
+	rec = doRequest(t, handler, http.MethodGet, "/api/verify", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/verify gaps status = %d", rec.Code)
+	}
+	var gaps v1.VerificationReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &gaps); err != nil || gaps.OK || gaps.StaleCount != 1 || gaps.MissingCount != 1 {
+		t.Fatalf("gaps verify = %+v, err=%v", gaps, err)
+	}
+	rows := gaps.Documents[0].Rows
+	if rows[0].Status != "STALE" || rows[0].OldHash != "aaaaaaaa" || rows[0].CurrentHash != "bbbbbbbb" ||
+		len(rows[0].Locations) != 1 || rows[0].Locations[0].Line != 42 {
+		t.Fatalf("stale row = %+v", rows[0])
+	}
+	if rows[1].Unit != "E1" || rows[1].Status != "MISSING" || rows[1].Kind != "integration" {
+		t.Fatalf("missing integration row = %+v", rows[1])
+	}
+
+	// S5: Report distinguishes outdated (old/current hash) and unpinned (empty hash) tags.
+	rec = doRequest(t, handler, http.MethodGet, "/api/report", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/report status = %d", rec.Code)
+	}
+	var rep v1.MappingReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &rep); err != nil || len(rep.Rules) != 1 || len(rep.Rules[0].Tags) != 2 {
+		t.Fatalf("report = %+v, err=%v", rep, err)
+	}
+	if rep.Rules[0].Tags[0].Status != "STALE" || rep.Rules[0].Tags[0].Hash != "old12345" || rep.Rules[0].Tags[0].CurrentHash != "new12345" {
+		t.Fatalf("outdated tag = %+v", rep.Rules[0].Tags[0])
+	}
+	if rep.Rules[0].Tags[1].Hash != "" || rep.Rules[0].Tags[1].CurrentHash != "new12345" {
+		t.Fatalf("unpinned tag = %+v", rep.Rules[0].Tags[1])
+	}
+
+	// E1: Unreadable document returns diagnostic error without crashing.
+	verifyResult = nil
+	verifyErr = domain.NewValidationError("UNREADABLE_DOCUMENT", "cannot read YAML", "bad.yaml: parse error")
+	rec = doRequest(t, handler, http.MethodGet, "/api/verify", "", nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("verify unreadable status = %d, want 422", rec.Code)
+	}
+	env := decodeError(t, rec)
+	if env.Error.Code != "UNREADABLE_DOCUMENT" {
+		t.Fatalf("verify unreadable code = %q", env.Error.Code)
+	}
+}
+
+// @test(WEB-SRV-001.S1#5bf73c75, WEB-SRV-001.E1#a0187edf)
+func TestServeBindsAddressAndRejectsAddressInUse(t *testing.T) {
+	app := &stubApp{
+		listRulesFn: func(ctx context.Context) ([]domain.RuleSummary, error) {
+			return []domain.RuleSummary{{ID: "WEB-SRV-001", Domain: "web", Title: "Serve", Status: "validated", Rev: 2, Fresh: true}}, nil
+		},
+	}
+	const reviewToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	handler := webhttp.SetupRouter(app, testAssets(), loopbackConfig(reviewToken))
+
+	// S1: Start server on a loopback address, verify onReady receives URL & token, serve UI + API.
+	ctx, cancel := context.WithCancel(context.Background())
+	readyCh := make(chan [2]string, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- webhttp.Serve(ctx, handler, "127.0.0.1:0", reviewToken, func(url, tok string) {
+			readyCh <- [2]string{url, tok}
+		})
+	}()
+
+	var ready [2]string
+	select {
+	case ready = <-readyCh:
+	case err := <-done:
+		cancel()
+		t.Fatalf("Serve failed early: %v", err)
+	case <-time.After(5 * time.Second):
+		cancel()
+		t.Fatal("timeout waiting for Serve ready")
+	}
+	if !strings.HasPrefix(ready[0], "http://127.0.0.1:") || ready[1] != reviewToken {
+		cancel()
+		t.Fatalf("onReady = %v, want http://127.0.0.1:<port> and review token", ready)
+	}
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(ready[0] + "/")
+	if err != nil {
+		cancel()
+		t.Fatalf("GET /: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		cancel()
+		t.Fatalf("GET / status = %d, want 200", resp.StatusCode)
+	}
+
+	resp, err = client.Get(ready[0] + "/api/rules")
+	if err != nil {
+		cancel()
+		t.Fatalf("GET /api/rules: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		cancel()
+		t.Fatalf("GET /api/rules status = %d, want 200", resp.StatusCode)
+	}
+
+	// E1: Listen address already in use returns an error immediately without calling onReady.
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		cancel()
+		t.Fatalf("net.Listen: %v", err)
+	}
+	defer occupied.Close()
+
+	onReadyCalled := false
+	err = webhttp.Serve(context.Background(), handler, occupied.Addr().String(), reviewToken, func(url, tok string) {
+		onReadyCalled = true
+	})
+	if err == nil {
+		cancel()
+		t.Fatal("Serve on occupied port succeeded, want error")
+	}
+	if onReadyCalled {
+		cancel()
+		t.Fatal("onReady called despite address in use")
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Serve shutdown error: %v", err)
+	}
 }

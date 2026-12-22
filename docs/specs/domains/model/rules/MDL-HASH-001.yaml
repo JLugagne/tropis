@@ -1,34 +1,22 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: MDL-HASH-001
 domain: model
 title: Rule semantic hash covers normative content and only the CLI computes it
-status: draft
-rev: 1
-statement: >-
-  The semantic hash of a rule is eight lowercase hexadecimal characters. The
-  CLI takes the first eight characters of the SHA-256 digest of canonical JSON.
-  Canonical JSON contains only the normative content: statement, invariants,
-  scenarios, errors, interaction, sorted `depends_on` targets and `traceable:
-  false` when set. Only the CLI computes a semantic hash.
-terms: [Rule, Semantic hash, Mechanical field]
+status: validated
+rev: 2
+validated_hash: 5b90b869
+glossary_hash: d7b0241a
+statement: 'The semantic hash of a rule is eight lowercase hexadecimal characters. The CLI takes the first eight characters of the SHA-256 digest of canonical JSON. Canonical JSON contains only the normative content: statement, invariants, scenarios, errors, interaction, sorted `depends_on` targets and `traceable: false` when set. Only the CLI computes a semantic hash.'
+terms:
+  - Rule
+  - Semantic hash
+  - Mechanical field
 invariants:
   - id: MDL-HASH-001.I1
-    text: >-
-      The canonical input contains statement, invariants, scenarios, errors and
-      interaction, plus sorted `depends_on` link targets and `traceable: false`
-      when set. The CLI omits absent optional fields and `traceable: true`,
-      sorts object keys and keeps list order.
+    text: 'The canonical input contains statement, invariants, scenarios, errors and interaction, plus sorted `depends_on` link targets and `traceable: false` when set. The CLI omits absent optional fields and `traceable: true`, sorts object keys and keeps list order.'
   - id: MDL-HASH-001.I2
-    text: >-
-      Text normalization uses Unicode NFC and LF line endings. It replaces tabs
-      and runs of horizontal spaces with one space, strips spaces at the end of
-      each line and trims outer newlines.
+    text: Text normalization uses Unicode NFC and LF line endings. It replaces tabs and runs of horizontal spaces with one space, strips spaces at the end of each line and trims outer newlines.
   - id: MDL-HASH-001.I3
-    text: >-
-      Canonical JSON follows RFC 8259 without HTML escape sequences for <, >
-      or &. Title, comments, YAML format, status, rev, validated_hash,
-      glossary_hash, terms and non-`depends_on` links are not part of the
-      semantic hash.
+    text: Canonical JSON follows RFC 8259 without HTML escape sequences for <, > or &. Title, comments, YAML format, status, rev, validated_hash, glossary_hash, terms and non-`depends_on` links are not part of the semantic hash.
   - id: MDL-HASH-001.I4
     text: Only the CLI computes hashes. Agents and humans read hashes from the hash command.
 scenarios:
@@ -53,9 +41,15 @@ errors:
     when: A rule YAML document is not valid.
     response: hash exits with a non-zero code. It writes a diagnostic on standard error.
 links:
-  - { type: depends_on, target: MDL-FILE-001 }
-  - { type: relates_to, target: MDL-HASH-002 }
-  - { type: relates_to, target: MDL-HASH-003 }
-  - { type: relates_to, target: MDL-HASH-004 }
-  - { type: relates_to, target: CLI-HASH-001 }
-  - { type: relates_to, target: ADR-0002 }
+  - type: depends_on
+    target: MDL-FILE-001
+  - type: relates_to
+    target: MDL-HASH-002
+  - type: relates_to
+    target: MDL-HASH-003
+  - type: relates_to
+    target: MDL-HASH-004
+  - type: relates_to
+    target: CLI-HASH-001
+  - type: relates_to
+    target: ADR-0002

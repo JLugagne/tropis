@@ -38,6 +38,7 @@ func (a *App) GetDecision(ctx context.Context, id string) (*domain.Decision, err
 
 // CreateDecision delegates the creation of a proposed decision record to the
 // model context.
+// @implements(REV-ADR-001#56d5add5)
 func (a *App) CreateDecision(ctx context.Context, in domain.CreateDecisionInput) (*domain.Decision, error) {
 	kind := strings.ToLower(in.Kind)
 	if kind != "adr" && kind != "tdr" {
@@ -51,6 +52,7 @@ func (a *App) CreateDecision(ctx context.Context, in domain.CreateDecisionInput)
 
 // AcceptDecision records a human acceptance of a decision record. When the
 // record declares supersedes, the older record becomes superseded.
+// @implements(REV-ADR-002#172af9d1)
 func (a *App) AcceptDecision(ctx context.Context, id string) (*domain.Decision, error) {
 	ref, err := a.load(ctx)
 	if err != nil {

@@ -12,6 +12,7 @@ type PathStep struct {
 type LinkGraph map[string][]Link
 
 // BuildLinkGraph builds a graph from the rules of the referential.
+// @implements(MDL-LINK-001#625278c9)
 func BuildLinkGraph(r *Referential) LinkGraph {
 	g := LinkGraph{}
 	for _, rule := range r.Rules {

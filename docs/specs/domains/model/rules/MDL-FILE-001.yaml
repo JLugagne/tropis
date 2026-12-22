@@ -1,14 +1,15 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: MDL-FILE-001
 domain: model
 title: YAML documents are the single source of truth
-status: draft
-rev: 1
-statement: >-
-  The referential stores each rule as one YAML document in its domain
-  directory. The referential renders all Markdown pages, diagrams and web views
-  from these YAML documents. A human never edits a rendered page by hand.
-terms: [Rule, Domain, Glossary term]
+status: validated
+rev: 2
+validated_hash: 1ee50090
+glossary_hash: 38d63b16
+statement: The referential stores each rule as one YAML document in its domain directory. The referential renders all Markdown pages, diagrams and web views from these YAML documents. A human never edits a rendered page by hand.
+terms:
+  - Rule
+  - Domain
+  - Glossary term
 invariants:
   - id: MDL-FILE-001.I1
     text: Each rule YAML file contains one rule document only.
@@ -28,5 +29,7 @@ errors:
     when: A rule YAML file contains an unknown field.
     response: check fails against the JSON schema. The error gives the field location.
 links:
-  - { type: relates_to, target: MDL-ID-001 }
-  - { type: relates_to, target: ADR-0001 }
+  - type: relates_to
+    target: MDL-ID-001
+  - type: relates_to
+    target: ADR-0001

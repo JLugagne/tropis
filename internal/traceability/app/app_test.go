@@ -128,6 +128,7 @@ func findIssue(report *domain.Report, kind, doc, unit string) *domain.Issue {
 	return nil
 }
 
+// @test(TRC-COV-001.S1#2ca4a82a)
 func TestVerifyCleanRepositoryOK(t *testing.T) {
 	snap := &modelport.Snapshot{
 		Config: baseConfig(),
@@ -166,6 +167,7 @@ func TestVerifyCleanRepositoryOK(t *testing.T) {
 	}
 }
 
+// @test(TRC-COV-001.S2#ec1b1318)
 func TestVerifyMissingImplementation(t *testing.T) {
 	snap := &modelport.Snapshot{Config: baseConfig(), Rules: []modelport.RuleView{rule()}}
 	report := verifyApp(t, snap, nil, nil)
@@ -181,6 +183,7 @@ func TestVerifyMissingImplementation(t *testing.T) {
 	}
 }
 
+// @test(TRC-COV-001.S7#7ec8c75a, TRC-COV-002.S5#525b657e)
 func TestVerifyTraceableFalseHasNoMissing(t *testing.T) {
 	r := rule(invariant("I1", i1Hash), scenario("S1", s1Hash), errorUnit("E1", e1Hash))
 	r.Traceable = false
@@ -194,6 +197,7 @@ func TestVerifyTraceableFalseHasNoMissing(t *testing.T) {
 	}
 }
 
+// @test(TRC-COV-002.S1#318f8c76)
 func TestVerifyMissingExplicitUnitKind(t *testing.T) {
 	snap := &modelport.Snapshot{
 		Config: baseConfig(),
@@ -217,6 +221,7 @@ func TestVerifyMissingExplicitUnitKind(t *testing.T) {
 	}
 }
 
+// @test(TRC-COV-002.S2#bea66589)
 func TestVerifyDefaultAnyMode(t *testing.T) {
 	snap := &modelport.Snapshot{
 		Config: baseConfig(),
@@ -257,6 +262,7 @@ func TestVerifyDefaultAllMode(t *testing.T) {
 	}
 }
 
+// @test(TRC-COV-002.E1#0de394e2)
 func TestVerifyDefaultAnyModeMissingRow(t *testing.T) {
 	snap := &modelport.Snapshot{
 		Config: baseConfig(),
@@ -278,6 +284,7 @@ func TestVerifyDefaultAnyModeMissingRow(t *testing.T) {
 	}
 }
 
+// @test(TRC-STALE-001.E1#4d67b5e8)
 func TestVerifyStaleTag(t *testing.T) {
 	snap := &modelport.Snapshot{
 		Config: baseConfig(),
@@ -298,7 +305,7 @@ func TestVerifyStaleTag(t *testing.T) {
 	if row.OldHash != "00000000" || row.CurrentHash != s1Hash {
 		t.Fatalf("hashes = %q -> %q", row.OldHash, row.CurrentHash)
 	}
-	if len(row.Locations) != 1 || row.Locations[0].Line != 7 {
+	if len(row.Locations) != 1 || row.Locations[0].File != "src/service.go" || row.Locations[0].Line != 7 {
 		t.Fatalf("locations = %+v", row.Locations)
 	}
 	if report.StaleCount != 1 {
@@ -306,6 +313,7 @@ func TestVerifyStaleTag(t *testing.T) {
 	}
 }
 
+// @test(TRC-STALE-001.S1#fcdaab1b)
 func TestVerifyStaleSiblingOnlyInvalidatesThatUnit(t *testing.T) {
 	snap := &modelport.Snapshot{
 		Config: baseConfig(),
@@ -319,6 +327,10 @@ func TestVerifyStaleSiblingOnlyInvalidatesThatUnit(t *testing.T) {
 	report := verifyApp(t, snap, tags, nil)
 	if report.OK {
 		t.Fatal("report must fail")
+	}
+	impl := findRow(report, "SHR-ACL-012", "", "implements")
+	if impl == nil || impl.Status != domain.StatusOK {
+		t.Fatalf("implements row = %+v", impl)
 	}
 	s1 := findRow(report, "SHR-ACL-012", "S1", "test")
 	if s1 == nil || s1.Status != domain.StatusOK {
@@ -350,6 +362,7 @@ func TestVerifyFreshSiblingWithStaleTagEmitsStaleIssue(t *testing.T) {
 	}
 }
 
+// @test(TRC-ORPHAN-001.S1#7a1bc2c5, TRC-ORPHAN-001.S2#5e9b9f7b, TRC-ORPHAN-001.E1#5d34b86a)
 func TestVerifyOrphanDocumentAndUnit(t *testing.T) {
 	snap := &modelport.Snapshot{
 		Config: baseConfig(),
@@ -369,15 +382,16 @@ func TestVerifyOrphanDocumentAndUnit(t *testing.T) {
 		t.Fatalf("OrphanCount = %d, want 2", report.OrphanCount)
 	}
 	docIssue := findIssue(report, "orphan", "UNK-XX-999", "S1")
-	if docIssue == nil || docIssue.Line != 3 {
+	if docIssue == nil || docIssue.File != "src/service.go" || docIssue.Line != 3 || docIssue.Target != "UNK-XX-999.S1" {
 		t.Fatalf("orphan doc issue = %+v", docIssue)
 	}
 	unitIssue := findIssue(report, "orphan", "SHR-ACL-012", "S9")
-	if unitIssue == nil || unitIssue.Line != 4 || !strings.Contains(unitIssue.Message, "unknown unit") {
+	if unitIssue == nil || unitIssue.File != "src/service.go" || unitIssue.Line != 4 || unitIssue.Target != "SHR-ACL-012.S9" || !strings.Contains(unitIssue.Message, "unknown unit") {
 		t.Fatalf("orphan unit issue = %+v", unitIssue)
 	}
 }
 
+// @test(TRC-COV-001.S6#0bf7989c, TRC-ORPHAN-001.S3#24c6f2fa)
 func TestVerifyDeprecatedRuleIssue(t *testing.T) {
 	r := rule(scenario("S1", s1Hash))
 	r.Status = "deprecated"
@@ -399,6 +413,7 @@ func TestVerifyDeprecatedRuleIssue(t *testing.T) {
 	}
 }
 
+// @test(TRC-COV-001.S3#54cf2730)
 func TestVerifyIngressRequiredImplementationMissing(t *testing.T) {
 	snap := &modelport.Snapshot{
 		Config: baseConfig(),
@@ -503,6 +518,7 @@ func TestVerifyTagsWithoutHashSatisfyCoverage(t *testing.T) {
 	}
 }
 
+// @test(TRC-TAG-001.S5#1fee991a, TRC-TAG-001.E1#280e558a)
 func TestVerifyMalformedTagIssue(t *testing.T) {
 	snap := &modelport.Snapshot{Config: baseConfig(), Rules: []modelport.RuleView{rule()}}
 	malformed := []domain.MalformedTag{
@@ -748,5 +764,122 @@ func TestAckIngressDocumentTag(t *testing.T) {
 	}
 	if string(*written) != want {
 		t.Fatalf("written = %q, want %q", string(*written), want)
+	}
+}
+
+// @test(TRC-COV-001.S4#9e4b43bf)
+func TestVerifyStaleImplementationTag(t *testing.T) {
+	snap := &modelport.Snapshot{
+		Config: baseConfig(),
+		Rules:  []modelport.RuleView{rule()},
+	}
+	tags := []domain.Tag{
+		tag("implements", "SHR-ACL-012", "00000000", 12),
+	}
+	report := verifyApp(t, snap, tags, nil)
+	if report.OK {
+		t.Fatal("report must fail on stale implementation tag")
+	}
+	row := findRow(report, "SHR-ACL-012", "", "implements")
+	if row == nil || row.Status != domain.StatusStale || !row.Required {
+		t.Fatalf("implementation row = %+v", row)
+	}
+	if row.OldHash != "00000000" || row.CurrentHash != ruleHash {
+		t.Fatalf("hashes = %q -> %q, want 00000000 -> %q", row.OldHash, row.CurrentHash, ruleHash)
+	}
+	if report.StaleCount != 1 {
+		t.Fatalf("StaleCount = %d, want 1", report.StaleCount)
+	}
+}
+
+// @test(TRC-COV-001.S5#63da6898)
+func TestVerifyRuleImplementationDisabledNoMissing(t *testing.T) {
+	cfg := baseConfig()
+	cfg.RuleImplementation = false
+	snap := &modelport.Snapshot{
+		Config: cfg,
+		Rules:  []modelport.RuleView{rule()},
+	}
+	report := verifyApp(t, snap, nil, nil)
+	if !report.OK {
+		t.Fatalf("report OK = false, docs=%+v issues=%+v", report.Documents, report.Issues)
+	}
+	if report.MissingCount != 0 {
+		t.Fatalf("MissingCount = %d, want 0", report.MissingCount)
+	}
+	if row := findRow(report, "SHR-ACL-012", "", "implements"); row != nil {
+		t.Fatalf("unexpected implements row: %+v", row)
+	}
+}
+
+// @test(TRC-COV-001.E1#9d5bfb5b)
+func TestVerifyMissingImplementationNamesDocument(t *testing.T) {
+	snap := &modelport.Snapshot{
+		Config: baseConfig(),
+		Rules:  []modelport.RuleView{rule()},
+		Ingresses: []modelport.IngressView{
+			{ID: "SHR-IN-001", Kind: "ingress", Status: "validated", Hash: ingressHash, Rules: []string{"SHR-ACL-012"}},
+		},
+	}
+	report := verifyApp(t, snap, nil, nil)
+	if report.OK {
+		t.Fatal("report must fail when rule and required ingress lack implementation tags")
+	}
+	ruleRow := findRow(report, "SHR-ACL-012", "", "implements")
+	if ruleRow == nil || ruleRow.Status != domain.StatusMissing || ruleRow.Document != "SHR-ACL-012" {
+		t.Fatalf("rule missing row = %+v", ruleRow)
+	}
+	ingRow := findRow(report, "SHR-IN-001", "", "implements")
+	if ingRow == nil || ingRow.Status != domain.StatusMissing || ingRow.Document != "SHR-IN-001" {
+		t.Fatalf("ingress missing row = %+v", ingRow)
+	}
+	if report.MissingCount != 2 {
+		t.Fatalf("MissingCount = %d, want 2", report.MissingCount)
+	}
+}
+
+// @test(TRC-COV-002.S3#cf1e23f1)
+func TestVerifyDefaultAllModeErrorCaseMissingIntegration(t *testing.T) {
+	cfg := baseConfig()
+	cfg.VerifyMode = "all"
+	snap := &modelport.Snapshot{
+		Config: cfg,
+		Rules:  []modelport.RuleView{rule(errorUnit("E1", e1Hash))},
+	}
+	tags := []domain.Tag{
+		tag("implements", "SHR-ACL-012", ruleHash, 1),
+		tag("test", "SHR-ACL-012.E1", e1Hash, 2),
+	}
+	report := verifyApp(t, snap, tags, nil)
+	if report.OK {
+		t.Fatal("report must fail when integration tag is missing in all mode")
+	}
+	testRow := findRow(report, "SHR-ACL-012", "E1", "test")
+	if testRow == nil || testRow.Status != domain.StatusOK {
+		t.Fatalf("test row = %+v", testRow)
+	}
+	intRow := findRow(report, "SHR-ACL-012", "E1", "integration")
+	if intRow == nil || intRow.Status != domain.StatusMissing || !intRow.Required {
+		t.Fatalf("integration row = %+v", intRow)
+	}
+}
+
+// @test(TRC-COV-002.S4#62b60388)
+func TestVerifyRuleTagDoesNotSatisfyErrorUnitVerify(t *testing.T) {
+	snap := &modelport.Snapshot{
+		Config: baseConfig(),
+		Rules:  []modelport.RuleView{rule(errorUnit("E1", e1Hash, "integration"))},
+	}
+	tags := []domain.Tag{
+		tag("implements", "SHR-ACL-012", ruleHash, 1),
+		tag("test", "SHR-ACL-012", ruleHash, 2),
+	}
+	report := verifyApp(t, snap, tags, nil)
+	if report.OK {
+		t.Fatal("report must fail when only a parent rule tag exists")
+	}
+	intRow := findRow(report, "SHR-ACL-012", "E1", "integration")
+	if intRow == nil || intRow.Status != domain.StatusMissing || !intRow.Required {
+		t.Fatalf("E1 integration row = %+v", intRow)
 	}
 }

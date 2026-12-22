@@ -29,6 +29,7 @@ func (a *App) ListComments(ctx context.Context, filter domain.CommentFilter) ([]
 }
 
 // AddComment creates an open comment on an existing document or file.
+// @implements(REV-CMT-001#d8095482)
 func (a *App) AddComment(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error) {
 	if in.Target == "" || in.Target == "file:" {
 		return nil, domain.ErrEmptyTarget

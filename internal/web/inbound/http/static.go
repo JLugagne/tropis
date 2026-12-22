@@ -7,6 +7,7 @@ import (
 	"github.com/JLugagne/tropis/internal/pkg/httpjson"
 )
 
+// @implements(WEB-IN-001#1db05e70)
 func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	data, err := fs.ReadFile(s.assets, "index.html")
 	if err != nil {
@@ -25,8 +26,10 @@ func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	switch name {
 	case "styles.css":
 		contentType = "text/css; charset=utf-8"
-	case "app.js":
+	case "app.js", "mermaid.min.js":
 		contentType = "text/javascript; charset=utf-8"
+	case "favicon.svg":
+		contentType = "image/svg+xml"
 	default:
 		httpjson.Error(w, r, http.StatusNotFound, "NOT_FOUND", "asset not found")
 		return

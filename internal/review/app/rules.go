@@ -9,6 +9,7 @@ import (
 
 // ValidateRule records a human validation of a rule with the current semantic
 // and glossary hashes. It refuses a deprecated rule.
+// @implements(MDL-VAL-001#10788e10)
 func (a *App) ValidateRule(ctx context.Context, id string) (*domain.RuleReview, error) {
 	ref, err := a.load(ctx)
 	if err != nil {
@@ -30,6 +31,7 @@ func (a *App) ValidateRule(ctx context.Context, id string) (*domain.RuleReview, 
 
 // RejectRule reopens a rule for review, removes its validation hashes and
 // records the reason as an open human comment.
+// @implements(REV-CMT-002#fe8f3381)
 func (a *App) RejectRule(ctx context.Context, id, reason string) (*domain.RuleReview, error) {
 	if strings.TrimSpace(reason) == "" {
 		return nil, domain.ErrReasonRequired

@@ -1,31 +1,24 @@
-# yaml-language-server: $schema=../schema/decision.json
 id: ADR-0004
 kind: adr
 title: The single binary embeds the web interface with no build step
-status: proposed
+status: accepted
 date: "2026-12-21"
-rev: 1
-context: >-
-  Humans need a dynamic interface to review rules, inbox items, decision
-  records, comments and verification results. A Node.js requirement and a
-  frontend pipeline make installation complex. Such a pipeline can also drift
-  from the CLI release.
-decision: >-
-  Serve a single-page application and its static assets from files in the Go
-  binary. Back the interface with a JSON HTTP API under /api. Use plain
-  JavaScript and CSS with no CDN at runtime. Read the repository from disk on
-  demand.
-consequences: >-
-  tropis serve works offline and ships with the CLI binary. The frontend stays
-  small and has no framework. The code changes the DOM directly. The API
-  contract can support a larger frontend later.
+rev: 2
+validated_hash: 4c7beb8c
+context: Humans need a dynamic interface to review rules, inbox items, decision records, comments and verification results. A Node.js requirement and a frontend pipeline make installation complex. Such a pipeline can also drift from the CLI release.
+decision: Serve a single-page application and its static assets from files in the Go binary. Back the interface with a JSON HTTP API under /api. Use plain JavaScript and CSS with no CDN at runtime. Read the repository from disk on demand.
+consequences: tropis serve works offline and ships with the CLI binary. The frontend stays small and has no framework. The code changes the DOM directly. The API contract can support a larger frontend later.
 alternatives:
   - option: A React or Svelte single-page application with a Node.js build
     reason: It adds a toolchain and build output to a Go CLI repository.
   - option: Server-rendered HTML forms only
     reason: It is simpler but weaker for live filters, comments and validation flows.
 links:
-  - { type: relates_to, target: WEB-SRV-001 }
-  - { type: relates_to, target: WEB-API-001 }
-  - { type: relates_to, target: WEB-SEC-001 }
-  - { type: relates_to, target: ADR-0001 }
+  - type: relates_to
+    target: WEB-SRV-001
+  - type: relates_to
+    target: WEB-API-001
+  - type: relates_to
+    target: WEB-SEC-001
+  - type: relates_to
+    target: ADR-0001

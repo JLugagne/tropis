@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/web/domain"
@@ -12,6 +13,7 @@ import (
 	"github.com/JLugagne/tropis/internal/web/domain/traceport/traceporttest"
 )
 
+// @test(WEB-RULE-001.S2#b47ccde2)
 func TestValidateRule(t *testing.T) {
 	ctx := context.Background()
 	model := &modelporttest.MockModel{
@@ -51,6 +53,7 @@ func TestValidateRule(t *testing.T) {
 	}
 }
 
+// @test(WEB-RULE-001.E2#0d91a355)
 func TestValidateRuleErrorDoesNotLoadDetail(t *testing.T) {
 	review := &reviewporttest.MockReview{
 		ValidateRuleFn: func(ctx context.Context, id string) (*domain.RuleReview, error) {
@@ -65,6 +68,7 @@ func TestValidateRuleErrorDoesNotLoadDetail(t *testing.T) {
 	}
 }
 
+// @test(WEB-RULE-001.S3#f14a9d65, WEB-RULE-001.E1#f3698e65)
 func TestRejectRule(t *testing.T) {
 	ctx := context.Background()
 	model := &modelporttest.MockModel{
@@ -123,6 +127,7 @@ func decisionMocks(t *testing.T, decision domain.Decision) (*reviewporttest.Mock
 	return review, &traceporttest.MockVerify{}
 }
 
+// @test(WEB-ADR-001.S1#a282eb36, WEB-ADR-001.S2#f3e5ee50)
 func TestDecisionCommands(t *testing.T) {
 	ctx := context.Background()
 
@@ -156,12 +161,15 @@ func TestDecisionCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AcceptDecision: %v", err)
 	}
-	if !gotAccepted.Fresh || gotAccepted.Status != "accepted" {
+	if !gotAccepted.Fresh || gotAccepted.Status != "accepted" || gotAccepted.ValidatedHash != "h7" {
 		t.Fatalf("accepted = %+v", gotAccepted)
 	}
 
 	rejected := domain.Decision{ID: "ADR-0007", Status: "rejected"}
 	review, trace = decisionMocks(t, rejected)
+	review.ListCommentsFn = func(ctx context.Context, filter domain.CommentFilter) ([]domain.Comment, error) {
+		return []domain.Comment{{ID: "CMT-0001", Target: "ADR-0007", Author: "human", Text: "No.", Status: "open"}}, nil
+	}
 	review.RejectDecisionFn = func(ctx context.Context, id, reason string) (*domain.Decision, error) {
 		if id != "ADR-0007" || reason != "No." {
 			t.Fatalf("RejectDecision args = %q %q", id, reason)
@@ -173,14 +181,23 @@ func TestDecisionCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RejectDecision: %v", err)
 	}
-	if gotRejected.Status != "rejected" || gotRejected.Fresh {
+	if gotRejected.Status != "rejected" || gotRejected.Fresh || len(gotRejected.Comments) != 1 || gotRejected.Comments[0].Text != "No." || gotRejected.Comments[0].Status != "open" {
 		t.Fatalf("rejected = %+v", gotRejected)
 	}
 }
 
+// @test(WEB-INB-001.S2#e607f0d0, WEB-INB-001.S3#9af7bebf, WEB-INB-001.S4#b7a1036d)
 func TestInboxCommandDefaults(t *testing.T) {
 	ctx := context.Background()
 	item := &domain.InboxItem{ID: "INB-0005", Kind: "question", Status: "open", Target: []string{"X-A-001"}, OpenedBy: "human", AssignedTo: "human"}
+	answeredItem := &domain.InboxItem{
+		ID: "INB-0005", Kind: "question", Status: "answered", Target: []string{"X-A-001"},
+		Thread: []domain.ThreadEntry{{By: "human", Text: "Q"}, {By: "human", Text: "reply"}},
+	}
+	resolvedItem := &domain.InboxItem{
+		ID: "INB-0005", Kind: "question", Status: "resolved", Target: []string{"X-A-001"},
+		Resolution: &domain.Resolution{Action: "rule_updated", Ref: "X-A-001"},
+	}
 	review := &reviewporttest.MockReview{
 		OpenInboxFn: func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
 			if in.OpenedBy != "human" || in.AssignedTo != "human" {
@@ -195,13 +212,13 @@ func TestInboxCommandDefaults(t *testing.T) {
 			if id != "INB-0005" || in.By != "human" || in.Text != "reply" {
 				t.Fatalf("ReplyInbox args = %q %+v", id, in)
 			}
-			return item, nil
+			return answeredItem, nil
 		},
 		ResolveInboxFn: func(ctx context.Context, id string, in domain.ResolveInboxInput) (*domain.InboxItem, error) {
-			if id != "INB-0005" || in.By != "human" || in.Action != "none" {
+			if id != "INB-0005" || in.By != "human" || in.Action != "rule_updated" || in.Ref != "X-A-001" {
 				t.Fatalf("ResolveInbox args = %q %+v", id, in)
 			}
-			return item, nil
+			return resolvedItem, nil
 		},
 		WontfixInboxFn: func(ctx context.Context, id string, in domain.WontfixInboxInput) (*domain.InboxItem, error) {
 			if id != "INB-0005" || in.By != "human" || in.Text != "reason" {
@@ -218,50 +235,67 @@ func TestInboxCommandDefaults(t *testing.T) {
 	if err != nil || opened.ID != "INB-0005" {
 		t.Fatalf("OpenInbox = %+v, %v", opened, err)
 	}
-	if _, err := a.ReplyInbox(ctx, "INB-0005", domain.ReplyInboxInput{Text: "reply"}); err != nil {
-		t.Fatalf("ReplyInbox: %v", err)
+	replied, err := a.ReplyInbox(ctx, "INB-0005", domain.ReplyInboxInput{Text: "reply"})
+	if err != nil || replied.Status != "answered" || len(replied.Thread) != 2 {
+		t.Fatalf("ReplyInbox = %+v, %v", replied, err)
 	}
-	if _, err := a.ResolveInbox(ctx, "INB-0005", domain.ResolveInboxInput{Action: "none"}); err != nil {
-		t.Fatalf("ResolveInbox: %v", err)
+	resolved, err := a.ResolveInbox(ctx, "INB-0005", domain.ResolveInboxInput{Action: "rule_updated", Ref: "X-A-001"})
+	if err != nil || resolved.Status != "resolved" || resolved.Resolution == nil || resolved.Resolution.Action != "rule_updated" || resolved.Resolution.Ref != "X-A-001" {
+		t.Fatalf("ResolveInbox = %+v, %v", resolved, err)
 	}
 	if _, err := a.WontfixInbox(ctx, "INB-0005", domain.WontfixInboxInput{Text: "reason"}); err != nil {
 		t.Fatalf("WontfixInbox: %v", err)
 	}
 }
 
+// @test(WEB-CMT-001.S1#8669b770, WEB-CMT-001.S2#851c9fe7, WEB-CMT-001.S3#c2c77cf1, WEB-CMT-001.S4#f5432174)
 func TestCommentCommandDefaults(t *testing.T) {
 	ctx := context.Background()
 	comment := &domain.Comment{ID: "CMT-0005", Target: "X-A-001", Author: "human", Text: "note", Status: "open"}
+	repliedComment := &domain.Comment{
+		ID: "CMT-0005", Target: "X-A-001", Author: "human", Text: "note", Status: "open",
+		Replies: []domain.CommentReply{{By: "human", Text: "reply"}},
+	}
+	resolvedComment := &domain.Comment{
+		ID: "CMT-0005", Target: "X-A-001", Author: "human", Text: "note", Status: "resolved",
+		Replies: []domain.CommentReply{{By: "human", Text: "reply"}, {By: "human", Text: "final"}},
+	}
 	review := &reviewporttest.MockReview{
 		AddCommentFn: func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error) {
-			if in.Author != "human" || in.Target != "X-A-001" || in.Text != "note" {
+			if in.Author != "human" || (in.Target != "X-A-001" && in.Target != "ADR-0007") || in.Text != "note" {
 				t.Fatalf("AddComment input = %+v", in)
 			}
-			return comment, nil
+			return &domain.Comment{ID: "CMT-0005", Target: in.Target, Author: in.Author, Text: in.Text, Status: "open"}, nil
 		},
 		ReplyCommentFn: func(ctx context.Context, id string, in domain.ReplyCommentInput) (*domain.Comment, error) {
 			if id != "CMT-0005" || in.By != "human" || in.Text != "reply" {
 				t.Fatalf("ReplyComment args = %q %+v", id, in)
 			}
-			return comment, nil
+			return repliedComment, nil
 		},
 		ResolveCommentFn: func(ctx context.Context, id string, in domain.ResolveCommentInput) (*domain.Comment, error) {
 			if id != "CMT-0005" || in.By != "human" || in.Text != "final" {
 				t.Fatalf("ResolveComment args = %q %+v", id, in)
 			}
-			return comment, nil
+			return resolvedComment, nil
 		},
 	}
 	a := newApp(&modelporttest.MockModel{}, review, &traceporttest.MockVerify{}, &filestoretest.MockFileStore{})
 	created, err := a.AddComment(ctx, domain.AddCommentInput{Target: "X-A-001", Text: "note"})
-	if err != nil || created.ID != "CMT-0005" {
+	if err != nil || created.ID != "CMT-0005" || created.Status != "open" || created.Target != "X-A-001" {
 		t.Fatalf("AddComment = %+v, %v", created, err)
 	}
-	if _, err := a.ReplyComment(ctx, "CMT-0005", domain.ReplyCommentInput{Text: "reply"}); err != nil {
-		t.Fatalf("ReplyComment: %v", err)
+	replied, err := a.ReplyComment(ctx, "CMT-0005", domain.ReplyCommentInput{Text: "reply"})
+	if err != nil || len(replied.Replies) != 1 || replied.Replies[0].Text != "reply" {
+		t.Fatalf("ReplyComment = %+v, %v", replied, err)
 	}
-	if _, err := a.ResolveComment(ctx, "CMT-0005", domain.ResolveCommentInput{Text: "final"}); err != nil {
-		t.Fatalf("ResolveComment: %v", err)
+	resolved, err := a.ResolveComment(ctx, "CMT-0005", domain.ResolveCommentInput{Text: "final"})
+	if err != nil || resolved.Status != "resolved" || resolved.Text != "note" {
+		t.Fatalf("ResolveComment = %+v, %v", resolved, err)
+	}
+	adrComment, err := a.AddComment(ctx, domain.AddCommentInput{Target: "ADR-0007", Text: "note"})
+	if err != nil || adrComment.Target != "ADR-0007" || adrComment.Status != "open" {
+		t.Fatalf("AddComment decision = %+v, %v", adrComment, err)
 	}
 
 	review.AddCommentFn = func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error) {
@@ -272,5 +306,76 @@ func TestCommentCommandDefaults(t *testing.T) {
 	}
 	if _, err := a.AddComment(ctx, domain.AddCommentInput{Target: "X-A-001", Author: "agent", Text: "note"}); err != nil {
 		t.Fatalf("AddComment agent: %v", err)
+	}
+}
+
+// @test(WEB-SEC-001.S3#1579e397)
+func TestConcurrentMutationsAreSerialized(t *testing.T) {
+	ctx := context.Background()
+	startedFirst := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	inFlight := 0
+	var replies []string
+	var stateMu sync.Mutex
+
+	review := &reviewporttest.MockReview{
+		ReplyCommentFn: func(ctx context.Context, id string, in domain.ReplyCommentInput) (*domain.Comment, error) {
+			stateMu.Lock()
+			inFlight++
+			if inFlight > 1 {
+				stateMu.Unlock()
+				t.Errorf("concurrent mutation overlapped while App.mu should serialize it")
+				return nil, errors.New("overlap")
+			}
+			stateMu.Unlock()
+
+			if in.Text == "first" {
+				close(startedFirst)
+				<-releaseFirst
+			}
+
+			stateMu.Lock()
+			replies = append(replies, in.Text)
+			snapshot := make([]domain.CommentReply, len(replies))
+			for i, r := range replies {
+				snapshot[i] = domain.CommentReply{By: in.By, Text: r}
+			}
+			inFlight--
+			stateMu.Unlock()
+
+			return &domain.Comment{ID: id, Target: "X-A-001", Status: "open", Replies: snapshot}, nil
+		},
+	}
+
+	a := newApp(&modelporttest.MockModel{}, review, &traceporttest.MockVerify{}, &filestoretest.MockFileStore{})
+	var wg sync.WaitGroup
+	var firstRes, secondRes *domain.Comment
+	var firstErr, secondErr error
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		firstRes, firstErr = a.ReplyComment(ctx, "CMT-0001", domain.ReplyCommentInput{Text: "first"})
+	}()
+
+	<-startedFirst
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		secondRes, secondErr = a.ReplyComment(ctx, "CMT-0001", domain.ReplyCommentInput{Text: "second"})
+	}()
+
+	close(releaseFirst)
+	wg.Wait()
+
+	if firstErr != nil || secondErr != nil {
+		t.Fatalf("errors: first=%v second=%v", firstErr, secondErr)
+	}
+	if len(firstRes.Replies) != 1 || firstRes.Replies[0].Text != "first" {
+		t.Fatalf("first result = %+v", firstRes)
+	}
+	if len(secondRes.Replies) != 2 || secondRes.Replies[0].Text != "first" || secondRes.Replies[1].Text != "second" {
+		t.Fatalf("second result did not see first write: %+v", secondRes)
 	}
 }

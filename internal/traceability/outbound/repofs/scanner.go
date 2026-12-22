@@ -29,6 +29,7 @@ type scanner struct {
 }
 
 // NewScanner returns a repository scanner rooted at repoRoot.
+// @implements(TRC-SCAN-001#65215392)
 func NewScanner(repoRoot string) sourcescan.Scanner {
 	return &scanner{root: repoRoot}
 }

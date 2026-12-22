@@ -21,6 +21,7 @@ type server struct {
 }
 
 // SetupRouter mounts the API and the embedded UI with the security policy cfg.
+// @implements(WEB-API-001#3bbead9a, WEB-IN-002#81d39d18)
 func SetupRouter(app App, assets fs.FS, cfg domain.SecurityConfig) nethttp.Handler {
 	s := &server{app: app, assets: assets}
 	mux := nethttp.NewServeMux()
@@ -28,6 +29,8 @@ func SetupRouter(app App, assets fs.FS, cfg domain.SecurityConfig) nethttp.Handl
 	mux.HandleFunc("GET /assets/{name}", s.handleAsset)
 
 	mux.HandleFunc("GET /api/overview", s.handleOverview)
+	mux.HandleFunc("GET /api/domains", s.handleListDomains)
+	mux.HandleFunc("GET /api/domains/{name}", s.handleGetDomain)
 	mux.HandleFunc("GET /api/rules", s.handleListRules)
 	mux.HandleFunc("GET /api/rules/{id}", s.handleGetRule)
 	mux.HandleFunc("POST /api/rules/{id}/validate", s.handleValidateRule)
@@ -58,6 +61,7 @@ func SetupRouter(app App, assets fs.FS, cfg domain.SecurityConfig) nethttp.Handl
 	mux.HandleFunc("PUT /api/files", s.handleSaveFile)
 
 	mux.HandleFunc("GET /api/verify", s.handleVerify)
+	mux.HandleFunc("GET /api/report", s.handleReport)
 
 	mux.HandleFunc("/", func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		httpjson.Error(w, r, nethttp.StatusNotFound, "NOT_FOUND", "route not found")

@@ -1,23 +1,20 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: WEB-INB-001
 domain: web
 title: The inbox view supports filters, new items, replies and resolutions
-status: draft
-rev: 1
-statement: >-
-  The inbox view lists review inbox items with filters for status, owner and
-  blocking flag. It shows target links, severity, evidence, options, decision
-  and the full thread. A human can open a new item, reply, resolve or close an
-  item as wontfix.
-terms: [UI view, Review action, Inbox item]
+status: validated
+rev: 2
+validated_hash: 6272bdd2
+glossary_hash: b09e9e31
+statement: The inbox view lists review inbox items with filters for status, owner and blocking flag. It shows target links, severity, evidence, options, decision and the full thread. A human can open a new item, reply, resolve or close an item as wontfix.
+terms:
+  - UI view
+  - Review action
+  - Inbox item
 invariants:
   - id: WEB-INB-001.I1
     text: The inbox list has filters by status, assigned owner and blocking flag.
   - id: WEB-INB-001.I2
-    text: >-
-      An item detail shows targets as links, severity, evidence, options,
-      decision, all thread entries in order and the resolution when it exists.
-      It gives reply, resolve, wontfix and open actions.
+    text: An item detail shows targets as links, severity, evidence, options, decision, all thread entries in order and the resolution when it exists. It gives reply, resolve, wontfix and open actions.
   - id: WEB-INB-001.I3
     text: Each open or answered blocking item has a visible mark in the list and on each target document view.
 scenarios:
@@ -45,7 +42,11 @@ errors:
     when: A resolve action has no action value.
     response: The form stops submission and shows a message that an action is required.
 links:
-  - { type: depends_on, target: REV-INB-002 }
-  - { type: depends_on, target: REV-INB-004 }
-  - { type: depends_on, target: WEB-API-001 }
-  - { type: relates_to, target: CLI-INBOX-001 }
+  - type: depends_on
+    target: REV-INB-002
+  - type: depends_on
+    target: REV-INB-004
+  - type: depends_on
+    target: WEB-API-001
+  - type: relates_to
+    target: CLI-INBOX-001

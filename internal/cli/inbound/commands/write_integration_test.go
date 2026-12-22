@@ -50,6 +50,9 @@ func copyRepo(t *testing.T) string {
 	return dst
 }
 
+// @integration(CLI-CMT-001.S1#b9ee1826, CLI-CMT-001.S2#371de24d, CLI-CMT-001.S3#7a6ff9e7)
+// @integration(CLI-INBOX-001.S2#8f3931be, CLI-INBOX-001.S3#903b5312, CLI-INBOX-001.S4#529a20fe)
+// @integration(CLI-VAL-001.S1#76571941, CLI-VAL-001.S4#f554cc54)
 func TestWriteCommandsOnRepositoryCopy(t *testing.T) {
 	root := copyRepo(t)
 	run := newCLIAt(t, root)
@@ -134,15 +137,22 @@ func TestWriteCommandsOnRepositoryCopy(t *testing.T) {
 	if !strings.HasPrefix(comment.ID, "CMT-") || comment.Author != "agent" || comment.Status != "open" || comment.Target != ruleID {
 		t.Fatalf("unexpected comment: %s", out)
 	}
+	if _, err := os.Stat(filepath.Join(root, "docs", "specs", "comments", comment.ID+".yaml")); err != nil {
+		t.Fatalf("comment file not created: %v", err)
+	}
 	code, out, errw = run("comment", "reply", comment.ID, "--by", "human", "--text", "Confirmed.")
 	if code != 0 {
 		t.Fatalf("comment reply exit=%d stderr=%s", code, errw)
 	}
 	var replied struct {
-		Status  string            `json:"status"`
-		Replies []json.RawMessage `json:"replies"`
+		Status  string `json:"status"`
+		Replies []struct {
+			By   string `json:"by"`
+			At   string `json:"at"`
+			Text string `json:"text"`
+		} `json:"replies"`
 	}
-	if err := json.Unmarshal([]byte(out), &replied); err != nil || replied.Status != "open" || len(replied.Replies) != 1 {
+	if err := json.Unmarshal([]byte(out), &replied); err != nil || replied.Status != "open" || len(replied.Replies) != 1 || replied.Replies[0].By != "human" || !strings.HasSuffix(replied.Replies[0].At, "Z") {
 		t.Fatalf("comment reply output: %s (%v)", out, err)
 	}
 	code, out, errw = run("comment", "resolve", comment.ID, "--text", "Done.")
@@ -150,9 +160,10 @@ func TestWriteCommandsOnRepositoryCopy(t *testing.T) {
 		t.Fatalf("comment resolve exit=%d stderr=%s", code, errw)
 	}
 	var resolvedComment struct {
-		Status string `json:"status"`
+		Status  string            `json:"status"`
+		Replies []json.RawMessage `json:"replies"`
 	}
-	if err := json.Unmarshal([]byte(out), &resolvedComment); err != nil || resolvedComment.Status != "resolved" {
+	if err := json.Unmarshal([]byte(out), &resolvedComment); err != nil || resolvedComment.Status != "resolved" || len(resolvedComment.Replies) != 2 {
 		t.Fatalf("comment resolve output: %s", out)
 	}
 
@@ -180,7 +191,7 @@ func TestWriteCommandsOnRepositoryCopy(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &item); err != nil {
 		t.Fatalf("inbox open output: %v", err)
 	}
-	if !strings.HasPrefix(item.ID, "INB-") || item.Status != "open" || item.OpenedBy != "agent" || item.AssignedTo != "human" || item.Blocking || len(item.Thread) != 1 {
+	if !strings.HasPrefix(item.ID, "INB-") || item.Status != "open" || item.OpenedBy != "agent" || item.AssignedTo != "human" || item.Blocking || len(item.Thread) != 1 || item.Thread[0].By != "agent" {
 		t.Fatalf("unexpected inbox item: %s", out)
 	}
 	code, out, errw = run("inbox", "reply", item.ID, "--by", "human", "--text", "Answer.", "--decision", "A")
@@ -194,7 +205,7 @@ func TestWriteCommandsOnRepositoryCopy(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("inbox resolve exit=%d stderr=%s", code, errw)
 	}
-	if err := json.Unmarshal([]byte(out), &item); err != nil || item.Status != "resolved" || item.Resolution == nil || item.Resolution.Action != "rule_updated" || item.Resolution.Ref != ruleID {
+	if err := json.Unmarshal([]byte(out), &item); err != nil || item.Status != "resolved" || item.Resolution == nil || item.Resolution.Action != "rule_updated" || item.Resolution.Ref != ruleID || len(item.Thread) != 3 {
 		t.Fatalf("inbox resolve output: %s (%v)", out, err)
 	}
 	code, out, errw = run("inbox", "reply", item.ID, "--text", "Again.")
@@ -230,7 +241,18 @@ func TestWriteCommandsOnRepositoryCopy(t *testing.T) {
 		t.Fatalf("expected rejection comment, got %s", out)
 	}
 
-	// validate records hashes and keeps rev stable on repeat
+	// validate records hashes matching tropis hash and keeps rev stable on repeat
+	code, hashOut, errw := run("hash", ruleID)
+	if code != 0 {
+		t.Fatalf("hash exit=%d stderr=%s", code, errw)
+	}
+	var expectedHash struct {
+		Hash         string `json:"hash"`
+		GlossaryHash string `json:"glossary_hash"`
+	}
+	if err := json.Unmarshal([]byte(hashOut), &expectedHash); err != nil {
+		t.Fatalf("hash output: %v", err)
+	}
 	code, out, errw = run("validate", ruleID)
 	if code != 0 {
 		t.Fatalf("validate exit=%d stderr=%s", code, errw)
@@ -244,8 +266,8 @@ func TestWriteCommandsOnRepositoryCopy(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &first); err != nil {
 		t.Fatalf("validate output: %v", err)
 	}
-	if first.Status != "validated" || first.ValidatedHash == "" || first.GlossaryHash == "" {
-		t.Fatalf("unexpected validate output: %s", out)
+	if first.Status != "validated" || first.ValidatedHash != expectedHash.Hash || first.GlossaryHash != expectedHash.GlossaryHash {
+		t.Fatalf("unexpected validate output: %s (expected hashes %+v)", out, expectedHash)
 	}
 	code, out, errw = run("validate", ruleID)
 	if code != 0 {

@@ -13,6 +13,7 @@ type Queries interface {
 	Check(ctx context.Context) (*domain.CheckReport, error)
 	Ready(ctx context.Context, id string) (*domain.ReadyReport, error)
 	Verify(ctx context.Context) (*domain.VerifyReport, error)
+	Report(ctx context.Context, id string) (*domain.MappingReport, error)
 	Hash(ctx context.Context, id string) (*domain.HashView, error)
 	InboxList(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error)
 	InboxShow(ctx context.Context, id string) (*domain.InboxItem, error)

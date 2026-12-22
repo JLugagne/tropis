@@ -26,6 +26,7 @@ var (
 )
 
 // ParseRuleID validates a rule identifier.
+// @implements(MDL-ID-001#9d6484bd)
 func ParseRuleID(raw string) (RuleID, error) {
 	if !ruleIDRe.MatchString(raw) {
 		return "", ErrInvalidID

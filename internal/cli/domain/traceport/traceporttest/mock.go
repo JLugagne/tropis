@@ -10,6 +10,7 @@ import (
 
 type MockTrace struct {
 	VerifyFn func(ctx context.Context) (*domain.VerifyReport, error)
+	ReportFn func(ctx context.Context, id string) (*domain.MappingReport, error)
 	AckFn    func(ctx context.Context, target, file string) (*domain.AckResult, error)
 }
 
@@ -20,6 +21,13 @@ func (m *MockTrace) Verify(ctx context.Context) (*domain.VerifyReport, error) {
 		panic("MockTrace.VerifyFn not set")
 	}
 	return m.VerifyFn(ctx)
+}
+
+func (m *MockTrace) Report(ctx context.Context, id string) (*domain.MappingReport, error) {
+	if m.ReportFn == nil {
+		panic("MockTrace.ReportFn not set")
+	}
+	return m.ReportFn(ctx, id)
 }
 
 func (m *MockTrace) Ack(ctx context.Context, target, file string) (*domain.AckResult, error) {

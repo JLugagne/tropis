@@ -1,34 +1,28 @@
-# yaml-language-server: $schema=../schema/decision.json
 id: TDR-0002
 kind: tdr
 title: CLI command taxonomy, output conventions and repository discovery
-status: proposed
+status: accepted
 date: "2026-12-21"
-rev: 1
-context: >-
-  Agents consume command output mechanically, and humans read it in a terminal.
-  Commands must also find the configuration file when a user starts them in a
-  subdirectory.
-decision: >-
-  Provide the subcommands init, describe, check, ready, verify, hash, validate,
-  reject, ack, sync, new, inbox, comment, skill and serve. Find .tropis.yaml by a
-  walk up from the current directory. An optional --repo flag overrides the
-  result. Print compact JSON by default and Markdown with --format md, except
-  describe, which defaults to Markdown. Exit 0 on success, 1 on a failed check
-  or operation, and 2 on bad usage.
-consequences: >-
-  Scripts can parse stable JSON without an adapter. Humans can request readable
-  Markdown. New subcommands can extend the command surface. Current field names
-  and exit meanings must stay the same.
+rev: 2
+validated_hash: 0e64710f
+context: Agents consume command output mechanically, and humans read it in a terminal. Commands must also find the configuration file when a user starts them in a subdirectory.
+decision: Provide the subcommands init, describe, check, ready, verify, hash, validate, reject, ack, sync, new, inbox, comment, skill and serve. Find .tropis.yaml by a walk up from the current directory. An optional --repo flag overrides the result. Print compact JSON by default and Markdown with --format md, except describe, which defaults to Markdown. Exit 0 on success, 1 on a failed check or operation, and 2 on bad usage.
+consequences: Scripts can parse stable JSON without an adapter. Humans can request readable Markdown. New subcommands can extend the command surface. Current field names and exit meanings must stay the same.
 alternatives:
   - option: Human-readable output by default with a --json flag
     reason: Each agent prompt and integration must remember the flag.
   - option: Always Markdown output
     reason: Automation cannot parse it reliably and scripts cannot diff it easily.
 links:
-  - { type: relates_to, target: CLI-OUT-001 }
-  - { type: relates_to, target: CLI-CHK-001 }
-  - { type: relates_to, target: CLI-DESC-001 }
-  - { type: relates_to, target: CLI-HASH-001 }
-  - { type: relates_to, target: CLI-SYNC-001 }
-  - { type: relates_to, target: CLI-CMT-001 }
+  - type: relates_to
+    target: CLI-OUT-001
+  - type: relates_to
+    target: CLI-CHK-001
+  - type: relates_to
+    target: CLI-DESC-001
+  - type: relates_to
+    target: CLI-HASH-001
+  - type: relates_to
+    target: CLI-SYNC-001
+  - type: relates_to
+    target: CLI-CMT-001

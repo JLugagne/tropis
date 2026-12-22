@@ -1,5 +1,6 @@
 // Package atomicfile provides confined path resolution and atomic file
 // writes. It contains no business logic.
+// @implements(CLI-SAFE-001#065a5225)
 package atomicfile
 
 import (

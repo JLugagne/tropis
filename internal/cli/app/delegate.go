@@ -22,6 +22,10 @@ func (a *App) Verify(ctx context.Context) (*domain.VerifyReport, error) {
 	return a.trace.Verify(ctx)
 }
 
+func (a *App) Report(ctx context.Context, id string) (*domain.MappingReport, error) {
+	return a.trace.Report(ctx, id)
+}
+
 func (a *App) Hash(ctx context.Context, id string) (*domain.HashView, error) {
 	return a.model.Hash(ctx, id)
 }

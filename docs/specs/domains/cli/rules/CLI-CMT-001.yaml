@@ -1,34 +1,24 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: CLI-CMT-001
 domain: cli
 title: The comment subcommands list, add, reply to and resolve comments
-status: draft
-rev: 1
-statement: >-
-  The comment command has list, add, reply and resolve subcommands. These
-  subcommands manage review comments on documents and tropis files from the
-  terminal. The CLI assigns comment identifiers and UTC timestamps so callers
-  never edit mechanical fields by hand.
-terms: [Subcommand, Report format, Identifier]
+status: validated
+rev: 2
+validated_hash: ee8bec9b
+glossary_hash: 9f5505d5
+statement: The comment command has list, add, reply and resolve subcommands. These subcommands manage review comments on documents and tropis files from the terminal. The CLI assigns comment identifiers and UTC timestamps so callers never edit mechanical fields by hand.
+terms:
+  - Subcommand
+  - Report format
+  - Identifier
 invariants:
   - id: CLI-CMT-001.I1
-    text: >-
-      comment list filters by target and status. It prints compact JSON by
-      default and Markdown with --format md.
+    text: comment list filters by target and status. It prints compact JSON by default and Markdown with --format md.
   - id: CLI-CMT-001.I2
-    text: >-
-      comment add creates a comment file with the next CMT-NNNN identifier,
-      UTC timestamp and status open. It validates the target against documents
-      that exist or file:PATH inside the repository root.
+    text: comment add creates a comment file with the next CMT-NNNN identifier, UTC timestamp and status open. It validates the target against documents that exist or file:PATH inside the repository root.
   - id: CLI-CMT-001.I3
-    text: >-
-      comment reply appends a timestamped reply entry. comment resolve sets
-      status to resolved and can append a final reply. Both commands accept
-      `--by human|agent` and default to `human`.
+    text: comment reply appends a timestamped reply entry. comment resolve sets status to resolved and can append a final reply. Both commands accept `--by human|agent` and default to `human`.
   - id: CLI-CMT-001.I4
-    text: >-
-      Callers never supply identifiers or timestamps. An unknown comment
-      identifier, unknown target or empty text fails without a file change.
+    text: Callers never supply identifiers or timestamps. An unknown comment identifier, unknown target or empty text fails without a file change.
 scenarios:
   - id: CLI-CMT-001.S1
     given: Rule MDL-HASH-001 exists in the referential.
@@ -53,7 +43,11 @@ errors:
     when: The comment identifier does not exist.
     response: Exit code 1 with a diagnostic on standard error and no file change.
 links:
-  - { type: depends_on, target: REV-CMT-001 }
-  - { type: depends_on, target: CLI-SAFE-001 }
-  - { type: depends_on, target: CLI-OUT-001 }
-  - { type: relates_to, target: WEB-CMT-001 }
+  - type: depends_on
+    target: REV-CMT-001
+  - type: depends_on
+    target: CLI-SAFE-001
+  - type: depends_on
+    target: CLI-OUT-001
+  - type: relates_to
+    target: WEB-CMT-001

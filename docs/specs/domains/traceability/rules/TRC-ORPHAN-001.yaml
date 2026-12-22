@@ -1,15 +1,15 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: TRC-ORPHAN-001
 domain: traceability
 title: Tags that name unknown documents or units are orphan errors
-status: draft
-rev: 1
-statement: >-
-  A verification tag is an orphan tag when its document identifier names no rule
-  or ingress point in the referential. A tag is also an orphan tag when its unit
-  suffix does not exist in the target document. A verification tag on a
-  deprecated rule also fails verify.
-terms: [Orphan tag, Verification tag, Verification unit]
+status: validated
+rev: 2
+validated_hash: 42d00cae
+glossary_hash: 6185ea12
+statement: A verification tag is an orphan tag when its document identifier names no rule or ingress point in the referential. A tag is also an orphan tag when its unit suffix does not exist in the target document. A verification tag on a deprecated rule also fails verify.
+terms:
+  - Orphan tag
+  - Verification tag
+  - Verification unit
 invariants:
   - id: TRC-ORPHAN-001.I1
     text: A tag whose document identifier names no rule and no ingress point is an orphan tag.
@@ -35,5 +35,7 @@ errors:
     when: A verification tag names a document or unit that does not exist.
     response: verify fails with the file, the line and the unknown target.
 links:
-  - { type: depends_on, target: TRC-TAG-001 }
-  - { type: depends_on, target: MDL-ID-001 }
+  - type: depends_on
+    target: TRC-TAG-001
+  - type: depends_on
+    target: MDL-ID-001

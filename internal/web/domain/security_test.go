@@ -8,6 +8,7 @@ import (
 	"github.com/JLugagne/tropis/internal/web/domain"
 )
 
+// @test(WEB-SEC-001.S4#1e31075d)
 func TestResolveSecurityDefaultLoopbackGeneratesToken(t *testing.T) {
 	cfg, err := domain.ResolveSecurity("", "")
 	if err != nil {
@@ -40,6 +41,7 @@ func TestResolveSecurityDefaultLoopbackGeneratesToken(t *testing.T) {
 	}
 }
 
+// @test(WEB-SEC-001.E4#ed588548)
 func TestResolveSecurityNonLoopbackRequiresToken(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:8080", "192.168.1.5:9000", ":8080"} {
 		if _, err := domain.ResolveSecurity(addr, ""); !errors.Is(err, domain.ErrTokenRequired) {
@@ -98,6 +100,41 @@ func TestResolveSecurityLoopbackWithExplicitToken(t *testing.T) {
 func TestResolveSecurityBadAddress(t *testing.T) {
 	if _, err := domain.ResolveSecurity("not-an-address", "token"); err == nil {
 		t.Fatal("ResolveSecurity bad address error = nil, want error")
+	}
+}
+
+// @test(WEB-SRV-001.S4#9c9a76dc)
+func TestResolveSecurityNoTokenLoopback(t *testing.T) {
+	cfg, err := domain.ResolveSecurityWithOptions("", "", true)
+	if err != nil {
+		t.Fatalf("ResolveSecurityWithOptions default loopback --no-token: %v", err)
+	}
+	if cfg.Addr != "127.0.0.1:8080" {
+		t.Fatalf("Addr = %q, want 127.0.0.1:8080", cfg.Addr)
+	}
+	if !cfg.Loopback {
+		t.Fatal("Loopback = false, want true")
+	}
+	if !cfg.DisableReviewAuth {
+		t.Fatal("DisableReviewAuth = false, want true")
+	}
+	if cfg.RequireAllAuth {
+		t.Fatal("RequireAllAuth = true, want false")
+	}
+	if cfg.ReviewToken != "" {
+		t.Fatalf("ReviewToken = %q, want empty", cfg.ReviewToken)
+	}
+}
+
+// @test(WEB-SRV-001.E2#1caac327, WEB-SEC-001.E4#ed588548)
+func TestResolveSecurityNoTokenRejectsNonLoopbackAndConflict(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:8080", "192.168.1.5:9000", ":8080"} {
+		if _, err := domain.ResolveSecurityWithOptions(addr, "", true); !errors.Is(err, domain.ErrNoTokenNonLoopback) {
+			t.Errorf("ResolveSecurityWithOptions(%q, \"\", true) error = %v, want ErrNoTokenNonLoopback", addr, err)
+		}
+	}
+	if _, err := domain.ResolveSecurityWithOptions("127.0.0.1:8080", "secret", true); !errors.Is(err, domain.ErrTokenConflict) {
+		t.Errorf("ResolveSecurityWithOptions conflict error = %v, want ErrTokenConflict", err)
 	}
 }
 

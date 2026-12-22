@@ -119,12 +119,113 @@ type IngressView struct {
 	SemanticHash  string
 }
 
+// DomainDef is the metadata and glossary of one bounded domain.
+type DomainDef struct {
+	Domain      string
+	Prefix      string
+	Title       string
+	Description string
+	DependsOn   []string
+	Glossary    []Term
+}
+
 // Snapshot is the model view of the specification repository.
 type Snapshot struct {
-	Config    Config
-	Domains   []string
-	Rules     []RuleView
-	Ingresses []IngressView
+	Config     Config
+	Domains    []string
+	DomainDefs []DomainDef
+	Rules      []RuleView
+	Ingresses  []IngressView
+}
+
+// DomainSummary is the list item of a bounded domain.
+type DomainSummary struct {
+	Domain          string
+	Prefix          string
+	Title           string
+	Description     string
+	DependsOn       []string
+	DependedBy      []string
+	GlossaryCount   int
+	RulesTotal      int
+	RulesValidated  int
+	RulesDraft      int
+	RulesDeprecated int
+	IngressCount    int
+}
+
+// DomainRuleLink represents a directed link from a rule in a domain.
+type DomainRuleLink struct {
+	From string
+	Type string
+	To   string
+}
+
+// DomainDetail is the full detail view of a bounded domain.
+type DomainDetail struct {
+	Domain      string
+	Prefix      string
+	Title       string
+	Description string
+	DependsOn   []string
+	DependedBy  []string
+	Glossary    []Term
+	Rules       []RuleSummary
+	RuleLinks   []DomainRuleLink
+	Ingresses   []IngressSummary
+}
+
+// TagUsage is one verification tag resolved to a document or verification unit.
+type TagUsage struct {
+	Kind        string
+	File        string
+	Line        int
+	Status      string
+	Hash        string
+	CurrentHash string
+}
+
+// UnitMapping is one verification unit and the tags that target it.
+type UnitMapping struct {
+	ID          string
+	Suffix      string
+	Kind        string
+	Description string
+	Verify      []string
+	Hash        string
+	Tags        []TagUsage
+}
+
+// RuleMapping is one rule with its ingress points, implementation tags and units.
+type RuleMapping struct {
+	ID        string
+	Domain    string
+	Title     string
+	Status    string
+	Rev       int
+	Traceable bool
+	Hash      string
+	Ingresses []string
+	Tags      []TagUsage
+	Units     []UnitMapping
+}
+
+// IngressMapping is one ingress point with the tags that target it.
+type IngressMapping struct {
+	ID          string
+	IngressKind string
+	Operation   string
+	Actor       string
+	Status      string
+	Hash        string
+	Rules       []string
+	Tags        []TagUsage
+}
+
+// MappingReport lists every rule and ingress point with its tag locations.
+type MappingReport struct {
+	Rules     []RuleMapping
+	Ingresses []IngressMapping
 }
 
 // ---- read views ----

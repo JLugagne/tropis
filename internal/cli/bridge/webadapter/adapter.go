@@ -23,6 +23,7 @@ func (a *adapter) Serve(ctx context.Context, in clidom.ServeInput) error {
 	return a.server.Serve(ctx, webdom.ServeInput{
 		Addr:    in.Addr,
 		Token:   in.Token,
+		NoToken: in.NoToken,
 		OnReady: in.OnReady,
 	})
 }

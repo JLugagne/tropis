@@ -1,20 +1,19 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: TRC-STALE-001
 domain: traceability
 title: Tags with an old hash are stale and fail verification
-status: draft
-rev: 1
-statement: >-
-  A verification tag with a hash is fresh only while the hash equals the
-  current semantic hash of the target. A mismatch makes the tag stale. A stale
-  tag fails verify.
-terms: [Stale tag, Tag hash, Verification tag, Coverage]
+status: validated
+rev: 2
+validated_hash: 47fe1473
+glossary_hash: 46e63bf9
+statement: A verification tag with a hash is fresh only while the hash equals the current semantic hash of the target. A mismatch makes the tag stale. A stale tag fails verify.
+terms:
+  - Stale tag
+  - Tag hash
+  - Verification tag
+  - Coverage
 invariants:
   - id: TRC-STALE-001.I1
-    text: >-
-      The tool compares a document tag hash with the semantic hash of the target
-      rule or ingress. It compares a unit tag hash with the unit hash of that
-      invariant, scenario or error.
+    text: The tool compares a document tag hash with the semantic hash of the target rule or ingress. It compares a unit tag hash with the unit hash of that invariant, scenario or error.
   - id: TRC-STALE-001.I2
     text: A stale tag is reported with its file, line, old hash and current hash. It fails verify.
   - id: TRC-STALE-001.I3
@@ -37,7 +36,11 @@ errors:
     when: A verification tag hash differs from the current semantic hash of its target.
     response: verify fails with a STALE entry. The entry gives the old hash, the current hash and the location.
 links:
-  - { type: depends_on, target: MDL-HASH-001 }
-  - { type: depends_on, target: MDL-HASH-002 }
-  - { type: depends_on, target: MDL-ING-001 }
-  - { type: relates_to, target: CLI-ACK-001 }
+  - type: depends_on
+    target: MDL-HASH-001
+  - type: depends_on
+    target: MDL-HASH-002
+  - type: depends_on
+    target: MDL-ING-001
+  - type: relates_to
+    target: CLI-ACK-001

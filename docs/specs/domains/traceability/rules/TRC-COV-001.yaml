@@ -1,34 +1,28 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: TRC-COV-001
 domain: traceability
 title: Validated rules and their ingress points need an implementation tag
-status: draft
-rev: 1
-statement: >-
-  Each validated rule that is not deprecated must have an implementation tag
-  when `defaults.rule_implementation` is true and the rule does not set
-  `traceable: false`. An ingress point must have an implementation tag when all
-  its rules are validated. Tags on draft rules stay optional. Tags on
-  deprecated rules fail verify.
-terms: [Coverage, Implementation tag, Verification tag, Tag hash]
+status: validated
+rev: 2
+validated_hash: fb965151
+glossary_hash: c415ac9b
+statement: 'Each validated rule that is not deprecated must have an implementation tag when `defaults.rule_implementation` is true and the rule does not set `traceable: false`. An ingress point must have an implementation tag when all its rules are validated. Tags on draft rules stay optional. Tags on deprecated rules fail verify.'
+terms:
+  - Coverage
+  - Implementation tag
+  - Verification tag
+  - Tag hash
 invariants:
   - id: TRC-COV-001.I1
-    text: >-
-      When `defaults.rule_implementation` is true (the default) and `traceable`
-      is not false, each validated non-deprecated rule has at least one
-      implementation tag. When either setting is false, rule implementation
-      tags are optional.
+    text: When `defaults.rule_implementation` is true (the default) and `traceable` is not false, each validated non-deprecated rule has at least one implementation tag. When either setting is false, rule implementation tags are optional.
   - id: TRC-COV-001.I2
     text: Each ingress point whose rules are all validated has at least one implementation tag for the ingress identifier.
   - id: TRC-COV-001.I3
     text: When an implementation tag has a tag hash, the hash equals the current semantic hash of the target document.
   - id: TRC-COV-001.I4
-    text: >-
-      Tags on draft rules are tolerated and checked for freshness when they have
-      a tag hash. Tags on deprecated rules fail verify.
+    text: Tags on draft rules are tolerated and checked for freshness when they have a tag hash. Tags on deprecated rules fail verify.
 scenarios:
   - id: TRC-COV-001.S1
-    given: "A validated rule and a comment `// @implements(MDL-ID-001#3fa9c1d2)` with the current hash."
+    given: A validated rule and a comment `// @implements(MDL-ID-001#3fa9c1d2)` with the current hash.
     when: verify runs.
     then: The implementation coverage for the rule is ok.
   - id: TRC-COV-001.S2
@@ -52,7 +46,7 @@ scenarios:
     when: verify runs.
     then: verify fails and reports the tag on the deprecated rule.
   - id: TRC-COV-001.S7
-    given: "A validated process rule sets `traceable: false` and has no implementation tag."
+    given: 'A validated process rule sets `traceable: false` and has no implementation tag.'
     when: verify runs with `defaults.rule_implementation` true.
     then: verify reports no MISSING implementation gap for the rule.
 errors:
@@ -60,8 +54,13 @@ errors:
     when: A validated rule or a required ingress point has no implementation tag.
     response: verify fails with a MISSING coverage entry that names the document.
 links:
-  - { type: depends_on, target: MDL-ING-001 }
-  - { type: depends_on, target: TRC-TAG-001 }
-  - { type: relates_to, target: TRC-COV-002 }
-  - { type: relates_to, target: TRC-STALE-001 }
-  - { type: relates_to, target: TRC-REPORT-001 }
+  - type: depends_on
+    target: MDL-ING-001
+  - type: depends_on
+    target: TRC-TAG-001
+  - type: relates_to
+    target: TRC-COV-002
+  - type: relates_to
+    target: TRC-STALE-001
+  - type: relates_to
+    target: TRC-REPORT-001

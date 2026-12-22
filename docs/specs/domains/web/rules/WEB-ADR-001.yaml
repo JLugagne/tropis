@@ -1,24 +1,22 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: WEB-ADR-001
 domain: web
 title: A human reviews, accepts and rejects decision records in the Web UI
-status: draft
-rev: 1
-statement: >-
-  The decisions view lists ADRs and TDRs with kind, status, revision and
-  freshness. It shows each record with its context, decision, consequences,
-  alternatives, links and comments. A human can accept or reject a record, and
-  a rejection needs a reason.
-terms: [UI view, Review action, Decision record]
+status: validated
+rev: 2
+validated_hash: 84aede7e
+glossary_hash: 29d947dd
+statement: The decisions view lists ADRs and TDRs with kind, status, revision and freshness. It shows each record with its context, decision, consequences, alternatives, links and comments. A human can accept or reject a record, and a rejection needs a reason.
+terms:
+  - UI view
+  - Review action
+  - Decision record
 invariants:
   - id: WEB-ADR-001.I1
     text: The decisions list shows identifier, kind, title, status, revision and whether validated_hash matches the current semantic hash.
   - id: WEB-ADR-001.I2
     text: The detail view shows context, decision, consequences, alternatives, links and the comment thread.
   - id: WEB-ADR-001.I3
-    text: >-
-      Accept and reject actions need confirmation and send the terminal review
-      token. The reject action needs a non-empty reason.
+    text: Accept and reject actions need human confirmation. They send the terminal review token unless the loopback server runs with `--no-token`. The reject action needs a non-empty reason.
 scenarios:
   - id: WEB-ADR-001.S1
     given: A proposed ADR in the decisions view.
@@ -40,7 +38,11 @@ errors:
     when: A human sends a reject action with no reason.
     response: The form stops submission and shows a message that a reason is required.
 links:
-  - { type: relates_to, target: REV-ADR-001 }
-  - { type: relates_to, target: REV-ADR-002 }
-  - { type: relates_to, target: WEB-API-001 }
-  - { type: relates_to, target: WEB-CMT-001 }
+  - type: relates_to
+    target: REV-ADR-001
+  - type: relates_to
+    target: REV-ADR-002
+  - type: relates_to
+    target: WEB-API-001
+  - type: relates_to
+    target: WEB-CMT-001

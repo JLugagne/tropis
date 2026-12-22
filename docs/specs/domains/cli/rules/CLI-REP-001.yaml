@@ -1,0 +1,50 @@
+id: CLI-REP-001
+domain: cli
+title: The report command lists rules, units, ingress points and tag locations
+status: validated
+rev: 2
+validated_hash: 20f4fc3e
+glossary_hash: 2accf535
+statement: The report command lists each rule with its invariants, scenarios and error cases. It also lists each ingress point. Each entry gives the status, the hash and the verification tag locations. With an identifier, `report <id>` lists one rule or one ingress point.
+terms:
+  - Subcommand
+  - Report format
+  - Exit code
+invariants:
+  - id: CLI-REP-001.I1
+    text: The report lists each rule with its domain, title, status, revision, traceability flag, hash and units. Each unit gives its kind, description, hash and verification tags.
+  - id: CLI-REP-001.I2
+    text: Each tag entry gives the tag kind, the file, the line and the status ok or STALE. A tag with a hash that differs from the current hash is STALE. Each stale tag entry gives the tag hash and the current hash.
+  - id: CLI-REP-001.I3
+    text: The report lists each ingress point with its kind, operation, actor, status, rules and tags. Each rule gives the ingress points that apply it.
+  - id: CLI-REP-001.I4
+    text: With an identifier, report lists only that rule or ingress point. An unknown identifier exits 1 with a diagnostic on standard error.
+  - id: CLI-REP-001.I5
+    text: The report outputs compact JSON by default. --format md selects Markdown. report exits 0 on success.
+scenarios:
+  - id: CLI-REP-001.S1
+    given: A rule has an implementation tag with the current hash and a scenario tag with an old hash.
+    when: tropis report runs.
+    then: The report shows the rule with its tag location and the scenario as STALE.
+  - id: CLI-REP-001.S2
+    given: A rule and an ingress point exist in the referential.
+    when: tropis report MDL-HASH-001 runs.
+    then: The report lists only the rule MDL-HASH-001. It lists no ingress point.
+  - id: CLI-REP-001.S3
+    given: A user gives --format md.
+    when: tropis report runs.
+    then: The report is Markdown. It shows each rule, each unit, each ingress point and each tag location.
+errors:
+  - id: CLI-REP-001.E1
+    when: The repository has no readable configuration file.
+    response: report fails with exit code 1 and a diagnostic on standard error.
+  - id: CLI-REP-001.E2
+    when: The given identifier does not exist.
+    response: The command exits 1 with a diagnostic on standard error.
+links:
+  - type: depends_on
+    target: TRC-MAP-001
+  - type: relates_to
+    target: CLI-OUT-001
+  - type: relates_to
+    target: TRC-REPORT-001

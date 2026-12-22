@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tropis-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/tropis-logo-light.svg">
+    <img alt="tropis (τρόπις) — a business rule referential for humans and agents" src="docs/assets/tropis-logo-light.svg" width="320">
+  </picture>
+</p>
+
 # tropis - a business rule referential for humans and agents
 
 `tropis` is a versioned specification referential in the repository. The
@@ -404,6 +412,7 @@ tropis describe <id>                       # Markdown view of a rule (terms, lin
 tropis check                               # schema + references + glossary + hash consistency
 tropis ready [<id>]                        # tropis readiness for one rule and its dependencies, or all rules
 tropis verify                              # traceability report: ok / STALE / MISSING / UNKNOWN
+tropis report [<id>]                       # rules, units, ingress points and their tag locations
 tropis hash <id>                           # current semantic hash and unit hashes
 tropis validate <id>                       # human validation: status, validated_hash, glossary_hash, rev
 tropis reject <id> --reason <text>         # reopen review and record a comment with the reason
@@ -418,7 +427,7 @@ tropis inbox open|reply|resolve|wontfix ...
 tropis comment list|add|reply|resolve ...
 tropis skill                               # print the embedded agent skill
 tropis skill --install [--path dir] [--force]
-tropis serve [--addr 127.0.0.1:8080] [--token <secret>]  # local HTTP server and dynamic web interface
+tropis serve [--addr 127.0.0.1:8080] [--token <secret> | --no-token]  # local HTTP server and dynamic web interface
 ```
 
 `tropis validate`, `tropis reject` and `tropis serve` are human acts. Agent
@@ -436,11 +445,16 @@ Document writes stay inside the tropis root. Each write is atomic.
 (`additionalProperties: false`). It verifies identifiers, domain ownership,
 glossary terms, link targets, ingress authorization, inbox and comment targets,
 decision supersedes references and `validated_hash` and `glossary_hash`
-consistency. It does not scan source code.
+consistency. It does not scan source code. When an active rule is not
+validated, `tropis check` adds a non-fatal warning (`NO_VALIDATED_RULES` or
+`DRAFT_RULES`) and still exits 0 if no error exists.
 
 `tropis verify` scans verification tags. It reports `ok`, `STALE`, `MISSING` or
 `UNKNOWN` for each document and each unit, with tag locations. It exits 0 only
-when no stale, missing, orphan or malformed tag remains. `tropis ready` does not
+when no stale, missing, orphan or malformed tag remains. `tropis report` lists
+every rule with its invariants, scenarios and error cases, each ingress point
+and each tag location. With an identifier, it lists only that document. Use
+`tropis report --format md` for a readable map of the referential. `tropis ready` does not
 run `tropis verify`. With an identifier, it checks that rule and each rule
 reached through `depends_on` links. Without an identifier, it checks each
 active rule and each decision record. Each rule in scope must be validated,
@@ -478,9 +492,12 @@ package manager, script or network access. The skill gives these rules:
 ## Web interface
 
 `tropis serve` starts a local HTTP server. It binds to `127.0.0.1:8080` by default.
-Review mutations (`validate`, `reject`, `accept`) always require a Bearer token
-printed only in the terminal of `tropis serve`, even on loopback. A non-loopback
-`--addr` requires `--token` at start and a Bearer token on every mutation. The binary embeds a dynamic single-page
+Review mutations (`validate`, `reject`, `accept`) require a Bearer token
+printed only in the terminal of `tropis serve` by default, even on loopback.
+On loopback only, `--no-token` disables the review token while keeping Host,
+Origin and JSON Content-Type checks active. A non-loopback `--addr` requires
+`--token` at start, refuses `--no-token`, and requires a Bearer token on every
+mutation. The binary embeds a dynamic single-page
 interface and a JSON API. The interface needs no build step, no CDN and no
 network access. The server reads the repository from disk on demand. It
 resolves symbolic links and confines reads to non-excluded paths in the

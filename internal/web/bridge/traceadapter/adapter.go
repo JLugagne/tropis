@@ -87,6 +87,75 @@ func (a *Adapter) Verify(ctx context.Context) (*domain.VerificationReport, error
 	return out, nil
 }
 
+// Report returns the implementation and test tag mapping report.
+func (a *Adapter) Report(ctx context.Context, id string) (*domain.MappingReport, error) {
+	rep, err := a.queries.Report(ctx, id)
+	if err != nil {
+		return nil, translateError(err)
+	}
+	out := &domain.MappingReport{
+		Rules:     make([]domain.RuleMapping, 0, len(rep.Rules)),
+		Ingresses: make([]domain.IngressMapping, 0, len(rep.Ingresses)),
+	}
+	for _, r := range rep.Rules {
+		units := make([]domain.UnitMapping, 0, len(r.Units))
+		for _, u := range r.Units {
+			units = append(units, domain.UnitMapping{
+				ID:          u.ID,
+				Suffix:      u.Suffix,
+				Kind:        u.Kind,
+				Description: u.Description,
+				Verify:      append([]string(nil), u.Verify...),
+				Hash:        u.Hash,
+				Tags:        convertTagUsages(u.Tags),
+			})
+		}
+		out.Rules = append(out.Rules, domain.RuleMapping{
+			ID:        r.ID,
+			Domain:    r.Domain,
+			Title:     r.Title,
+			Status:    r.Status,
+			Rev:       r.Rev,
+			Traceable: r.Traceable,
+			Hash:      r.Hash,
+			Ingresses: append([]string(nil), r.Ingresses...),
+			Tags:      convertTagUsages(r.Tags),
+			Units:     units,
+		})
+	}
+	for _, ing := range rep.Ingresses {
+		out.Ingresses = append(out.Ingresses, domain.IngressMapping{
+			ID:          ing.ID,
+			IngressKind: ing.IngressKind,
+			Operation:   ing.Operation,
+			Actor:       ing.Actor,
+			Status:      ing.Status,
+			Hash:        ing.Hash,
+			Rules:       append([]string(nil), ing.Rules...),
+			Tags:        convertTagUsages(ing.Tags),
+		})
+	}
+	return out, nil
+}
+
+func convertTagUsages(in []tracedomain.TagUsage) []domain.TagUsage {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]domain.TagUsage, 0, len(in))
+	for _, t := range in {
+		out = append(out, domain.TagUsage{
+			Kind:        t.Kind,
+			File:        t.File,
+			Line:        t.Line,
+			Status:      string(t.Status),
+			Hash:        t.Hash,
+			CurrentHash: t.CurrentHash,
+		})
+	}
+	return out
+}
+
 func translateError(err error) error {
 	if err == nil {
 		return nil

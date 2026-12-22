@@ -100,7 +100,7 @@ func (m *Module) Handler() nethttp.Handler {
 
 // Serve starts the local HTTP server and blocks until ctx is cancelled.
 func (m *Module) Serve(ctx context.Context, in domain.ServeInput) error {
-	sec, err := domain.ResolveSecurity(in.Addr, in.Token)
+	sec, err := domain.ResolveSecurityWithOptions(in.Addr, in.Token, in.NoToken)
 	if err != nil {
 		return err
 	}

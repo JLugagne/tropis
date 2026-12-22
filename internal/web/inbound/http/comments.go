@@ -8,6 +8,7 @@ import (
 	v1 "github.com/JLugagne/tropis/pkg/web/http/v1"
 )
 
+// @implements(WEB-CMT-001#ef895f3a)
 func (s *server) handleListComments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	filter := domain.CommentFilter{
@@ -26,6 +27,7 @@ func (s *server) handleListComments(w http.ResponseWriter, r *http.Request) {
 	httpjson.Respond(w, r, http.StatusOK, out)
 }
 
+// @implements(WEB-IN-006#99f157ae)
 func (s *server) handleAddComment(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeBody[v1.CommentCreateRequest](w, r)
 	if !ok {

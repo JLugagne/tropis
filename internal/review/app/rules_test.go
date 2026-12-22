@@ -62,41 +62,53 @@ func TestRejectRuleRequiresReasonAndCreatesComment(t *testing.T) {
 	r.Rev = 3
 	h := newHarness(t, &domain.Referential{Rules: []*domain.RuleState{r}})
 
-	_, err := h.app.RejectRule(context.Background(), "REV-VAL-001", "   ")
-	requireErrorIs(t, err, domain.ErrReasonRequired)
-	if len(h.ruleSaves) != 0 || len(h.commentSaves) != 0 {
-		t.Fatalf("empty reason must not write: rules=%d comments=%d", len(h.ruleSaves), len(h.commentSaves))
-	}
-	if h.ref.RuleByID("REV-VAL-001").Status != domain.RuleStatusValidated {
-		t.Fatalf("rule must stay validated on empty reason")
-	}
+	// @test(REV-CMT-002.S3#cb7f4705)
+	t.Run("empty reason refuses reject and keeps rule unchanged", func(t *testing.T) {
+		_, err := h.app.RejectRule(context.Background(), "REV-VAL-001", "   ")
+		requireErrorIs(t, err, domain.ErrReasonRequired)
+		if len(h.ruleSaves) != 0 || len(h.commentSaves) != 0 {
+			t.Fatalf("empty reason must not write: rules=%d comments=%d", len(h.ruleSaves), len(h.commentSaves))
+		}
+		stored := h.ref.RuleByID("REV-VAL-001")
+		if stored.Status != domain.RuleStatusValidated || stored.ValidatedHash != "aaaa1111" || stored.GlossaryHash != "bbbb2222" {
+			t.Fatalf("rule must stay validated on empty reason: %+v", stored)
+		}
+	})
 
-	got, err := h.app.RejectRule(context.Background(), "REV-VAL-001", "Statement is ambiguous.")
-	if err != nil {
-		t.Fatalf("reject: %v", err)
-	}
-	if got.Status != domain.RuleStatusDraft || got.Rev != 3 || got.ValidatedHash != "" || got.GlossaryHash != "" {
-		t.Fatalf("unexpected review after reject: %+v", got)
-	}
-	if len(h.ruleSaves) != 1 || len(h.commentSaves) != 1 {
-		t.Fatalf("expected one rule save and one comment save, got %d/%d", len(h.ruleSaves), len(h.commentSaves))
-	}
-	saved := h.commentSaves[0]
-	if saved.ID != "CMT-0001" || saved.Target != "REV-VAL-001" || saved.Author != domain.AuthorHuman {
-		t.Fatalf("unexpected reject comment: %+v", saved)
-	}
-	if saved.Text != "Statement is ambiguous." || saved.Status != domain.CommentStatusOpen || !saved.At.Equal(fixedNow) {
-		t.Fatalf("unexpected reject comment body: %+v", saved)
-	}
+	// @test(REV-CMT-002.S1#580550aa)
+	t.Run("reject validated rule with reason sets draft clears hashes and opens human comment", func(t *testing.T) {
+		got, err := h.app.RejectRule(context.Background(), "REV-VAL-001", "Statement is ambiguous.")
+		if err != nil {
+			t.Fatalf("reject: %v", err)
+		}
+		if got.Status != domain.RuleStatusDraft || got.Rev != 3 || got.ValidatedHash != "" || got.GlossaryHash != "" {
+			t.Fatalf("unexpected review after reject: %+v", got)
+		}
+		if len(h.ruleSaves) != 1 || len(h.commentSaves) != 1 {
+			t.Fatalf("expected one rule save and one comment save, got %d/%d", len(h.ruleSaves), len(h.commentSaves))
+		}
+		saved := h.commentSaves[0]
+		if saved.ID != "CMT-0001" || saved.Target != "REV-VAL-001" || saved.Author != domain.AuthorHuman {
+			t.Fatalf("unexpected reject comment: %+v", saved)
+		}
+		if saved.Text != "Statement is ambiguous." || saved.Status != domain.CommentStatusOpen || !saved.At.Equal(fixedNow) {
+			t.Fatalf("unexpected reject comment body: %+v", saved)
+		}
+	})
 }
 
+// @test(REV-CMT-002.E1#f9deb261)
 func TestRejectRuleRefusesUnknownAndDeprecated(t *testing.T) {
 	ref := &domain.Referential{Rules: []*domain.RuleState{
 		rule("REV-VAL-001", domain.RuleStatusDeprecated, "", "", "aaaa", "bbbb"),
+		rule("REV-VAL-002", domain.RuleStatusValidated, "aaaa", "bbbb", "aaaa", "bbbb"),
 	}}
 	h := newHarness(t, ref)
 
-	_, err := h.app.RejectRule(context.Background(), "REV-NOPE-001", "reason")
+	_, err := h.app.RejectRule(context.Background(), "REV-VAL-002", "")
+	requireErrorIs(t, err, domain.ErrReasonRequired)
+
+	_, err = h.app.RejectRule(context.Background(), "REV-NOPE-001", "reason")
 	requireErrorIs(t, err, domain.ErrUnknownRule)
 
 	_, err = h.app.RejectRule(context.Background(), "REV-VAL-001", "reason")

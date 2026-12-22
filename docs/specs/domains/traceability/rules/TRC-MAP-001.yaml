@@ -1,0 +1,49 @@
+id: TRC-MAP-001
+domain: traceability
+title: The report maps each rule, unit and ingress point to its verification tags
+status: validated
+rev: 2
+validated_hash: 2dffe180
+glossary_hash: d1ded9f6
+statement: 'The report use case lists each rule and each ingress point with the verification tags that target them. Each tag gives its kind, file, line and hash status. The report includes each rule unit: invariant, scenario and error case.'
+terms:
+  - Verification tag
+  - Verification unit
+  - Tag kind
+  - Tag hash
+  - Stale tag
+invariants:
+  - id: TRC-MAP-001.I1
+    text: The report lists each rule with its domain, title, status, hash, applied ingress points and units. The report lists each ingress point with its kind, operation, actor, status, rules and tags.
+  - id: TRC-MAP-001.I2
+    text: Each tag entry gives the tag kind, file, line, tag hash and status ok or STALE. A tag without a hash has status ok.
+  - id: TRC-MAP-001.I3
+    text: The report sorts rules and ingress points by identifier. Tag entries are sorted by file and line.
+  - id: TRC-MAP-001.I4
+    text: Tags that target an unknown document or unit do not appear in the report. verify reports them as orphan tags.
+scenarios:
+  - id: TRC-MAP-001.S1
+    given: A validated rule has an implementation tag with the current hash and a scenario S1 tag with an old hash.
+    when: The report use case runs.
+    then: The rule shows the implementation tag as ok with its location. Scenario S1 shows the tag as STALE with the old hash and the current hash.
+  - id: TRC-MAP-001.S2
+    given: A draft rule has scenario S1 with a test tag without a hash.
+    when: The report use case runs.
+    then: The report includes the rule and scenario S1. The tag status is ok.
+  - id: TRC-MAP-001.S3
+    given: An ingress point has an implementation tag and a rule reference.
+    when: The report use case runs.
+    then: The report shows the ingress point with the rule reference and the tag location.
+errors:
+  - id: TRC-MAP-001.E1
+    when: The repository has no readable configuration file.
+    response: The report fails with a domain error.
+links:
+  - type: depends_on
+    target: TRC-TAG-001
+  - type: depends_on
+    target: TRC-STALE-001
+  - type: relates_to
+    target: TRC-REPORT-001
+  - type: relates_to
+    target: CLI-REP-001

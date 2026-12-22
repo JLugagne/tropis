@@ -34,6 +34,7 @@ var (
 
 var (
 	ErrRuleNotFound      = Wrap(ErrNotFound, "RULE_NOT_FOUND", "rule does not exist")
+	ErrDomainNotFound    = Wrap(ErrNotFound, "DOMAIN_NOT_FOUND", "domain does not exist")
 	ErrIngressNotFound   = Wrap(ErrNotFound, "INGRESS_NOT_FOUND", "ingress point does not exist")
 	ErrInboxNotFound     = Wrap(ErrNotFound, "INBOX_NOT_FOUND", "inbox item does not exist")
 	ErrDecisionNotFound  = Wrap(ErrNotFound, "DECISION_NOT_FOUND", "decision record does not exist")

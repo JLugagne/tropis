@@ -9,7 +9,8 @@ import (
 	"github.com/JLugagne/tropis/internal/web/domain"
 )
 
-// Verify runs the verification use case and returns its report.
+// Verify runs the verification and implementation mapping use cases.
 type Verify interface {
 	Verify(ctx context.Context) (*domain.VerificationReport, error)
+	Report(ctx context.Context, id string) (*domain.MappingReport, error)
 }

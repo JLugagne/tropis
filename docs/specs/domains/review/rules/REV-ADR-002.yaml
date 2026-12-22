@@ -1,28 +1,25 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: REV-ADR-002
 domain: review
 title: A human accepts or rejects decision records and records can supersede each other
-status: draft
-rev: 1
-statement: >-
-  Only a human accepts or rejects a decision record. Acceptance sets status
-  accepted and validated_hash to the current semantic hash. A rejection sets
-  status rejected and needs a reason comment. A newer record can mark an older
-  record as superseded.
-terms: [Decision record, ADR, TDR, Human review, Review status, Reject action]
+status: validated
+rev: 2
+validated_hash: 172af9d1
+glossary_hash: 4d955681
+statement: Only a human accepts or rejects a decision record. Acceptance sets status accepted and validated_hash to the current semantic hash. A rejection sets status rejected and needs a reason comment. A newer record can mark an older record as superseded.
+terms:
+  - Decision record
+  - ADR
+  - TDR
+  - Human review
+  - Review status
+  - Reject action
 invariants:
   - id: REV-ADR-002.I1
-    text: >-
-      Acceptance of a decision record sets status accepted and validated_hash
-      to the current semantic hash. It increments rev only when the old
-      validated_hash was different.
+    text: Acceptance of a decision record sets status accepted and validated_hash to the current semantic hash. It increments rev only when the old validated_hash was different.
   - id: REV-ADR-002.I2
     text: Rejection of a decision record sets status rejected, removes validated_hash and records an open comment with the required reason.
   - id: REV-ADR-002.I3
-    text: >-
-      A record that lists another record in supersedes needs that older record
-      to exist. Acceptance of the newer record automatically sets the older
-      record status to superseded.
+    text: A record that lists another record in supersedes needs that older record to exist. Acceptance of the newer record automatically sets the older record status to superseded.
 scenarios:
   - id: REV-ADR-002.S1
     given: A human reviewed a proposed ADR.
@@ -31,15 +28,11 @@ scenarios:
   - id: REV-ADR-002.S2
     given: A human refuses a proposed ADR.
     when: The human rejects the ADR with a written reason.
-    then: >-
-      The status becomes rejected. validated_hash is removed and an open human
-      comment carries the reason.
+    then: The status becomes rejected. validated_hash is removed and an open human comment carries the reason.
   - id: REV-ADR-002.S3
     given: A proposed decision record declares supersedes for an accepted ADR.
     when: A human accepts the newer record.
-    then: >-
-      The newer record becomes accepted and the tool automatically sets the
-      older record status to superseded.
+    then: The newer record becomes accepted and the tool automatically sets the older record status to superseded.
 errors:
   - id: REV-ADR-002.E1
     when: A reject action has no reason.
@@ -48,7 +41,11 @@ errors:
     when: A supersedes reference names a decision record that does not exist.
     response: check fails. The error names the record and the unknown target.
 links:
-  - { type: depends_on, target: REV-ADR-001 }
-  - { type: depends_on, target: REV-CMT-002 }
-  - { type: relates_to, target: CLI-VAL-001 }
-  - { type: relates_to, target: WEB-ADR-001 }
+  - type: depends_on
+    target: REV-ADR-001
+  - type: depends_on
+    target: REV-CMT-002
+  - type: relates_to
+    target: CLI-VAL-001
+  - type: relates_to
+    target: WEB-ADR-001

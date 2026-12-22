@@ -1,29 +1,22 @@
-# yaml-language-server: $schema=../schema/decision.json
 id: TDR-0001
 kind: tdr
 title: Go toolchain, YAML v3, JSON Schema v6 and embedded assets
-status: proposed
+status: accepted
 date: "2026-12-21"
-rev: 1
-context: >-
-  The tropis command must be one portable binary with a fast start. It needs
-  a strict YAML parser, JSON Schema validation and embedded web assets. New
-  contributors must also find the code easy to approach.
-decision: >-
-  Implement the CLI and server in Go and ship one binary with the name tropis. Use
-  gopkg.in/yaml.v3 to parse YAML. Use github.com/santhosh-tekuri/jsonschema/v6
-  with golang.org/x/text for JSON Schema validation. Use net/http and go:embed
-  for the web interface. Do not add a JavaScript toolchain to the build.
-consequences: >-
-  Installation is one binary and cross-compilation is simple. Contributors must
-  keep dependencies current and vendor them only when necessary. The JSON Schema
-  draft version is limited to the support in the library.
+rev: 2
+validated_hash: 03d44ccd
+context: The tropis command must be one portable binary with a fast start. It needs a strict YAML parser, JSON Schema validation and embedded web assets. New contributors must also find the code easy to approach.
+decision: Implement the CLI and server in Go and ship one binary with the name tropis. Use gopkg.in/yaml.v3 to parse YAML. Use github.com/santhosh-tekuri/jsonschema/v6 with golang.org/x/text for JSON Schema validation. Use net/http and go:embed for the web interface. Do not add a JavaScript toolchain to the build.
+consequences: Installation is one binary and cross-compilation is simple. Contributors must keep dependencies current and vendor them only when necessary. The JSON Schema draft version is limited to the support in the library.
 alternatives:
   - option: A Node.js or Python CLI
     reason: It needs a language runtime and a separate package for each platform.
   - option: A Rust binary with a separate web frontend build
     reason: It adds build complexity to the initial scope.
 links:
-  - { type: relates_to, target: ADR-0001 }
-  - { type: relates_to, target: ADR-0004 }
-  - { type: relates_to, target: WEB-SRV-001 }
+  - type: relates_to
+    target: ADR-0001
+  - type: relates_to
+    target: ADR-0004
+  - type: relates_to
+    target: WEB-SRV-001

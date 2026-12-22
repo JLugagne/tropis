@@ -40,6 +40,7 @@ func IsCommentLine(line string) bool {
 
 // ParseCommentLine extracts verification tags and malformed targets from one
 // source line. It ignores non-comment lines and undeclared kinds.
+// @implements(TRC-TAG-001#8d31a908)
 func ParseCommentLine(kinds []string, file string, lineNo int, line string) ([]Tag, []MalformedTag) {
 	matches, malformed := ParseCommentLineMatches(kinds, file, lineNo, line)
 	var tags []Tag

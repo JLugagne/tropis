@@ -1,40 +1,27 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: REV-INB-001
 domain: review
 title: Inbox items record open questions and review findings as YAML documents
-status: draft
-rev: 1
-statement: >-
-  An inbox item records a question, a `missing_rule`, a contradiction, a change
-  request or a suspect link. The referential stores each inbox item as one
-  versioned YAML file. An inbox item has a kind, targets, a status, a blocking
-  flag, an owner and a title. It also has optional severity, evidence, options,
-  decision and thread fields.
-terms: [Inbox item, Thread entry]
+status: validated
+rev: 2
+validated_hash: f4862724
+glossary_hash: 9185e89e
+statement: An inbox item records a question, a `missing_rule`, a contradiction, a change request or a suspect link. The referential stores each inbox item as one versioned YAML file. An inbox item has a kind, targets, a status, a blocking flag, an owner and a title. It also has optional severity, evidence, options, decision and thread fields.
+terms:
+  - Inbox item
+  - Thread entry
 invariants:
   - id: REV-INB-001.I1
     text: Each inbox item is one YAML file in the inbox directory. Its identifier matches INB-NNNN.
   - id: REV-INB-001.I2
-    text: >-
-      An inbox item has a kind among question, missing_rule, contradiction,
-      change_request and suspect_link. It has at least one target, a status, a
-      blocking flag, opened_by, assigned_to and a title.
+    text: An inbox item has a kind among question, missing_rule, contradiction, change_request and suspect_link. It has at least one target, a status, a blocking flag, opened_by, assigned_to and a title.
   - id: REV-INB-001.I3
-    text: >-
-      A thread is optional. Each thread entry has an author among human and
-      agent, a timestamp and non-empty text.
+    text: A thread is optional. Each thread entry has an author among human and agent, a timestamp and non-empty text.
   - id: REV-INB-001.I4
-    text: >-
-      Severity is critical, high, medium or low. Evidence is a non-empty list
-      of strings. Options is a non-empty list of option objects.
+    text: Severity is critical, high, medium or low. Evidence is a non-empty list of strings. Options is a non-empty list of option objects.
   - id: REV-INB-001.I5
-    text: >-
-      Each option has an identifier and text. An option can have a consequence
-      and a recommended flag.
+    text: Each option has an identifier and text. An option can have a consequence and a recommended flag.
   - id: REV-INB-001.I6
-    text: >-
-      Decision is null until a human answers. After an answer, decision is a
-      non-empty string.
+    text: Decision is null until a human answers. After an answer, decision is a non-empty string.
 scenarios:
   - id: REV-INB-001.S1
     given: An agent finds a behavior with no rule.
@@ -45,9 +32,7 @@ scenarios:
     when: The check records the problem.
     then: A suspect_link inbox item names the source rule and the absent target.
   - id: REV-INB-001.S3
-    given: >-
-      An inbox item has severity, evidence, options and a null decision, and it
-      has no thread.
+    given: An inbox item has severity, evidence, options and a null decision, and it has no thread.
     when: check runs.
     then: The item is valid against the inbox JSON schema.
   - id: REV-INB-001.S4
@@ -56,15 +41,17 @@ scenarios:
     then: check fails against the inbox JSON schema.
 errors:
   - id: REV-INB-001.E1
-    when: >-
-      An inbox item has no required field or has a bad kind, author, severity,
-      option or decision value.
+    when: An inbox item has no required field or has a bad kind, author, severity, option or decision value.
     response: check fails against the inbox JSON schema.
   - id: REV-INB-001.E2
     when: An inbox target is a document identifier that does not exist.
     response: check fails. The error names the inbox item and the unknown target.
 links:
-  - { type: relates_to, target: MDL-STAT-001 }
-  - { type: relates_to, target: CLI-INBOX-001 }
-  - { type: relates_to, target: REV-INB-002 }
-  - { type: relates_to, target: REV-INB-004 }
+  - type: relates_to
+    target: MDL-STAT-001
+  - type: relates_to
+    target: CLI-INBOX-001
+  - type: relates_to
+    target: REV-INB-002
+  - type: relates_to
+    target: REV-INB-004

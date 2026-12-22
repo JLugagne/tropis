@@ -1,34 +1,22 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: WEB-FILE-001
 domain: web
 title: The file browser shows tropis files and saves edits only after validation
-status: draft
-rev: 1
-statement: >-
-  The file browser lists files in the tropis root and shows their content. A
-  comment on a file uses a file target. A save succeeds only after the
-  repository passes validation. A failed save leaves the original file unchanged.
-terms: [File browser, Mutation, Path confinement]
+status: validated
+rev: 2
+validated_hash: 956065c5
+glossary_hash: 191f379a
+statement: The file browser lists files in the tropis root and shows their content. A comment on a file uses a file target. A save succeeds only after the repository passes validation. A failed save leaves the original file unchanged.
+terms:
+  - File browser
+  - Mutation
+  - Path confinement
 invariants:
   - id: WEB-FILE-001.I1
-    text: >-
-      The file browser lists files in the tropis root with repository-relative
-      paths and shows their content. It also opens non-excluded source files in
-      the repository root in read-only mode when selected from the verification
-      view.
+    text: The file browser lists files in the tropis root with repository-relative paths and shows their content. It also opens non-excluded source files in the repository root in read-only mode when selected from the verification view.
   - id: WEB-FILE-001.I2
-    text: >-
-      A YAML save refuses any direct change to mechanical fields (`id`,
-      `status`, `rev`, `validated_hash`, `glossary_hash`) with HTTP 422. Those
-      fields change only through validate, reject, accept, sync or the server
-      automatic reopen.
+    text: A YAML save refuses any direct change to mechanical fields (`id`, `status`, `rev`, `validated_hash`, `glossary_hash`) with HTTP 422. Those fields change only through validate, reject, accept, sync or the server automatic reopen.
   - id: WEB-FILE-001.I3
-    text: >-
-      A YAML save detects a semantic or glossary hash change on a validated
-      rule or accepted decision. Before the full check, the server sets status
-      to draft or proposed and opens a change_request inbox item. When errors
-      exist, the save fails, the original file stays the same and the response
-      gives the errors.
+    text: A YAML save detects a semantic or glossary hash change on a validated rule or accepted decision. Before the full check, the server sets status to draft or proposed and opens a change_request inbox item. When errors exist, the save fails, the original file stays the same and the response gives the errors.
   - id: WEB-FILE-001.I4
     text: Edits are limited to files in the tropis root. A file comment target is file:PATH with a repository-relative path.
 scenarios:
@@ -60,9 +48,15 @@ errors:
     when: A requested path resolves outside the allowed root.
     response: HTTP 400 or 403 with an error object. The response has no file content.
 links:
-  - { type: depends_on, target: WEB-API-001 }
-  - { type: depends_on, target: WEB-SEC-001 }
-  - { type: depends_on, target: MDL-HASH-003 }
-  - { type: depends_on, target: MDL-HASH-004 }
-  - { type: relates_to, target: REV-CMT-001 }
-  - { type: relates_to, target: REV-ADR-001 }
+  - type: depends_on
+    target: WEB-API-001
+  - type: depends_on
+    target: WEB-SEC-001
+  - type: depends_on
+    target: MDL-HASH-003
+  - type: depends_on
+    target: MDL-HASH-004
+  - type: relates_to
+    target: REV-CMT-001
+  - type: relates_to
+    target: REV-ADR-001

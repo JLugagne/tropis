@@ -1,31 +1,22 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: CLI-NEW-001
 domain: cli
 title: The new command creates schema-valid skeletons with the next free identifier
-status: draft
-rev: 1
-statement: >-
-  The new command creates a schema-valid skeleton for a rule, ingress point or
-  decision record. It assigns the next unused identifier for the domain and
-  kind. It writes the file inside the tropis root and never overwrites a file
-  that exists.
-terms: [Subcommand, Skeleton, Identifier]
+status: validated
+rev: 2
+validated_hash: 1d91eabe
+glossary_hash: c385671c
+statement: The new command creates a schema-valid skeleton for a rule, ingress point or decision record. It assigns the next unused identifier for the domain and kind. It writes the file inside the tropis root and never overwrites a file that exists.
+terms:
+  - Subcommand
+  - Skeleton
+  - Identifier
 invariants:
   - id: CLI-NEW-001.I1
-    text: >-
-      new rule uses the domain prefix and area. It selects the next unused
-      number for that prefix and area and defaults the area to GEN. It writes
-      domains/DOMAIN/rules/ID.yaml with status draft and rev 1.
+    text: new rule uses the domain prefix and area. It selects the next unused number for that prefix and area and defaults the area to GEN. It writes domains/DOMAIN/rules/ID.yaml with status draft and rev 1.
   - id: CLI-NEW-001.I2
-    text: >-
-      new ingress uses the domain prefix and IN, plus the required kind,
-      operation and actor flags. new decision uses ADR or TDR, the next
-      four-digit number and status proposed.
+    text: new ingress uses the domain prefix and IN, plus the required kind, operation and actor flags. new decision uses ADR or TDR, the next four-digit number and status proposed.
   - id: CLI-NEW-001.I3
-    text: >-
-      Each generated skeleton agrees with the JSON schema for its type. A
-      deprecated document keeps its identifier, so the next document never
-      reuses it.
+    text: Each generated skeleton agrees with the JSON schema for its type. A deprecated document keeps its identifier, so the next document never reuses it.
   - id: CLI-NEW-001.I4
     text: The command prints the new identifier and path. It refuses to overwrite a file that exists.
 scenarios:
@@ -56,8 +47,13 @@ errors:
     when: The target file already exists.
     response: Exit code 1 without an overwrite.
 links:
-  - { type: depends_on, target: MDL-ID-001 }
-  - { type: depends_on, target: MDL-DOM-001 }
-  - { type: depends_on, target: MDL-FILE-001 }
-  - { type: depends_on, target: MDL-ING-001 }
-  - { type: depends_on, target: CLI-OUT-001 }
+  - type: depends_on
+    target: MDL-ID-001
+  - type: depends_on
+    target: MDL-DOM-001
+  - type: depends_on
+    target: MDL-FILE-001
+  - type: depends_on
+    target: MDL-ING-001
+  - type: depends_on
+    target: CLI-OUT-001

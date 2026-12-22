@@ -74,10 +74,15 @@ func descriptionToDTO(d *domain.Description) descriptionDTO {
 }
 
 func checkToDTO(r *domain.CheckReport) checkDTO {
-	out := checkDTO{OK: r.OK, Findings: []checkFindingDTO{}}
+	out := checkDTO{OK: r.OK, Findings: []checkFindingDTO{}, Warnings: []checkFindingDTO{}}
 	for _, f := range r.Findings {
 		out.Findings = append(out.Findings, checkFindingDTO{
 			File: f.File, Field: f.Field, Code: f.Code, Message: f.Message,
+		})
+	}
+	for _, w := range r.Warnings {
+		out.Warnings = append(out.Warnings, checkFindingDTO{
+			File: w.File, Field: w.Field, Code: w.Code, Message: w.Message,
 		})
 	}
 	return out
@@ -140,6 +145,49 @@ func verifyToDTO(r *domain.VerifyReport) verifyDTO {
 			Kind: i.Kind, Document: i.Document, Unit: i.Unit, TagKind: i.TagKind,
 			File: i.File, Line: i.Line, Target: i.Target,
 			OldHash: i.OldHash, CurrentHash: i.CurrentHash, Message: i.Message,
+		})
+	}
+	return out
+}
+
+func tagUsagesToDTO(in []domain.TagUsage) []tagUsageDTO {
+	out := make([]tagUsageDTO, 0, len(in))
+	for _, t := range in {
+		out = append(out, tagUsageDTO{
+			Kind: t.Kind, File: t.File, Line: t.Line, Status: t.Status,
+			Hash: t.Hash, CurrentHash: t.CurrentHash,
+		})
+	}
+	return out
+}
+
+func mappingReportToDTO(r *domain.MappingReport) mappingReportDTO {
+	out := mappingReportDTO{
+		Rules:     make([]ruleMappingDTO, 0, len(r.Rules)),
+		Ingresses: make([]ingressMappingDTO, 0, len(r.Ingresses)),
+	}
+	for _, rule := range r.Rules {
+		item := ruleMappingDTO{
+			ID: rule.ID, Domain: rule.Domain, Title: rule.Title, Status: rule.Status,
+			Rev: rule.Rev, Traceable: rule.Traceable, Hash: rule.Hash,
+			Ingresses: stringsOrEmpty(rule.Ingresses),
+			Tags:      tagUsagesToDTO(rule.Tags),
+			Units:     make([]unitMappingDTO, 0, len(rule.Units)),
+		}
+		for _, unit := range rule.Units {
+			item.Units = append(item.Units, unitMappingDTO{
+				ID: unit.ID, Suffix: unit.Suffix, Kind: unit.Kind, Description: unit.Description,
+				Verify: stringsOrEmpty(unit.Verify), Hash: unit.Hash,
+				Tags: tagUsagesToDTO(unit.Tags),
+			})
+		}
+		out.Rules = append(out.Rules, item)
+	}
+	for _, ing := range r.Ingresses {
+		out.Ingresses = append(out.Ingresses, ingressMappingDTO{
+			ID: ing.ID, IngressKind: ing.IngressKind, Operation: ing.Operation, Actor: ing.Actor,
+			Status: ing.Status, Hash: ing.Hash, Rules: stringsOrEmpty(ing.Rules),
+			Tags: tagUsagesToDTO(ing.Tags),
 		})
 	}
 	return out
@@ -331,19 +379,35 @@ func renderDescription(d *domain.Description) string {
 func renderCheck(r *domain.CheckReport) string {
 	var b strings.Builder
 	b.WriteString("# Specification check\n\n")
-	if r.OK {
+	if len(r.Findings) == 0 {
 		b.WriteString("The specification check found no problem.\n")
-		return b.String()
-	}
-	fmt.Fprintf(&b, "The specification check found %d problem(s).\n\n", len(r.Findings))
-	for _, f := range r.Findings {
-		loc := f.File
-		if f.Field != "" {
-			loc += " [" + f.Field + "]"
+	} else {
+		fmt.Fprintf(&b, "The specification check found %d problem(s).\n\n", len(r.Findings))
+		for _, f := range r.Findings {
+			fmt.Fprintf(&b, "- %s\n", checkFindingLine(f))
 		}
-		fmt.Fprintf(&b, "- %s (%s): %s\n", loc, f.Code, f.Message)
+	}
+	if len(r.Warnings) > 0 {
+		b.WriteString("\n## Warnings\n\n")
+		for _, w := range r.Warnings {
+			fmt.Fprintf(&b, "- %s\n", checkFindingLine(w))
+		}
 	}
 	return b.String()
+}
+
+func checkFindingLine(f domain.CheckFinding) string {
+	loc := f.File
+	if f.Field != "" {
+		if loc != "" {
+			loc += " "
+		}
+		loc += "[" + f.Field + "]"
+	}
+	if loc == "" {
+		return fmt.Sprintf("(%s): %s", f.Code, f.Message)
+	}
+	return fmt.Sprintf("%s (%s): %s", loc, f.Code, f.Message)
 }
 
 func renderReady(r *domain.ReadyReport) string {
@@ -403,6 +467,90 @@ func renderVerify(r *domain.VerifyReport) string {
 		}
 	}
 	return b.String()
+}
+
+func renderMappingReport(r *domain.MappingReport) string {
+	var b strings.Builder
+	b.WriteString("# Implementation report\n\n")
+	fmt.Fprintf(&b, "- Rules: %d\n- Ingress points: %d\n", len(r.Rules), len(r.Ingresses))
+	if len(r.Rules) == 0 && len(r.Ingresses) == 0 {
+		b.WriteString("\nNo document.\n")
+		return b.String()
+	}
+	if len(r.Rules) > 0 {
+		b.WriteString("\n## Rules\n")
+		for _, rule := range r.Rules {
+			title := rule.Title
+			if title == "" {
+				title = rule.ID
+			}
+			fmt.Fprintf(&b, "\n### %s — %s\n\n", rule.ID, title)
+			fmt.Fprintf(&b, "- Domain: %s\n", rule.Domain)
+			fmt.Fprintf(&b, "- Status: %s (rev %d)\n", rule.Status, rule.Rev)
+			fmt.Fprintf(&b, "- Traceable: %t\n", rule.Traceable)
+			if len(rule.Ingresses) > 0 {
+				fmt.Fprintf(&b, "- Applied in: %s\n", strings.Join(rule.Ingresses, ", "))
+			} else {
+				b.WriteString("- Applied in: none\n")
+			}
+			writeTagUsage(&b, "- Document tags:", rule.Tags)
+			for _, unit := range rule.Units {
+				fmt.Fprintf(&b, "\n#### %s %s\n\n", unitLabel(unit.Kind), unit.Suffix)
+				fmt.Fprintf(&b, "- ID: %s\n", unit.ID)
+				if unit.Description != "" {
+					fmt.Fprintf(&b, "- Description: %s\n", unit.Description)
+				}
+				if len(unit.Verify) > 0 {
+					fmt.Fprintf(&b, "- Verify: %s\n", strings.Join(unit.Verify, ", "))
+				}
+				writeTagUsage(&b, "- Tags:", unit.Tags)
+			}
+		}
+	}
+	if len(r.Ingresses) > 0 {
+		b.WriteString("\n## Ingress points\n")
+		for _, ing := range r.Ingresses {
+			operation := ing.Operation
+			if operation == "" {
+				operation = ing.ID
+			}
+			fmt.Fprintf(&b, "\n### %s — %s\n\n", ing.ID, operation)
+			fmt.Fprintf(&b, "- Kind: %s\n- Actor: %s\n- Status: %s\n", ing.IngressKind, ing.Actor, ing.Status)
+			if len(ing.Rules) > 0 {
+				fmt.Fprintf(&b, "- Rules: %s\n", strings.Join(ing.Rules, ", "))
+			}
+			writeTagUsage(&b, "- Document tags:", ing.Tags)
+		}
+	}
+	return b.String()
+}
+
+func writeTagUsage(b *strings.Builder, label string, tags []domain.TagUsage) {
+	if len(tags) == 0 {
+		fmt.Fprintf(b, "%s none\n", label)
+		return
+	}
+	fmt.Fprintf(b, "%s\n", label)
+	for _, t := range tags {
+		status := t.Status
+		if t.Status == "STALE" && t.Hash != "" && t.CurrentHash != "" {
+			status = fmt.Sprintf("%s (%s -> %s)", t.Status, t.Hash, t.CurrentHash)
+		}
+		fmt.Fprintf(b, "  - %s `%s:%d` (%s)\n", t.Kind, t.File, t.Line, status)
+	}
+}
+
+func unitLabel(kind string) string {
+	switch kind {
+	case "invariant":
+		return "Invariant"
+	case "scenario":
+		return "Scenario"
+	case "error":
+		return "Error"
+	default:
+		return kind
+	}
 }
 
 func renderHash(h *domain.HashView) string {

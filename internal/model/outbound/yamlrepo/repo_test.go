@@ -82,3 +82,31 @@ func TestFileExistsConfined(t *testing.T) {
 		t.Fatalf("expected outside path to be false: %v %v", ok, err)
 	}
 }
+
+// @integration(MDL-FILE-001.S1#3cf28e0f)
+func TestSaveRuleCreatesCanonicalDomainPath(t *testing.T) {
+	dir := t.TempDir()
+	tropisRoot := "docs/specs"
+	if err := os.MkdirAll(filepath.Join(dir, tropisRoot), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := yamlrepo.New(dir)
+	r, err := domain.NewRule("SHR-ACL-012", "sharing", "Sharing rule", "A sharing statement.", time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SaveRule(context.Background(), tropisRoot, r); err != nil {
+		t.Fatal(err)
+	}
+	expectedPath := filepath.Join(dir, "docs", "specs", "domains", "sharing", "rules", "SHR-ACL-012.yaml")
+	if _, err := os.Stat(expectedPath); err != nil {
+		t.Fatalf("expected rule file at %s: %v", expectedPath, err)
+	}
+	docs, err := repo.List(context.Background(), tropisRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(docs) != 1 || docs[0].Path != "docs/specs/domains/sharing/rules/SHR-ACL-012.yaml" || docs[0].Rule == nil || docs[0].Rule.ID() != "SHR-ACL-012" {
+		t.Fatalf("unexpected listed docs: %+v", docs)
+	}
+}

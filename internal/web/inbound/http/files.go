@@ -8,6 +8,7 @@ import (
 	v1 "github.com/JLugagne/tropis/pkg/web/http/v1"
 )
 
+// @implements(WEB-FILE-001#956065c5)
 func (s *server) handleListFiles(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.app.ListFiles(r.Context())
 	if err != nil {
@@ -35,6 +36,7 @@ func (s *server) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 	httpjson.Respond(w, r, http.StatusOK, toFileContent(content))
 }
 
+// @implements(WEB-IN-007#5317de8b)
 func (s *server) handleSaveFile(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeBody[v1.FileSaveRequest](w, r)
 	if !ok {

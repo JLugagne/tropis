@@ -13,6 +13,7 @@ func requireOne(args []string, usage string) error {
 	return nil
 }
 
+// @implements(CLI-DESC-001#afe6513f, CLI-IN-002#932c4d6e)
 func (r *runner) describeCmd() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
@@ -38,6 +39,7 @@ func (r *runner) describeCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-CHK-001#a7b95778, CLI-IN-003#16493e99)
 func (r *runner) checkCmd() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
@@ -70,6 +72,7 @@ func (r *runner) checkCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-RDY-001#0c6e476c, CLI-IN-004#3225c50c)
 func (r *runner) readyCmd() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
@@ -109,6 +112,7 @@ func (r *runner) readyCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-IN-005#2737beb6)
 func (r *runner) verifyCmd() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
@@ -141,6 +145,7 @@ func (r *runner) verifyCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-HASH-001#5fc55a85, CLI-IN-006#ecd5c572)
 func (r *runner) hashCmd() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
@@ -169,6 +174,7 @@ func (r *runner) hashCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-VAL-001#a1ed67f1, CLI-IN-007#0e0080eb)
 func (r *runner) validateCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "validate <id>",
@@ -187,6 +193,7 @@ func (r *runner) validateCmd() *cobra.Command {
 	}
 }
 
+// @implements(CLI-VAL-001#a1ed67f1, CLI-IN-008#51365f44)
 func (r *runner) rejectCmd() *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{
@@ -211,6 +218,7 @@ func (r *runner) rejectCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-ACK-001#b6df496f, CLI-IN-013#8c407a83)
 func (r *runner) ackCmd() *cobra.Command {
 	var file string
 	cmd := &cobra.Command{
@@ -235,6 +243,7 @@ func (r *runner) ackCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-NEW-001#1d91eabe, CLI-IN-009#78057761)
 func (r *runner) newCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "new",

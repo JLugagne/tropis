@@ -98,6 +98,7 @@ func Root(q cliuc.Queries, c cliuc.Commands, out, errw io.Writer) *cobra.Command
 	root.AddCommand(r.checkCmd())
 	root.AddCommand(r.readyCmd())
 	root.AddCommand(r.verifyCmd())
+	root.AddCommand(r.reportCmd())
 	root.AddCommand(r.hashCmd())
 	root.AddCommand(r.validateCmd())
 	root.AddCommand(r.rejectCmd())
@@ -114,6 +115,7 @@ func Root(q cliuc.Queries, c cliuc.Commands, out, errw io.Writer) *cobra.Command
 
 // Execute runs the CLI with args and returns the process exit code: 0 on
 // success, 1 on a failed check, gate or operation, and 2 on bad usage.
+// @implements(CLI-ACCESS-001#11465350, CLI-OUT-001#94bcf28d)
 func Execute(ctx context.Context, q cliuc.Queries, c cliuc.Commands, out, errw io.Writer, args []string) int {
 	root := Root(q, c, out, errw)
 	root.SetArgs(args)

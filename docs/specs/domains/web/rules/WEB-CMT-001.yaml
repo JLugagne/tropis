@@ -1,14 +1,15 @@
-# yaml-language-server: $schema=../../../schema/rule.json
 id: WEB-CMT-001
 domain: web
 title: Each document and file view includes a comment thread
-status: draft
-rev: 1
-statement: >-
-  Rule, ingress point, inbox item, decision record and tropis file views show the
-  comment thread for their target. A human can add a comment, reply to a thread
-  or resolve it. A change appears after the tool stores it.
-terms: [Comment thread, UI view, Mutation]
+status: validated
+rev: 2
+validated_hash: ef895f3a
+glossary_hash: df94862a
+statement: Rule, ingress point, inbox item, decision record and tropis file views show the comment thread for their target. A human can add a comment, reply to a thread or resolve it. A change appears after the tool stores it.
+terms:
+  - Comment thread
+  - UI view
+  - Mutation
 invariants:
   - id: WEB-CMT-001.I1
     text: Each document and file detail view has the comment thread for its comment target and a form to add a comment.
@@ -41,6 +42,9 @@ errors:
     when: The server refuses a comment or reply mutation.
     response: The UI shows the error and keeps the thread the same.
 links:
-  - { type: relates_to, target: REV-CMT-001 }
-  - { type: relates_to, target: REV-CMT-002 }
-  - { type: relates_to, target: WEB-API-001 }
+  - type: relates_to
+    target: REV-CMT-001
+  - type: relates_to
+    target: REV-CMT-002
+  - type: relates_to
+    target: WEB-API-001
