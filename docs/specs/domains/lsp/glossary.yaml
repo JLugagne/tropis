@@ -1,0 +1,114 @@
+domain: lsp
+terms:
+  - term: Language Server Protocol
+    definition: >-
+      The protocol between an IDE and a language server. It defines JSON-RPC
+      requests and notifications for editor features such as hover tooltips
+      and diagnostics.
+    not: [Editor plugin]
+  - term: Language server
+    definition: >-
+      The tropis process that the lsp subcommand starts. It reads Language
+      Server Protocol messages on standard input and writes messages on
+      standard output.
+  - term: LSP message
+    definition: >-
+      A JSON-RPC 2.0 message with a Content-Length header and a JSON body. The
+      IDE and the language server exchange LSP messages.
+  - term: Open document
+    definition: >-
+      A source file that the IDE sends to the language server with a didOpen
+      notification. An open document stays in the server until didClose.
+  - term: Document buffer
+    definition: >-
+      The current text of an open document in the language server. The document
+      buffer includes unsaved edits from the IDE.
+  - term: LSP position
+    definition: >-
+      A zero-based line and UTF-16 character offset in a document. The Language
+      Server Protocol uses LSP positions in requests and ranges.
+  - term: Hover tooltip
+    definition: >-
+      The Markdown content that the language server returns for a hover
+      request. The hover tooltip shows details of a verification tag and its
+      target.
+  - term: Verification tag
+    definition: >-
+      An annotation in a comment line with the form @kind(target, ...). The
+      language server reads verification tags from open document buffers.
+    not: [Decorative note]
+  - term: Tag kind
+    definition: >-
+      The keyword of a verification tag. Examples are implements, test,
+      integration, e2e and contract. The configuration file declares each tag
+      kind.
+  - term: Target document
+    definition: >-
+      The rule or ingress point that a verification tag names. A target can
+      have a unit suffix and a hash suffix.
+  - term: Verification unit
+    definition: >-
+      An invariant, scenario or error case that a verification tag names with a
+      dotted suffix, such as S1 or E1.
+  - term: Tag hash
+    definition: >-
+      The optional hexadecimal suffix after # in a verification tag. The tool
+      compares it with the current hash of the target.
+  - term: Semantic hash
+    definition: >-
+      Eight lowercase hexadecimal characters of the SHA-256 digest of the
+      normative content of a document. Only the CLI computes a semantic hash.
+  - term: Unit hash
+    definition: >-
+      The semantic hash of one invariant, scenario or error case. A unit hash
+      limits a staleness check to that unit.
+  - term: Freshness
+    definition: >-
+      The state of a tag hash against the current hash of the target document
+      or unit. Freshness is fresh, stale or unpinned.
+  - term: Stale tag
+    definition: >-
+      A verification tag whose tag hash differs from the current hash of its
+      target. A stale tag is out of date.
+  - term: Unpinned tag
+    definition: >-
+      A verification tag without a tag hash. An unpinned tag gives no freshness
+      guarantee.
+  - term: Orphan tag
+    definition: >-
+      A verification tag that names a document ID or unit that does not exist
+      in the referential.
+  - term: Deprecated rule
+    definition: >-
+      A rule with status deprecated. A verification tag that names a deprecated
+      rule fails verify.
+  - term: Malformed tag
+    definition: >-
+      A verification tag with a syntax error in a target, a unit suffix or a
+      hash suffix. The server reports a syntax error for a malformed tag.
+  - term: Tag diagnostic
+    definition: >-
+      A diagnostic that the language server publishes for a verification tag in
+      an open document. It reports a stale, unpinned, orphan, deprecated or
+      malformed tag.
+  - term: Referential
+    definition: >-
+      The set of specification documents in the tropis root. The language
+      server reads target documents from the referential.
+  - term: Configuration file
+    definition: >-
+      The .tropis.yaml file that declares the tropis root, tag kinds,
+      verification defaults and scan exclusions.
+  - term: Tropis root
+    definition: >-
+      The directory that contains the configuration file, the code and the
+      tropis directory.
+  - term: Excluded path
+    definition: >-
+      A directory or file that the scanner skips as the configuration
+      specifies. Examples are version control metadata, dependencies and the
+      tropis root.
+  - term: Scanner
+    definition: >-
+      The repository walk that extracts verification tags from comment lines.
+      The scanner does not use a parser for a programming language.

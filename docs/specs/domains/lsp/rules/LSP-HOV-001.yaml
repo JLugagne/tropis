@@ -1,0 +1,123 @@
+id: LSP-HOV-001
+domain: lsp
+title: Hover on a verification tag shows a tooltip with target and hash details
+status: validated
+rev: 2
+validated_hash: 9e83a74d
+glossary_hash: 34b0284f
+statement: The language server answers textDocument/hover requests for positions in verification tags. The hover tooltip shows the tag kind, the target document, the unit and the hash freshness. The server returns a null result for a position outside a verification tag.
+terms:
+  - Hover tooltip
+  - Verification tag
+  - Tag kind
+  - Target document
+  - Verification unit
+  - Tag hash
+  - Semantic hash
+  - Unit hash
+  - Freshness
+  - Stale tag
+  - Unpinned tag
+  - Orphan tag
+  - Deprecated rule
+  - Malformed tag
+  - LSP position
+  - Open document
+invariants:
+  - id: LSP-HOV-001.I1
+    text: The server returns a hover tooltip when the LSP position is in a verification tag kind or target. The hover range covers that kind or target.
+  - id: LSP-HOV-001.I2
+    text: The hover tooltip uses Markdown content and gives the tag kind and target ID. For a rule, the tooltip gives the title, status and statement. For an ingress point, the tooltip gives the operation, actor and rule list.
+  - id: LSP-HOV-001.I3
+    text: For a unit target, the hover tooltip shows the unit ID. For an invariant, it shows the invariant text. For a scenario, it shows the given, when and then text. For an error case, it shows the when and response text.
+  - id: LSP-HOV-001.I4
+    text: For a target without a unit suffix, the server compares the tag hash with the semantic hash of the target document. For a target with a unit suffix, it compares the tag hash with the unit hash of that unit.
+  - id: LSP-HOV-001.I5
+    text: A tag hash that matches the target hash shows fresh freshness. A tag hash that differs shows stale freshness with the tag hash and the current target hash.
+  - id: LSP-HOV-001.I6
+    text: For a target without a hash, the hover tooltip shows unpinned freshness.
+  - id: LSP-HOV-001.I7
+    text: For an orphan tag, the hover tooltip gives an unknown target message with the target ID. An unknown unit suffix gives an unknown unit message with the unit ID.
+  - id: LSP-HOV-001.I8
+    text: For a malformed tag, the hover tooltip gives the syntax error and the expected target form.
+  - id: LSP-HOV-001.I9
+    text: For a tag on a deprecated rule, the hover tooltip gives a deprecated rule message and the rule status.
+  - id: LSP-HOV-001.I10
+    text: For a tag with several targets, the hover tooltip gives details for the target under the LSP position.
+  - id: LSP-HOV-001.I11
+    text: For an LSP position on the tag kind, the hover tooltip gives the tag kind and each target ID.
+  - id: LSP-HOV-001.I12
+    text: The server reads the target document from disk for each hover request. It shows a specification change on the next hover request without a server restart.
+scenarios:
+  - id: LSP-HOV-001.S1
+    given: A rule target in an open document has a hash equal to its rule semantic hash.
+    when: The IDE requests hover on that target.
+    then: The tooltip shows the tag kind, rule ID, title, status, statement and fresh freshness.
+  - id: LSP-HOV-001.S2
+    given: A scenario target in an open document has a hash equal to its scenario unit hash.
+    when: The IDE requests hover on that target.
+    then: The tooltip shows the scenario ID, given, when, then text and fresh freshness.
+  - id: LSP-HOV-001.S3
+    given: A rule target has a tag hash that differs from the rule semantic hash.
+    when: The IDE requests hover on that target.
+    then: The tooltip shows stale freshness with the tag hash and the current semantic hash.
+  - id: LSP-HOV-001.S4
+    given: A scenario target has a tag hash that differs from the scenario unit hash.
+    when: The IDE requests hover on that target.
+    then: The tooltip shows stale freshness with the tag hash and the current unit hash.
+  - id: LSP-HOV-001.S5
+    given: A verification tag target has no hash suffix.
+    when: The IDE requests hover on that target.
+    then: The tooltip shows unpinned freshness.
+  - id: LSP-HOV-001.S6
+    given: A verification tag names an unknown document ID.
+    when: The IDE requests hover on that target.
+    then: The tooltip shows an unknown target message and the target ID.
+  - id: LSP-HOV-001.S7
+    given: The LSP position is on the `@implements` tag kind of a tag for LSP-SRV-001.
+    when: The IDE sends a hover request.
+    then: The tooltip shows the implements tag kind and target LSP-SRV-001.
+  - id: LSP-HOV-001.S8
+    given: The LSP position is on source text outside a verification tag.
+    when: The IDE sends a hover request.
+    then: The server returns a null hover result.
+  - id: LSP-HOV-001.S9
+    given: A comment line contains `// @test(LSP-SRV-001, LSP-HOV-001)`.
+    when: The IDE requests hover on LSP-HOV-001.
+    then: The tooltip shows details for LSP-HOV-001 only.
+  - id: LSP-HOV-001.S10
+    given: A hover tooltip shows the title of a target rule.
+    when: A human changes the title in the rule YAML file on disk.
+    then: The next hover tooltip shows the new title without a server restart.
+  - id: LSP-HOV-001.S11
+    given: A verification tag targets ingress point CLI-IN-017.
+    when: The IDE requests hover on that target.
+    then: The tooltip shows the ingress ID, operation, actor and rule list.
+  - id: LSP-HOV-001.S12
+    given: A verification tag targets a rule with status deprecated.
+    when: The IDE requests hover on that target.
+    then: The tooltip shows the deprecated rule message and the deprecated status.
+errors:
+  - id: LSP-HOV-001.E1
+    when: A hover request names an open document that the server does not know.
+    response: The server returns a null hover result and no JSON-RPC error.
+  - id: LSP-HOV-001.E2
+    when: A file read error prevents access to the target document.
+    response: The server writes a diagnostic on standard error and returns a null hover result.
+links:
+  - type: depends_on
+    target: LSP-TAG-001
+  - type: depends_on
+    target: LSP-SRV-001
+  - type: depends_on
+    target: TRC-STALE-001
+  - type: depends_on
+    target: TRC-ORPHAN-001
+  - type: depends_on
+    target: MDL-HASH-001
+  - type: depends_on
+    target: MDL-HASH-002
+  - type: relates_to
+    target: TRC-TAG-001
+  - type: relates_to
+    target: TDR-0003

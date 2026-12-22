@@ -1,0 +1,112 @@
+id: LSP-DIAG-001
+domain: lsp
+title: The language server publishes diagnostics for stale, unpinned, orphan, deprecated and malformed tags
+status: validated
+rev: 2
+validated_hash: 98b60eac
+glossary_hash: f2c2af81
+statement: The language server publishes tag diagnostics for open documents. It sends textDocument/publishDiagnostics after didOpen, didChange, didSave and workspace/didChangeWatchedFiles notifications. A tag diagnostic reports a stale, unpinned, orphan, deprecated or malformed tag.
+terms:
+  - Tag diagnostic
+  - Verification tag
+  - Open document
+  - Stale tag
+  - Unpinned tag
+  - Orphan tag
+  - Deprecated rule
+  - Malformed tag
+  - Tag hash
+  - Semantic hash
+  - Unit hash
+  - Excluded path
+  - Referential
+  - Configuration file
+invariants:
+  - id: LSP-DIAG-001.I1
+    text: The server sends one textDocument/publishDiagnostics notification for each open non-excluded document after didOpen, didChange and didSave.
+  - id: LSP-DIAG-001.I2
+    text: The server ignores open documents with an excluded path or a non-file URI. It sends no tag diagnostic for those documents.
+  - id: LSP-DIAG-001.I3
+    text: When the client supports workspace.didChangeWatchedFiles.dynamicRegistration, the server registers a watcher for `.tropis.yaml` and YAML files in the tropis root. The server sends client/registerCapability after the initialized notification. On a workspace/didChangeWatchedFiles notification, the server sends fresh diagnostics for each open non-excluded document.
+  - id: LSP-DIAG-001.I4
+    text: For a document tag, the server compares the tag hash with the semantic hash of the target document. For a unit tag, it compares the tag hash with the unit hash of that unit.
+  - id: LSP-DIAG-001.I5
+    text: The server publishes a stale tag diagnostic with severity Warning. The message gives the tag hash and the current target hash.
+  - id: LSP-DIAG-001.I6
+    text: The server publishes an unpinned tag diagnostic with severity Hint for a valid target without a tag hash. The message tells the user to add a tag hash.
+  - id: LSP-DIAG-001.I7
+    text: The server publishes an orphan tag diagnostic, a malformed tag diagnostic and a deprecated tag diagnostic with severity Error. The message gives the bad target, syntax problem or deprecated rule ID.
+  - id: LSP-DIAG-001.I8
+    text: The server publishes no tag diagnostic for a fresh tag.
+  - id: LSP-DIAG-001.I9
+    text: The diagnostic range covers the target text in the verification tag.
+  - id: LSP-DIAG-001.I10
+    text: The server sends an empty diagnostic list for a closed document.
+  - id: LSP-DIAG-001.I11
+    text: The server reads the referential from disk for each diagnostic update.
+scenarios:
+  - id: LSP-DIAG-001.S1
+    given: An open document contains a rule tag with a stale tag hash.
+    when: The IDE sends a didChange notification.
+    then: textDocument/publishDiagnostics has a Warning diagnostic with the tag hash and the current semantic hash.
+  - id: LSP-DIAG-001.S2
+    given: An open document contains a unit tag with a stale tag hash.
+    when: The IDE sends a didChange notification.
+    then: textDocument/publishDiagnostics has a Warning diagnostic with the tag hash and the current unit hash.
+  - id: LSP-DIAG-001.S3
+    given: An open document contains a tag for a valid target without a tag hash.
+    when: The server sends the diagnostic update.
+    then: textDocument/publishDiagnostics has a Hint diagnostic that tells the user to add a tag hash.
+  - id: LSP-DIAG-001.S4
+    given: An open document contains a tag for an unknown document ID.
+    when: The server sends the diagnostic update.
+    then: textDocument/publishDiagnostics has an Error diagnostic with the unknown target message and the target range.
+  - id: LSP-DIAG-001.S5
+    given: An open document contains a tag with a four-character hash.
+    when: The server sends the diagnostic update.
+    then: textDocument/publishDiagnostics has an Error diagnostic with the syntax message and the target range.
+  - id: LSP-DIAG-001.S6
+    given: An open document contains a tag for a rule with status deprecated.
+    when: The server sends the diagnostic update.
+    then: textDocument/publishDiagnostics has an Error diagnostic with the deprecated rule ID and the target range.
+  - id: LSP-DIAG-001.S7
+    given: An open document contains only fresh tags.
+    when: The server sends the diagnostic update.
+    then: The document has no tag diagnostic.
+  - id: LSP-DIAG-001.S8
+    given: An open document has a stale tag diagnostic.
+    when: The IDE sends didClose for that document.
+    then: textDocument/publishDiagnostics has an empty diagnostic list for the document.
+  - id: LSP-DIAG-001.S9
+    given: An open document is under docs/specs or matches scan.exclude.
+    when: The server sends the diagnostic update.
+    then: The server sends no tag diagnostic for the document.
+  - id: LSP-DIAG-001.S10
+    given: An open source file has a stale tag after a human changes the target rule YAML file.
+    when: The IDE sends workspace/didChangeWatchedFiles for the rule file.
+    then: The server sends fresh diagnostics for the open source file without a source edit.
+  - id: LSP-DIAG-001.S11
+    given: An open document contains `// @test(UNKNOWN-001)` without a tag hash.
+    when: The server sends the diagnostic update.
+    then: textDocument/publishDiagnostics has one Error diagnostic and no Hint diagnostic for the target range.
+errors:
+  - id: LSP-DIAG-001.E1
+    when: The configuration file is absent or invalid.
+    response: The server writes a diagnostic on standard error and publishes no tag diagnostic.
+links:
+  - type: depends_on
+    target: LSP-TAG-001
+  - type: depends_on
+    target: LSP-SRV-001
+  - type: depends_on
+    target: TRC-STALE-001
+  - type: depends_on
+    target: TRC-ORPHAN-001
+  - type: depends_on
+    target: MDL-HASH-001
+  - type: depends_on
+    target: MDL-HASH-002
+  - type: relates_to
+    target: TRC-REPORT-001
+  - type: relates_to
+    target: TDR-0003

@@ -1,0 +1,77 @@
+id: LSP-SRV-001
+domain: lsp
+title: The tropis lsp subcommand runs a language server over standard input and output
+status: validated
+rev: 2
+validated_hash: 13ef770d
+glossary_hash: 0341da44
+statement: The tropis command provides an lsp subcommand. The lsp subcommand starts a language server on standard input and standard output. The server speaks the Language Server Protocol with JSON-RPC 2.0 messages and Content-Length headers. The server writes log messages to standard error only.
+terms:
+  - Language Server Protocol
+  - Language server
+  - LSP message
+  - Open document
+  - Document buffer
+  - Configuration file
+  - Tropis root
+invariants:
+  - id: LSP-SRV-001.I1
+    text: The `tropis lsp` command starts one language server on standard input and standard output. It uses JSON-RPC 2.0 messages with Content-Length headers.
+  - id: LSP-SRV-001.I2
+    text: The initialize response declares textDocumentSync with openClose true, change 1 and save true. The response declares hoverProvider true.
+  - id: LSP-SRV-001.I3
+    text: For a document, the server finds the tropis root by a walk up from the folder of the document file URI. It then tries each workspace folder in workspaceFolders or rootUri. It falls back to the current directory when no request gives a folder.
+  - id: LSP-SRV-001.I4
+    text: The server writes logs and errors to standard error only. It writes no text other than LSP messages to standard output.
+  - id: LSP-SRV-001.I5
+    text: The server opens no network listener. It uses the file permissions of the user.
+  - id: LSP-SRV-001.I6
+    text: The server exits with code 0 after the shutdown request and the exit notification. It exits with code 1 when exit arrives before shutdown and with code 0 at the end of standard input.
+scenarios:
+  - id: LSP-SRV-001.S1
+    given: An IDE starts the `tropis lsp` command and sends the initialize request.
+    when: The server receives the request.
+    then: The response declares the full sync capability and the hover capability.
+  - id: LSP-SRV-001.S2
+    given: An IDE sends textDocument/didOpen with a Go source file.
+    when: The server receives the open notification.
+    then: The server stores the file text in a document buffer.
+  - id: LSP-SRV-001.S3
+    given: An IDE sends the exit notification after the shutdown request.
+    when: The server receives the exit notification.
+    then: The process exits with code 0 and opens no network listener.
+  - id: LSP-SRV-001.S4
+    given: The server writes startup information.
+    when: The IDE reads standard output.
+    then: Standard output contains only LSP messages with Content-Length headers.
+  - id: LSP-SRV-001.S5
+    given: An IDE sends the exit notification without a shutdown request.
+    when: The server receives the exit notification.
+    then: The process exits with code 1.
+  - id: LSP-SRV-001.S6
+    given: An IDE starts `tropis lsp` in `/tmp` and sends initialize with rootUri `file:///work/repo`.
+    when: The server resolves the tropis root.
+    then: The server uses `/work/repo` and finds `/work/repo/.tropis.yaml`.
+  - id: LSP-SRV-001.S7
+    given: An IDE sends a notification with method `custom/unknown` and no id.
+    when: The server receives the notification.
+    then: The server ignores the notification and sends no response.
+errors:
+  - id: LSP-SRV-001.E1
+    when: An LSP message has a JSON body with invalid syntax.
+    response: The server sends a JSON-RPC ParseError response and continues to read standard input.
+  - id: LSP-SRV-001.E2
+    when: A request with an id names an unknown method.
+    response: The server sends a JSON-RPC MethodNotFound error response and stays active.
+  - id: LSP-SRV-001.E3
+    when: A notification without an id names an unknown method.
+    response: The server ignores the notification and sends no response.
+links:
+  - type: relates_to
+    target: CLI-ACCESS-001
+  - type: relates_to
+    target: CLI-OUT-001
+  - type: relates_to
+    target: TRC-TAG-001
+  - type: relates_to
+    target: TDR-0003
