@@ -48,3 +48,7 @@ terms:
     definition: >-
       A structured result of a comparison of verification tags with documents,
       coverage requirements and hash freshness.
+  - term: SARIF
+    definition: >-
+      The Static Analysis Results Interchange Format, version 2.1.0. It is a
+      JSON log of tool findings for code review systems.
