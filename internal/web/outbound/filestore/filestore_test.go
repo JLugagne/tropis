@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/web/domain"
+	"github.com/JLugagne/tropis/internal/web/outbound/filestore"
 	outbound "github.com/JLugagne/tropis/internal/web/outbound/filestore"
 )
 
@@ -158,5 +161,65 @@ func TestSaveChecksETagAndWritesAtomically(t *testing.T) {
 	}
 	if _, err := store.Save(ctx, "docs/specs/missing.txt", "docs/specs", []byte("x"), "etag"); !errors.Is(err, domain.ErrFileNotFound) {
 		t.Fatalf("Save missing error = %v, want ErrFileNotFound", err)
+	}
+}
+
+func TestReadHistoryGitAndNonGit(t *testing.T) {
+	ctx := context.Background()
+
+	// Non-git directory returns empty slice without error.
+	nonGit := t.TempDir()
+	writeFile(t, nonGit, "docs/specs/rule.yaml", "id: X-A-001\n")
+	store := filestore.New(nonGit)
+	revs, err := store.ReadHistory(ctx, "docs/specs/rule.yaml", 10)
+	if err != nil {
+		t.Fatalf("ReadHistory non-git: %v", err)
+	}
+	if len(revs) != 0 {
+		t.Fatalf("expected 0 revisions for non-git dir, got %d", len(revs))
+	}
+
+	// Path traversal is rejected.
+	if _, err := store.ReadHistory(ctx, "../outside.yaml", 10); err == nil {
+		t.Fatalf("expected traversal error from ReadHistory")
+	}
+
+	// Git directory returns committed revisions newest-first.
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester",
+			"GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester",
+			"GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init", "-q")
+	writeFile(t, repo, "docs/specs/rule.yaml", "status: validated\nstatement: v1\n")
+	runGit("add", "docs/specs/rule.yaml")
+	runGit("commit", "-q", "-m", "v1")
+
+	writeFile(t, repo, "docs/specs/rule.yaml", "status: draft\nstatement: v2\n")
+	runGit("add", "docs/specs/rule.yaml")
+	runGit("commit", "-q", "-m", "v2")
+
+	gitStore := filestore.New(repo)
+	revs, err = gitStore.ReadHistory(ctx, "docs/specs/rule.yaml", 10)
+	if err != nil {
+		t.Fatalf("ReadHistory git: %v", err)
+	}
+	if len(revs) != 2 {
+		t.Fatalf("revisions = %d, want 2", len(revs))
+	}
+	if !strings.Contains(revs[0].Content, "statement: v2") || !strings.Contains(revs[1].Content, "statement: v1") {
+		t.Fatalf("unexpected revision order: %+v", revs)
+	}
+	if revs[0].Commit == "" || revs[0].At == "" {
+		t.Fatalf("missing commit metadata: %+v", revs[0])
 	}
 }

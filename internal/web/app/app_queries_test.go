@@ -15,6 +15,16 @@ import (
 )
 
 func newApp(model *modelporttest.MockModel, review *reviewporttest.MockReview, trace *traceporttest.MockVerify, files *filestoretest.MockFileStore) *app.App {
+	if files != nil && files.ReadHistoryFn == nil {
+		files.ReadHistoryFn = func(ctx context.Context, relPath string, limit int) ([]domain.FileRevision, error) {
+			return nil, nil
+		}
+	}
+	if model != nil && model.ConfigFn == nil {
+		model.ConfigFn = func(ctx context.Context) (domain.Config, error) {
+			return domain.Config{Root: "docs/specs"}, nil
+		}
+	}
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 	return app.New(app.Deps{Model: model, Review: review, Trace: trace, Files: files, Now: now})
 }

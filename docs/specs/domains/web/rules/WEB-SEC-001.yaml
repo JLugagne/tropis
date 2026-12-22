@@ -1,9 +1,9 @@
 id: WEB-SEC-001
 domain: web
 title: Web requests stay inside the repository and reject cross-site mutations
-status: draft
-rev: 2
-validated_hash: 3545d982
+status: validated
+rev: 3
+validated_hash: 2acd5dc1
 glossary_hash: da83befd
 statement: The local server resolves each request path through symbolic links and limits reads to non-excluded paths in the repository root. It limits writes to the tropis root. It checks Host, Origin and JSON content type on requests. It requires a terminal Bearer token on all mutations on loopback unless started with --no-token, and on all mutations outside loopback. It validates each mutation before an atomic write, serializes concurrent mutations and detects file conflicts.
 terms:

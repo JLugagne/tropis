@@ -956,7 +956,12 @@
         ? '<span class="badge badge-fresh">validated &middot; fresh</span>'
         : '<span class="badge badge-stale">validated &middot; changed</span>';
     }
-    if (status === 'draft') return '<span class="badge badge-draft">draft</span>';
+    if (status === 'draft') {
+      if (Number(rule && rule.rev) > 1) {
+        return '<span class="badge badge-stale" title="Previously validated rule reopened after edits">draft &middot; reopened</span>';
+      }
+      return '<span class="badge badge-draft">draft</span>';
+    }
     if (status === 'deprecated') return '<span class="badge badge-deprecated">deprecated</span>';
     return '<span class="badge badge-neutral">' + esc(rule && rule.status || 'unknown') + '</span>';
   }
@@ -1147,53 +1152,234 @@
     return '<button type="button" class="tag-copy-btn" data-copy="' + esc(snippet) + '" title="Copy pinned verification tag">Copy @' + esc(kind) + '</button>';
   }
 
-  function invariantCardHtml(inv, terms, unitHashes) {
-    return '<li class="spec-card spec-card--invariant">' +
-      '<div class="spec-card-head">' +
-        '<span class="spec-card-id mono">' + esc(inv.id) + '</span>' +
-        '<span class="spec-card-actions">' + verifyChipsHtml(inv.verify) + unitCopyBtnHtml(inv.id, inv.verify, unitHashes) + '</span>' +
+  function diffStatusBadge(status) {
+    if (status === 'added') return '<span class="badge badge-ok">NEW</span>';
+    if (status === 'modified') return '<span class="badge badge-stale">MODIFIED</span>';
+    if (status === 'removed') return '<span class="badge badge-missing">REMOVED</span>';
+    return '';
+  }
+
+  function inlineWordDiffHtml(before, after, terms) {
+    var b = String(before == null ? '' : before);
+    var a = String(after == null ? '' : after);
+    if (b === a) return formatInlineCode(a, terms);
+    if (!b.trim()) return '<ins class="diff-ins">' + formatInlineCode(a, terms) + '</ins>';
+    if (!a.trim()) return '<del class="diff-del">' + esc(b) + '</del>';
+
+    var bToks = b.split(/(\s+)/);
+    var aToks = a.split(/(\s+)/);
+    var n = bToks.length;
+    var m = aToks.length;
+    if (n * m > 40000) {
+      return '<del class="diff-del">' + esc(b) + '</del> <ins class="diff-ins">' + formatInlineCode(a, terms) + '</ins>';
+    }
+
+    var dp = new Array(n + 1);
+    for (var i = 0; i <= n; i += 1) {
+      dp[i] = new Int32Array(m + 1);
+    }
+    for (var r = n - 1; r >= 0; r -= 1) {
+      for (var c = m - 1; c >= 0; c -= 1) {
+        if (bToks[r] === aToks[c]) dp[r][c] = dp[r + 1][c + 1] + 1;
+        else dp[r][c] = dp[r + 1][c] >= dp[r][c + 1] ? dp[r + 1][c] : dp[r][c + 1];
+      }
+    }
+
+    var chunks = [];
+    var bi = 0;
+    var ai = 0;
+    function pushChunk(kind, text) {
+      if (!text) return;
+      if (chunks.length && chunks[chunks.length - 1].kind === kind) {
+        chunks[chunks.length - 1].text += text;
+      } else {
+        chunks.push({ kind: kind, text: text });
+      }
+    }
+    while (bi < n || ai < m) {
+      if (bi < n && ai < m && bToks[bi] === aToks[ai]) {
+        pushChunk('eq', aToks[ai]);
+        bi += 1;
+        ai += 1;
+      } else if (bi < n && (ai === m || dp[bi + 1][ai] >= dp[bi][ai + 1])) {
+        pushChunk('del', bToks[bi]);
+        bi += 1;
+      } else {
+        pushChunk('ins', aToks[ai]);
+        ai += 1;
+      }
+    }
+
+    return chunks.map(function (ch) {
+      if (ch.kind === 'del') return '<del class="diff-del">' + esc(ch.text) + '</del>';
+      if (ch.kind === 'ins') return '<ins class="diff-ins">' + formatInlineCode(ch.text, terms) + '</ins>';
+      return formatInlineCode(ch.text, terms);
+    }).join('');
+  }
+
+  function unifiedDiffHtml(raw) {
+    var text = String(raw || '').trim();
+    if (!text) return '<p class="empty-state">No raw YAML diff available.</p>';
+    return '<pre class="yaml-diff">' + text.split('\n').map(function (line) {
+      var cls = 'yaml-diff-line';
+      if (line.indexOf('@@') === 0) cls += ' yaml-diff-hunk';
+      else if (line.charAt(0) === '+') cls += ' yaml-diff-add';
+      else if (line.charAt(0) === '-') cls += ' yaml-diff-del';
+      return '<span class="' + cls + '">' + esc(line) + '</span>';
+    }).join('') + '</pre>';
+  }
+
+  function indexUnitDiffs(diff) {
+    var byId = {};
+    var removedByKind = { invariant: [], scenario: [], error: [] };
+    if (!diff || !Array.isArray(diff.units)) return { byId: byId, removedByKind: removedByKind };
+    diff.units.forEach(function (u) {
+      if (!u || !u.id) return;
+      if (u.status === 'removed') {
+        if (removedByKind[u.kind]) removedByKind[u.kind].push(u);
+      } else {
+        byId[u.id] = u;
+      }
+    });
+    return { byId: byId, removedByKind: removedByKind };
+  }
+
+  function reviewDiffBannerHtml(diff) {
+    if (!diff) return '';
+    var summaryParts = [];
+    var fields = diff.fields || {};
+    Object.keys(fields).sort().forEach(function (name) {
+      var st = fields[name] && fields[name].status ? fields[name].status : 'modified';
+      summaryParts.push('<span class="chip">' + esc(st) + ' ' + esc(name) + '</span>');
+    });
+    var unitCounts = { added: 0, modified: 0, removed: 0 };
+    (diff.units || []).forEach(function (u) {
+      if (unitCounts[u.status] != null) unitCounts[u.status] += 1;
+    });
+    if (unitCounts.modified > 0) summaryParts.push('<span class="badge badge-stale">' + esc(unitCounts.modified) + ' modified unit' + (unitCounts.modified > 1 ? 's' : '') + '</span>');
+    if (unitCounts.added > 0) summaryParts.push('<span class="badge badge-ok">' + esc(unitCounts.added) + ' new unit' + (unitCounts.added > 1 ? 's' : '') + '</span>');
+    if (unitCounts.removed > 0) summaryParts.push('<span class="badge badge-missing">' + esc(unitCounts.removed) + ' removed unit' + (unitCounts.removed > 1 ? 's' : '') + '</span>');
+    if (diff.added_terms && diff.added_terms.length) summaryParts.push('<span class="badge badge-ok">+' + esc(diff.added_terms.length) + ' term</span>');
+    if (diff.removed_terms && diff.removed_terms.length) summaryParts.push('<span class="badge badge-missing">&minus;' + esc(diff.removed_terms.length) + ' term</span>');
+    if (diff.added_links && diff.added_links.length) summaryParts.push('<span class="badge badge-ok">+' + esc(diff.added_links.length) + ' link</span>');
+    if (diff.removed_links && diff.removed_links.length) summaryParts.push('<span class="badge badge-missing">&minus;' + esc(diff.removed_links.length) + ' link</span>');
+
+    var baseLabel = (diff.base_status === 'validated' || diff.base_status === 'accepted')
+      ? 'Compared against last ' + diff.base_status + (diff.base_rev ? ' rev ' + diff.base_rev : '')
+      : 'Compared against committed HEAD';
+    var metaBits = [baseLabel];
+    if (diff.base_commit) metaBits.push('commit ' + diff.base_commit);
+    if (diff.base_hash) metaBits.push('#' + diff.base_hash);
+
+    return '<section class="card review-diff-banner" id="review-diff-banner">' +
+      '<div class="review-diff-head">' +
+        '<div>' +
+          '<h2 style="margin:0 0 0.2rem">Changes to review</h2>' +
+          '<p class="small muted mono" style="margin:0">' + esc(metaBits.join(' \u00b7 ')) + '</p>' +
+        '</div>' +
+        '<div class="form-actions">' +
+          '<button type="button" class="button button-small button-quiet" id="toggle-changes-only" aria-pressed="false">Show changes only</button>' +
+          (diff.unified_diff ? '<button type="button" class="button button-small button-quiet" id="toggle-yaml-diff" aria-expanded="false">YAML diff</button>' : '') +
+        '</div>' +
       '</div>' +
-      '<p class="spec-card-prose pre-wrap">' + formatInlineCode(inv.text || '', terms) + '</p>' +
+      (summaryParts.length ? '<div class="review-diff-chips">' + summaryParts.join(' ') + '</div>' : '') +
+      (diff.unified_diff ? '<div id="review-yaml-diff" hidden style="margin-top:0.75rem">' + unifiedDiffHtml(diff.unified_diff) + '</div>' : '') +
+    '</section>';
+  }
+
+  function bindReviewDiffControls() {
+    var changesBtn = document.getElementById('toggle-changes-only');
+    var mainCol = app.querySelector('.detail-main');
+    if (changesBtn && mainCol) {
+      changesBtn.addEventListener('click', function () {
+        var active = mainCol.classList.toggle('is-changes-only');
+        changesBtn.setAttribute('aria-pressed', String(active));
+        changesBtn.classList.toggle('button-brass', active);
+        changesBtn.classList.toggle('button-quiet', !active);
+        changesBtn.textContent = active ? 'Show all sections' : 'Show changes only';
+      });
+    }
+    var yamlBtn = document.getElementById('toggle-yaml-diff');
+    var yamlBox = document.getElementById('review-yaml-diff');
+    if (yamlBtn && yamlBox) {
+      yamlBtn.addEventListener('click', function () {
+        var open = yamlBox.hidden;
+        yamlBox.hidden = !open;
+        yamlBtn.setAttribute('aria-expanded', String(open));
+        yamlBtn.textContent = open ? 'Hide YAML diff' : 'YAML diff';
+      });
+    }
+  }
+
+  function invariantCardHtml(inv, terms, unitHashes, unitDiff, hasDiff) {
+    var diffCls = unitDiff ? (' spec-card--diff-' + unitDiff.status) : (hasDiff ? ' diff-unchanged' : '');
+    var proseHtml = (unitDiff && unitDiff.status === 'modified')
+      ? inlineWordDiffHtml(unitDiff.before_text, unitDiff.after_text, terms)
+      : (unitDiff && unitDiff.status === 'removed'
+          ? '<del class="diff-del">' + esc(unitDiff.before_text || inv.text || '') + '</del>'
+          : formatInlineCode(inv.text || '', terms));
+    return '<li class="spec-card spec-card--invariant' + diffCls + '">' +
+      '<div class="spec-card-head">' +
+        '<span class="spec-card-id mono">' + esc(inv.id) + (unitDiff ? ' ' + diffStatusBadge(unitDiff.status) : '') + '</span>' +
+        '<span class="spec-card-actions">' + verifyChipsHtml(inv.verify) + (unitDiff && unitDiff.status === 'removed' ? '' : unitCopyBtnHtml(inv.id, inv.verify, unitHashes)) + '</span>' +
+      '</div>' +
+      '<p class="spec-card-prose pre-wrap">' + proseHtml + '</p>' +
     '</li>';
   }
 
-  function scenarioCardHtml(sc, terms, unitHashes) {
-    return '<li class="spec-card spec-card--scenario">' +
+  function scenarioCardHtml(sc, terms, unitHashes, unitDiff, hasDiff) {
+    var diffCls = unitDiff ? (' spec-card--diff-' + unitDiff.status) : (hasDiff ? ' diff-unchanged' : '');
+    var isMod = unitDiff && unitDiff.status === 'modified';
+    var isRem = unitDiff && unitDiff.status === 'removed';
+    var givenHtml = isMod ? inlineWordDiffHtml(unitDiff.before_given, unitDiff.after_given, terms)
+      : (isRem ? '<del class="diff-del">' + esc(unitDiff.before_given || '') + '</del>' : formatInlineCode(sc.given || '', terms));
+    var whenHtml = isMod ? inlineWordDiffHtml(unitDiff.before_when, unitDiff.after_when, terms)
+      : (isRem ? '<del class="diff-del">' + esc(unitDiff.before_when || '') + '</del>' : formatInlineCode(sc.when || '', terms));
+    var thenHtml = isMod ? inlineWordDiffHtml(unitDiff.before_then, unitDiff.after_then, terms)
+      : (isRem ? '<del class="diff-del">' + esc(unitDiff.before_then || '') + '</del>' : formatInlineCode(sc.then || '', terms));
+    return '<li class="spec-card spec-card--scenario' + diffCls + '">' +
       '<div class="spec-card-head">' +
-        '<span class="spec-card-id mono">' + esc(sc.id) + '</span>' +
-        '<span class="spec-card-actions">' + verifyChipsHtml(sc.verify) + unitCopyBtnHtml(sc.id, sc.verify, unitHashes) + '</span>' +
+        '<span class="spec-card-id mono">' + esc(sc.id) + (unitDiff ? ' ' + diffStatusBadge(unitDiff.status) : '') + '</span>' +
+        '<span class="spec-card-actions">' + verifyChipsHtml(sc.verify) + (isRem ? '' : unitCopyBtnHtml(sc.id, sc.verify, unitHashes)) + '</span>' +
       '</div>' +
       '<div class="gwt-steps">' +
         '<div class="gwt-step">' +
           '<span class="gwt-pill gwt-pill--given">Given</span>' +
-          '<span class="gwt-text pre-wrap">' + formatInlineCode(sc.given || '', terms) + '</span>' +
+          '<span class="gwt-text pre-wrap">' + givenHtml + '</span>' +
         '</div>' +
         '<div class="gwt-step">' +
           '<span class="gwt-pill gwt-pill--when">When</span>' +
-          '<span class="gwt-text pre-wrap">' + formatInlineCode(sc.when || '', terms) + '</span>' +
+          '<span class="gwt-text pre-wrap">' + whenHtml + '</span>' +
         '</div>' +
         '<div class="gwt-step">' +
           '<span class="gwt-pill gwt-pill--then">Then</span>' +
-          '<span class="gwt-text pre-wrap">' + formatInlineCode(sc.then || '', terms) + '</span>' +
+          '<span class="gwt-text pre-wrap">' + thenHtml + '</span>' +
         '</div>' +
       '</div>' +
     '</li>';
   }
 
-  function errorCardHtml(err, terms, unitHashes) {
-    return '<li class="spec-card spec-card--error">' +
+  function errorCardHtml(err, terms, unitHashes, unitDiff, hasDiff) {
+    var diffCls = unitDiff ? (' spec-card--diff-' + unitDiff.status) : (hasDiff ? ' diff-unchanged' : '');
+    var isMod = unitDiff && unitDiff.status === 'modified';
+    var isRem = unitDiff && unitDiff.status === 'removed';
+    var whenHtml = isMod ? inlineWordDiffHtml(unitDiff.before_when, unitDiff.after_when, terms)
+      : (isRem ? '<del class="diff-del">' + esc(unitDiff.before_when || '') + '</del>' : formatInlineCode(err.when || '', terms));
+    var respHtml = isMod ? inlineWordDiffHtml(unitDiff.before_response, unitDiff.after_response, terms)
+      : (isRem ? '<del class="diff-del">' + esc(unitDiff.before_response || '') + '</del>' : formatInlineCode(err.response || '', terms));
+    return '<li class="spec-card spec-card--error' + diffCls + '">' +
       '<div class="spec-card-head">' +
-        '<span class="spec-card-id mono">' + esc(err.id) + '</span>' +
-        '<span class="spec-card-actions">' + verifyChipsHtml(err.verify) + unitCopyBtnHtml(err.id, err.verify, unitHashes) + '</span>' +
+        '<span class="spec-card-id mono">' + esc(err.id) + (unitDiff ? ' ' + diffStatusBadge(unitDiff.status) : '') + '</span>' +
+        '<span class="spec-card-actions">' + verifyChipsHtml(err.verify) + (isRem ? '' : unitCopyBtnHtml(err.id, err.verify, unitHashes)) + '</span>' +
       '</div>' +
       '<div class="gwt-steps">' +
         '<div class="gwt-step">' +
           '<span class="gwt-pill gwt-pill--when">When</span>' +
-          '<span class="gwt-text pre-wrap">' + formatInlineCode(err.when || '', terms) + '</span>' +
+          '<span class="gwt-text pre-wrap">' + whenHtml + '</span>' +
         '</div>' +
         '<div class="gwt-step">' +
           '<span class="gwt-pill gwt-pill--error">Response</span>' +
-          '<span class="gwt-text pre-wrap">' + formatInlineCode(err.response || '', terms) + '</span>' +
+          '<span class="gwt-text pre-wrap">' + respHtml + '</span>' +
         '</div>' +
       '</div>' +
     '</li>';
@@ -1883,6 +2069,9 @@
 
   function renderDrawerRule(rule) {
     var terms = prepareTerms(rule.terms);
+    var rdiff = rule.review_diff || null;
+    var udiff = indexUnitDiffs(rdiff);
+    var stmtDiff = rdiff && rdiff.fields && rdiff.fields.statement ? rdiff.fields.statement : null;
     var implSnippet = '// @implements(' + rule.id + '#' + (rule.semantic_hash || '') + ')';
     var blockingHtml = (rule.blocking && rule.blocking.length)
       ? '<div class="banner banner-warning" style="margin:0">Blocking inbox: ' +
@@ -1891,17 +2080,17 @@
       : '';
     var invHtml = (rule.invariants && rule.invariants.length)
       ? '<div class="gd-section"><h3>Invariants (' + esc(rule.invariants.length) + ')</h3><ul class="spec-card-list">' +
-          rule.invariants.map(function (inv) { return invariantCardHtml(inv, terms, rule.unit_hashes); }).join('') +
+          rule.invariants.map(function (inv) { return invariantCardHtml(inv, terms, rule.unit_hashes, udiff.byId[inv.id], false); }).join('') +
         '</ul></div>'
       : '';
     var scenHtml = (rule.scenarios && rule.scenarios.length)
       ? '<div class="gd-section"><h3>Scenarios (' + esc(rule.scenarios.length) + ')</h3><ul class="spec-card-list">' +
-          rule.scenarios.map(function (sc) { return scenarioCardHtml(sc, terms, rule.unit_hashes); }).join('') +
+          rule.scenarios.map(function (sc) { return scenarioCardHtml(sc, terms, rule.unit_hashes, udiff.byId[sc.id], false); }).join('') +
         '</ul></div>'
       : '';
     var errHtml = (rule.errors && rule.errors.length)
       ? '<div class="gd-section"><h3>Errors (' + esc(rule.errors.length) + ')</h3><ul class="spec-card-list">' +
-          rule.errors.map(function (er) { return errorCardHtml(er, terms, rule.unit_hashes); }).join('') +
+          rule.errors.map(function (er) { return errorCardHtml(er, terms, rule.unit_hashes, udiff.byId[er.id], false); }).join('') +
         '</ul></div>'
       : '';
     var linksHtml = (rule.links && rule.links.length)
@@ -1921,7 +2110,7 @@
       '</div>' +
       '<h2 class="gd-heading">' + esc(rule.title || rule.id) + '</h2>' +
       blockingHtml +
-      '<div class="gd-section"><h3>Statement</h3><p class="gd-prose">' + formatInlineCode(rule.statement || '', terms) + '</p></div>' +
+      '<div class="gd-section"><h3>Statement' + (stmtDiff ? ' ' + diffStatusBadge(stmtDiff.status) : '') + '</h3><p class="gd-prose">' + (stmtDiff ? inlineWordDiffHtml(stmtDiff.before, stmtDiff.after, terms) : formatInlineCode(rule.statement || '', terms)) + '</p></div>' +
       renderDrawerVerification(rule.verification) +
       invHtml + scenHtml + errHtml + linksHtml +
       ((rule.comments && rule.comments.length) ? '<div class="gd-section"><h3>Comments</h3><p class="small muted">' + esc(rule.comments.length) + ' comment(s) — open full page to reply.</p></div>' : '') +
@@ -2760,7 +2949,7 @@
             '</section>' +
           '</div>' +
           '<section class="card">' +
-            '<div class="card-header"><h2>Rules awaiting review</h2><a class="small" href="#/rules?status=draft">View all (' + esc(reviewableRules.length) + ') &rarr;</a></div>' +
+            '<div class="card-header"><h2>Rules awaiting review</h2><a class="small" href="#/rules?status=review">View all (' + esc(reviewableRules.length) + ') &rarr;</a></div>' +
             rulesQueueHtml +
           '</section>' +
         '</div>' +
@@ -2819,18 +3008,24 @@
     var current = {
       filter: route.query.get('filter') || '',
       domain: domains.indexOf(route.query.get('domain') || '') !== -1 ? (route.query.get('domain') || '') : '',
-      status: ['','draft','validated','changed','deprecated'].indexOf((route.query.get('status') || '').toLowerCase()) !== -1
+      status: ['','review','draft','validated','changed','deprecated'].indexOf((route.query.get('status') || '').toLowerCase()) !== -1
         ? (route.query.get('status') || '').toLowerCase() : ''
     };
 
-    var counts = { all: list.length, draft: 0, validated: 0, changed: 0, deprecated: 0 };
+    var counts = { all: list.length, review: 0, draft: 0, validated: 0, changed: 0, deprecated: 0 };
     list.forEach(function (r) {
       var st = String(r.status || '').toLowerCase();
-      if (st === 'draft') counts.draft += 1;
-      else if (st === 'deprecated') counts.deprecated += 1;
-      else if (st === 'validated') {
+      if (st === 'draft') {
+        counts.draft += 1;
+        counts.review += 1;
+      } else if (st === 'deprecated') {
+        counts.deprecated += 1;
+      } else if (st === 'validated') {
         counts.validated += 1;
-        if (!r.fresh) counts.changed += 1;
+        if (!r.fresh) {
+          counts.changed += 1;
+          counts.review += 1;
+        }
       }
     });
 
@@ -2839,7 +3034,9 @@
       return list.filter(function (rule) {
         if (current.domain && rule.domain !== current.domain) return false;
         var st = String(rule.status || '').toLowerCase();
-        if (current.status === 'changed') {
+        if (current.status === 'review') {
+          if (!(st === 'draft' || (st === 'validated' && !rule.fresh))) return false;
+        } else if (current.status === 'changed') {
           if (st !== 'validated' || rule.fresh) return false;
         } else if (current.status && st !== current.status) {
           return false;
@@ -2890,6 +3087,7 @@
 
     var statusTabs = [
       { key: '', label: 'All', count: counts.all },
+      { key: 'review', label: 'To review', count: counts.review },
       { key: 'draft', label: 'Draft', count: counts.draft },
       { key: 'validated', label: 'Validated', count: counts.validated },
       { key: 'changed', label: 'Changed', count: counts.changed },
@@ -2998,18 +3196,52 @@
     var blocking = Array.isArray(rule.blocking) ? rule.blocking : [];
     var hasBlocking = blocking.length > 0;
     var q = queueNeighbors('rule', rule.id);
+    var rdiff = rule.review_diff || null;
+    var hasDiff = !!rdiff;
+    var udiff = indexUnitDiffs(rdiff);
+    var stmtDiff = rdiff && rdiff.fields && rdiff.fields.statement ? rdiff.fields.statement : null;
+    var titleDiff = rdiff && rdiff.fields && rdiff.fields.title ? rdiff.fields.title : null;
 
-    var invariantHtml = invariants.length
-      ? '<ul class="spec-card-list">' + invariants.map(function (inv) { return invariantCardHtml(inv, terms, rule.unit_hashes); }).join('') + '</ul>'
+    var invChanged = invariants.some(function (inv) { return !!udiff.byId[inv.id]; }) || udiff.removedByKind.invariant.length > 0;
+    var scenChanged = scenarios.some(function (sc) { return !!udiff.byId[sc.id]; }) || udiff.removedByKind.scenario.length > 0;
+    var errChanged = errors.some(function (ec) { return !!udiff.byId[ec.id]; }) || udiff.removedByKind.error.length > 0;
+    var termsChanged = !!(rdiff && ((rdiff.added_terms && rdiff.added_terms.length) || (rdiff.removed_terms && rdiff.removed_terms.length)));
+    var linksChanged = !!(rdiff && ((rdiff.added_links && rdiff.added_links.length) || (rdiff.removed_links && rdiff.removed_links.length)));
+
+    var invCards = invariants.map(function (inv) { return invariantCardHtml(inv, terms, rule.unit_hashes, udiff.byId[inv.id], hasDiff); })
+      .concat(udiff.removedByKind.invariant.map(function (u) { return invariantCardHtml({ id: u.id, text: u.before_text }, terms, rule.unit_hashes, u, hasDiff); }));
+    var invariantHtml = invCards.length
+      ? '<ul class="spec-card-list">' + invCards.join('') + '</ul>'
       : '<p class="empty-state">No invariants.</p>';
 
-    var scenarioHtml = scenarios.length
-      ? '<ul class="spec-card-list">' + scenarios.map(function (sc) { return scenarioCardHtml(sc, terms, rule.unit_hashes); }).join('') + '</ul>'
+    var scenCards = scenarios.map(function (sc) { return scenarioCardHtml(sc, terms, rule.unit_hashes, udiff.byId[sc.id], hasDiff); })
+      .concat(udiff.removedByKind.scenario.map(function (u) { return scenarioCardHtml({ id: u.id }, terms, rule.unit_hashes, u, hasDiff); }));
+    var scenarioHtml = scenCards.length
+      ? '<ul class="spec-card-list">' + scenCards.join('') + '</ul>'
       : '<p class="empty-state">No scenarios.</p>';
 
-    var errorHtml = errors.length
-      ? '<ul class="spec-card-list">' + errors.map(function (err) { return errorCardHtml(err, terms, rule.unit_hashes); }).join('') + '</ul>'
+    var errCards = errors.map(function (err) { return errorCardHtml(err, terms, rule.unit_hashes, udiff.byId[err.id], hasDiff); })
+      .concat(udiff.removedByKind.error.map(function (u) { return errorCardHtml({ id: u.id }, terms, rule.unit_hashes, u, hasDiff); }));
+    var errorHtml = errCards.length
+      ? '<ul class="spec-card-list">' + errCards.join('') + '</ul>'
       : '<p class="empty-state">No error cases.</p>';
+
+    var statementProseHtml = stmtDiff
+      ? inlineWordDiffHtml(stmtDiff.before, stmtDiff.after, terms)
+      : formatInlineCode(rule.statement || '', terms);
+
+    var termDiffHtml = termsChanged
+      ? '<div class="review-diff-chips" style="margin-top:0.55rem">' +
+          (rdiff.added_terms || []).map(function (t) { return '<span class="badge badge-ok">+ ' + esc(t) + '</span>'; }).join(' ') +
+          (rdiff.removed_terms || []).map(function (t) { return '<span class="badge badge-missing">&minus; ' + esc(t) + '</span>'; }).join(' ') +
+        '</div>'
+      : '';
+    var linkDiffHtml = linksChanged
+      ? '<div class="review-diff-chips" style="margin-bottom:0.65rem">' +
+          (rdiff.added_links || []).map(function (l) { return '<span class="badge badge-ok">+ ' + esc(l.type) + ' ' + esc(l.target) + '</span>'; }).join(' ') +
+          (rdiff.removed_links || []).map(function (l) { return '<span class="badge badge-missing">&minus; ' + esc(l.type) + ' ' + esc(l.target) + '</span>'; }).join(' ') +
+        '</div>'
+      : '';
 
     var unitHashKeys = rule.unit_hashes ? Object.keys(rule.unit_hashes).sort() : [];
     var unitHashesHtml = unitHashKeys.length
@@ -3029,21 +3261,25 @@
       '<div class="detail-layout">' +
         '<div class="detail-main">' +
           blockingBannerHtml(blocking) +
-          '<section class="card">' +
-            '<h2>Statement</h2>' +
-            '<p class="statement-prose">' + formatInlineCode(rule.statement || '', terms) + '</p>' +
+          reviewDiffBannerHtml(rdiff) +
+          (titleDiff ? '<section class="card spec-card--diff-modified"><h2>Title ' + diffStatusBadge(titleDiff.status) + '</h2><p class="statement-prose" style="margin:0">' + inlineWordDiffHtml(titleDiff.before, titleDiff.after, terms) + '</p></section>' : '') +
+          '<section class="card' + (stmtDiff ? ' card--diff-modified' : (hasDiff && !termsChanged ? ' diff-unchanged' : '')) + '">' +
+            '<h2>Statement' + (stmtDiff ? ' ' + diffStatusBadge(stmtDiff.status) : '') + '</h2>' +
+            '<p class="statement-prose">' + statementProseHtml + '</p>' +
+            termDiffHtml +
             (terms.length ? '<h3 class="section-title">Glossary terms (hover or focus for definitions)</h3>' + termsListHtml(terms) : '') +
           '</section>' +
-          '<section class="card"><h2>Invariants <span class="badge badge-neutral">' + esc(invariants.length) + '</span></h2>' + invariantHtml + '</section>' +
-          '<section class="card"><h2>Scenarios <span class="badge badge-neutral">' + esc(scenarios.length) + '</span></h2>' + scenarioHtml + '</section>' +
-          '<section class="card"><h2>Error cases <span class="badge badge-neutral">' + esc(errors.length) + '</span></h2>' + errorHtml + '</section>' +
-          (rule.interaction ? '<section class="card">' + mermaidWidgetHtml('rule-interaction', 'Interaction diagram', '') + '</section>' : '') +
-          '<section class="card">' +
+          '<section class="card' + (hasDiff && !invChanged ? ' diff-unchanged' : '') + '"><h2>Invariants <span class="badge badge-neutral">' + esc(invariants.length) + '</span></h2>' + invariantHtml + '</section>' +
+          '<section class="card' + (hasDiff && !scenChanged ? ' diff-unchanged' : '') + '"><h2>Scenarios <span class="badge badge-neutral">' + esc(scenarios.length) + '</span></h2>' + scenarioHtml + '</section>' +
+          '<section class="card' + (hasDiff && !errChanged ? ' diff-unchanged' : '') + '"><h2>Error cases <span class="badge badge-neutral">' + esc(errors.length) + '</span></h2>' + errorHtml + '</section>' +
+          (rule.interaction ? '<section class="card' + (hasDiff && !(rdiff.fields && rdiff.fields.interaction) ? ' diff-unchanged' : '') + '">' + mermaidWidgetHtml('rule-interaction', 'Interaction diagram', '') + '</section>' : '') +
+          '<section class="card' + (hasDiff && !linksChanged ? ' diff-unchanged' : '') + '">' +
+            linkDiffHtml +
             (links.length
               ? mermaidWidgetHtml('rule-links-graph', 'Links & relationships', '') + '<div style="margin-top:0.85rem">' + linksListHtml(links) + '</div>'
               : '<h2>Links</h2>' + linksListHtml(links)) +
           '</section>' +
-          '<section class="card">' +
+          '<section class="card' + (hasDiff ? ' diff-unchanged' : '') + '">' +
             '<div class="card-header"><h2>Verification</h2><a class="small" href="#/verify">Full report &rarr;</a></div>' +
             verificationDocumentHtml(rule.verification) +
           '</section>' +
@@ -3057,7 +3293,7 @@
             '<div class="rail-actions">' +
               (q && q.next
                 ? '<button type="button" class="button button-brass button-block" id="rule-validate-next">Validate &amp; Next &rarr;</button>'
-                : '') +
+                : (q ? '<button type="button" class="button button-brass button-block" id="rule-validate-next">Validate &amp; Finish &#10003;</button>' : '')) +
               '<div class="rail-actions-row">' +
                 '<button type="button" class="button button-primary" id="rule-validate-button">Validate</button>' +
                 '<button type="button" class="button button-danger" id="rule-reject-button">Reject</button>' +
@@ -3090,6 +3326,7 @@
 
     app.innerHTML = html;
     bindRefreshButtons();
+    bindReviewDiffControls();
     setupCommentsPanel(rule.id, null);
     bindRuleReviewActions(rule, q);
 
@@ -3119,6 +3356,37 @@
     }
   }
 
+  function renderReviewQueueComplete(kind, reviewedIds) {
+    var count = Array.isArray(reviewedIds) ? reviewedIds.length : 1;
+    var isRule = kind === 'rule';
+    var noun = isRule ? (count > 1 ? 'rules' : 'rule') : (count > 1 ? 'decisions' : 'decision');
+    var listHref = isRule ? '#/rules' : '#/decisions';
+    var listLabel = isRule ? 'All rules' : 'All decisions';
+    var itemsHtml = (Array.isArray(reviewedIds) && reviewedIds.length)
+      ? '<div class="review-diff-chips" style="justify-content:center; margin-top:0.85rem">' +
+          reviewedIds.map(function (id) {
+            var href = (isRule ? '#/rules/' : '#/decisions/') + encodeURIComponent(id);
+            return '<a class="chip mono" href="' + esc(href) + '">' + esc(id) + '</a>';
+          }).join(' ') +
+        '</div>'
+      : '';
+    state.queue = null;
+    app.innerHTML =
+      '<div class="stack" style="max-width:640px; margin:2rem auto;">' +
+        '<section class="card" style="text-align:center; padding:2.2rem 1.75rem;">' +
+          '<div style="font-size:2.2rem; color:var(--success); margin-bottom:0.5rem" aria-hidden="true">&#10003;</div>' +
+          '<h1 style="margin:0 0 0.45rem">Review queue complete</h1>' +
+          '<p class="muted" style="margin:0">You finished reviewing <strong>' + esc(count) + ' ' + esc(noun) + '</strong> in this queue.</p>' +
+          itemsHtml +
+          '<div class="form-actions" style="justify-content:center; margin-top:1.4rem;">' +
+            '<a class="button button-primary" href="#/overview">Back to overview</a>' +
+            '<a class="button button-quiet" href="' + esc(listHref) + '">' + esc(listLabel) + '</a>' +
+            '<a class="button button-quiet" href="#/inbox?status=open">Open inbox</a>' +
+          '</div>' +
+        '</section>' +
+      '</div>';
+  }
+
   function bindRuleReviewActions(rule, queueInfo) {
     var validateBtn = document.getElementById('rule-validate-button');
     var validateNextBtn = document.getElementById('rule-validate-next');
@@ -3132,10 +3400,11 @@
     }
 
     async function doValidate(advance) {
+      var isFinal = Boolean(advance && queueInfo && !queueInfo.next);
       var confirmed = await askConfirm({
         title: 'Validate rule ' + rule.id,
         message: 'Record human validation for ' + rule.id + '? The current semantic hash (' + (rule.semantic_hash || '') + ') becomes the validated hash.',
-        confirmText: advance ? 'Validate & Next' : 'Validate rule'
+        confirmText: isFinal ? 'Validate & Finish' : (advance ? 'Validate & Next' : 'Validate rule')
       });
       if (!confirmed) return;
       clearFeedback(feedback);
@@ -3149,6 +3418,9 @@
         refreshNavCounts();
         if (advance && queueInfo && queueInfo.next) {
           window.location.hash = '#/rules/' + encodeURIComponent(queueInfo.next);
+        } else if (queueInfo && !queueInfo.next) {
+          var ids = (state.queue && Array.isArray(state.queue.ids)) ? state.queue.ids.slice() : [rule.id];
+          renderReviewQueueComplete('rule', ids);
         } else {
           await reloadView({ preserveScroll: true });
         }
@@ -3798,6 +4070,11 @@
     var blocking = Array.isArray(dec.blocking) ? dec.blocking : [];
     var kindText = String(dec.kind || '').toUpperCase();
     var q = queueNeighbors('decision', dec.id);
+    var ddiff = dec.review_diff || null;
+    var hasDiff = !!ddiff;
+    var ctxDiff = ddiff && ddiff.fields && ddiff.fields.context ? ddiff.fields.context : null;
+    var decDiff = ddiff && ddiff.fields && ddiff.fields.decision ? ddiff.fields.decision : null;
+    var consDiff = ddiff && ddiff.fields && ddiff.fields.consequences ? ddiff.fields.consequences : null;
 
     var subtitle = '<span class="mono" style="font-weight:650">' + esc(dec.id) + '</span>' +
       '<span class="chip">' + esc(kindText) + '</span>' +
@@ -3809,11 +4086,12 @@
       '<div class="detail-layout">' +
         '<div class="detail-main">' +
           blockingBannerHtml(blocking) +
-          '<section class="card"><h2>Context</h2><p class="statement-prose">' + esc(dec.context || '') + '</p></section>' +
-          '<section class="card"><h2>Decision</h2><p class="statement-prose">' + esc(dec.decision || '') + '</p></section>' +
-          '<section class="card"><h2>Consequences</h2><p class="pre-wrap">' + esc(dec.consequences || '') + '</p></section>' +
-          '<section class="card"><h2>Alternatives</h2>' + alternativesHtml(dec.alternatives) + '</section>' +
-          '<section class="card"><h2>Links</h2>' + linksListHtml(dec.links) + '</section>' +
+          reviewDiffBannerHtml(ddiff) +
+          '<section class="card' + (ctxDiff ? ' card--diff-modified' : (hasDiff ? ' diff-unchanged' : '')) + '"><h2>Context' + (ctxDiff ? ' ' + diffStatusBadge(ctxDiff.status) : '') + '</h2><p class="statement-prose">' + (ctxDiff ? inlineWordDiffHtml(ctxDiff.before, ctxDiff.after, null) : formatInlineCode(dec.context || '', null)) + '</p></section>' +
+          '<section class="card' + (decDiff ? ' card--diff-modified' : (hasDiff ? ' diff-unchanged' : '')) + '"><h2>Decision' + (decDiff ? ' ' + diffStatusBadge(decDiff.status) : '') + '</h2><p class="statement-prose">' + (decDiff ? inlineWordDiffHtml(decDiff.before, decDiff.after, null) : formatInlineCode(dec.decision || '', null)) + '</p></section>' +
+          '<section class="card' + (consDiff ? ' card--diff-modified' : (hasDiff ? ' diff-unchanged' : '')) + '"><h2>Consequences' + (consDiff ? ' ' + diffStatusBadge(consDiff.status) : '') + '</h2><p class="pre-wrap">' + (consDiff ? inlineWordDiffHtml(consDiff.before, consDiff.after, null) : formatInlineCode(dec.consequences || '', null)) + '</p></section>' +
+          '<section class="card' + (hasDiff ? ' diff-unchanged' : '') + '"><h2>Alternatives</h2>' + alternativesHtml(dec.alternatives) + '</section>' +
+          '<section class="card' + (hasDiff ? ' diff-unchanged' : '') + '"><h2>Links</h2>' + linksListHtml(dec.links) + '</section>' +
           commentsCardHtml(dec.id, dec.comments, null) +
         '</div>' +
 
@@ -3824,7 +4102,7 @@
             '<div class="rail-actions">' +
               (q && q.next
                 ? '<button type="button" class="button button-brass button-block" id="decision-accept-next">Accept &amp; Next &rarr;</button>'
-                : '') +
+                : (q ? '<button type="button" class="button button-brass button-block" id="decision-accept-next">Accept &amp; Finish &#10003;</button>' : '')) +
               '<div class="rail-actions-row">' +
                 '<button type="button" class="button button-primary" id="decision-accept-button">Accept</button>' +
                 '<button type="button" class="button button-danger" id="decision-reject-button">Reject</button>' +
@@ -3857,6 +4135,7 @@
       '</div>';
 
     bindRefreshButtons();
+    bindReviewDiffControls();
     setupCommentsPanel(dec.id, null);
     bindDecisionReviewActions(dec, q);
     document.getElementById('dec-edit-yaml').addEventListener('click', function () { openYamlForDocument(dec.id); });
@@ -3876,10 +4155,11 @@
     }
 
     async function doAccept(advance) {
+      var isFinal = Boolean(advance && queueInfo && !queueInfo.next);
       var confirmed = await askConfirm({
         title: 'Accept decision ' + dec.id,
         message: 'Record human acceptance for ' + dec.id + '? The current semantic hash becomes the validated hash.',
-        confirmText: advance ? 'Accept & Next' : 'Accept decision'
+        confirmText: isFinal ? 'Accept & Finish' : (advance ? 'Accept & Next' : 'Accept decision')
       });
       if (!confirmed) return;
       clearFeedback(feedback);
@@ -3893,6 +4173,9 @@
         refreshNavCounts();
         if (advance && queueInfo && queueInfo.next) {
           window.location.hash = '#/decisions/' + encodeURIComponent(queueInfo.next);
+        } else if (queueInfo && !queueInfo.next) {
+          var ids = (state.queue && Array.isArray(state.queue.ids)) ? state.queue.ids.slice() : [dec.id];
+          renderReviewQueueComplete('decision', ids);
         } else {
           await reloadView({ preserveScroll: true });
         }

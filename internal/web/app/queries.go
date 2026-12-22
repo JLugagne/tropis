@@ -207,10 +207,10 @@ func (a *App) GetRule(ctx context.Context, id string) (*domain.RuleDetail, error
 	if view == nil {
 		return nil, domain.Wrap(domain.ErrRuleNotFound, "RULE_NOT_FOUND", "rule "+id+" does not exist")
 	}
-	return a.buildRuleDetail(ctx, *view)
+	return a.buildRuleDetail(ctx, snap.Config, *view)
 }
 
-func (a *App) buildRuleDetail(ctx context.Context, r domain.RuleView) (*domain.RuleDetail, error) {
+func (a *App) buildRuleDetail(ctx context.Context, cfg domain.Config, r domain.RuleView) (*domain.RuleDetail, error) {
 	comments, err := a.review.ListComments(ctx, domain.CommentFilter{Target: r.ID})
 	if err != nil {
 		return nil, err
@@ -244,6 +244,7 @@ func (a *App) buildRuleDetail(ctx context.Context, r domain.RuleView) (*domain.R
 		Verification:  findVerification(report, r.ID),
 		Comments:      comments,
 		Blocking:      blockingItems(inbox, r.ID),
+		ReviewDiff:    a.computeRuleReviewDiff(ctx, cfg, r),
 	}, nil
 }
 
@@ -369,6 +370,7 @@ func (a *App) buildDecisionDetail(ctx context.Context, d domain.Decision) (*doma
 	d.Fresh = decisionFresh(d)
 	d.Comments = comments
 	d.Blocking = blockingItems(inbox, d.ID)
+	d.ReviewDiff = a.computeDecisionReviewDiff(ctx, d)
 	return &d, nil
 }
 

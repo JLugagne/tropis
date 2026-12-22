@@ -244,6 +244,55 @@ type RuleSummary struct {
 	Blocking      bool
 }
 
+// FileRevision is one committed revision of a repository file.
+type FileRevision struct {
+	Commit  string
+	At      string
+	Content string
+}
+
+// TextDiff captures a changed top-level prose field between a baseline and the
+// current version.
+type TextDiff struct {
+	Status string // "modified", "added", "removed"
+	Before string
+	After  string
+}
+
+// UnitDiff captures an added, modified or removed verification unit.
+type UnitDiff struct {
+	ID             string
+	Kind           string // "invariant", "scenario", "error"
+	Status         string // "added", "modified", "removed"
+	BeforeText     string
+	AfterText      string
+	BeforeGiven    string
+	AfterGiven     string
+	BeforeWhen     string
+	AfterWhen      string
+	BeforeThen     string
+	AfterThen      string
+	BeforeResponse string
+	AfterResponse  string
+}
+
+// ReviewDiff describes what changed in a rule or decision since its previous
+// validated/accepted revision (or HEAD commit).
+type ReviewDiff struct {
+	BaseCommit   string
+	BaseAt       string
+	BaseStatus   string
+	BaseRev      int
+	BaseHash     string
+	Fields       map[string]TextDiff
+	Units        []UnitDiff
+	AddedTerms   []string
+	RemovedTerms []string
+	AddedLinks   []Link
+	RemovedLinks []Link
+	UnifiedDiff  string
+}
+
 // RuleDetail is the full detail view of a rule.
 type RuleDetail struct {
 	ID            string
@@ -266,6 +315,7 @@ type RuleDetail struct {
 	Verification  *VerificationDocument
 	Comments      []Comment
 	Blocking      []InboxReference
+	ReviewDiff    *ReviewDiff
 }
 
 // IngressSummary is the list item of an ingress point.
@@ -327,6 +377,7 @@ type Decision struct {
 	Fresh         bool
 	Comments      []Comment
 	Blocking      []InboxReference
+	ReviewDiff    *ReviewDiff
 }
 
 // InboxOption is one option of an inbox item.

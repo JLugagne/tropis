@@ -582,6 +582,97 @@ func TestUIVerifyAndImplementationReportViews(t *testing.T) {
 	`)
 }
 
+func TestUIRuleReviewDiffAndChangesOnlyToggle(t *testing.T) {
+	runAppJSBehavior(t, `
+		bootUI('#/rules/CLI-RDY-001', {
+			'GET /api/overview': () => jsonRes({
+				domains: 1,
+				rules: { total: 1, validated: 0, draft: 1, deprecated: 0 },
+				ingress: 0,
+				inbox: { total: 0, open: 0, answered: 0, resolved: 0, wontfix: 0, blocking: 0 },
+				decisions: { total: 0, proposed: 0, accepted: 0, rejected: 0, superseded: 0, draft: 0 },
+				verification: { ok: true, stale: 0, missing: 0, unknown: 0, malformed: 0, orphans: 0, deprecated: 0 },
+				comments: { total: 0, open: 0, resolved: 0 }
+			}),
+			'GET /api/rules/CLI-RDY-001': () => jsonRes({
+				id: 'CLI-RDY-001',
+				domain: 'cli',
+				title: 'Ready command',
+				status: 'draft',
+				rev: 2,
+				fresh: false,
+				semantic_hash: '5aefcf9a',
+				statement: 'The ready command runs check first and reports readiness.',
+				invariants: [
+					{ id: 'CLI-RDY-001.I1', text: 'Unchanged invariant.' },
+					{ id: 'CLI-RDY-001.I6', text: 'ready exits 0 only when check reports zero errors.' }
+				],
+				scenarios: [
+					{ id: 'CLI-RDY-001.S7', given: 'Check fails.', when: 'tropis ready runs.', then: 'Exit 1.' }
+				],
+				errors: [],
+				links: [],
+				comments: [],
+				review_diff: {
+					base_commit: '2a31fc6',
+					base_status: 'validated',
+					base_rev: 2,
+					base_hash: '0c6e476c',
+					fields: {
+						statement: {
+							status: 'modified',
+							before: 'The ready command reports readiness.',
+							after: 'The ready command runs check first and reports readiness.'
+						}
+					},
+					units: [
+						{
+							id: 'CLI-RDY-001.I6',
+							kind: 'invariant',
+							status: 'modified',
+							before_text: 'ready exits 0 only when conditions hold.',
+							after_text: 'ready exits 0 only when check reports zero errors.'
+						},
+						{
+							id: 'CLI-RDY-001.S7',
+							kind: 'scenario',
+							status: 'added',
+							after_given: 'Check fails.',
+							after_when: 'tropis ready runs.',
+							after_then: 'Exit 1.'
+						}
+					],
+					unified_diff: '@@ -1 +1 @@\n-old line\n+new line'
+				}
+			})
+		});
+		await flush(15);
+
+		const banner = document.getElementById('review-diff-banner');
+		assert(banner, 'review diff banner rendered');
+		assert(banner.textContent.includes('2a31fc6') && banner.textContent.includes('#0c6e476c'), 'banner displays baseline commit and hash');
+
+		const appText = document.getElementById('app').textContent;
+		assert(appText.includes('draft \u00b7 reopened'), 'reopened draft badge shown for rev > 1');
+		assert(appText.includes('MODIFIED') && appText.includes('NEW'), 'unit diff badges rendered');
+		assert(document.querySelector('ins.diff-ins'), 'inline diff insertion markup rendered');
+		assert(document.querySelector('del.diff-del'), 'inline diff deletion markup rendered');
+
+		// Toggle Show changes only
+		const changesBtn = document.getElementById('toggle-changes-only');
+		assert(changesBtn, 'Show changes only button rendered');
+		changesBtn.click();
+		assert(document.querySelector('.detail-main').classList.contains('is-changes-only'), 'is-changes-only toggled on');
+
+		// Toggle YAML diff
+		const yamlBtn = document.getElementById('toggle-yaml-diff');
+		const yamlBox = document.getElementById('review-yaml-diff');
+		assert(yamlBtn && yamlBox && yamlBox.hidden, 'YAML diff starts collapsed');
+		yamlBtn.click();
+		assert(!yamlBox.hidden && yamlBox.textContent.includes('+new line'), 'YAML diff expands on click');
+	`)
+}
+
 const domHarnessJS = `
 const fs = require('fs');
 

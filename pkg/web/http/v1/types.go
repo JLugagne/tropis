@@ -147,6 +147,43 @@ type InboxReference struct {
 	Blocking bool   `json:"blocking"`
 }
 
+type TextDiff struct {
+	Status string `json:"status"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+}
+
+type UnitDiff struct {
+	ID             string `json:"id"`
+	Kind           string `json:"kind"`
+	Status         string `json:"status"`
+	BeforeText     string `json:"before_text,omitempty"`
+	AfterText      string `json:"after_text,omitempty"`
+	BeforeGiven    string `json:"before_given,omitempty"`
+	AfterGiven     string `json:"after_given,omitempty"`
+	BeforeWhen     string `json:"before_when,omitempty"`
+	AfterWhen      string `json:"after_when,omitempty"`
+	BeforeThen     string `json:"before_then,omitempty"`
+	AfterThen      string `json:"after_then,omitempty"`
+	BeforeResponse string `json:"before_response,omitempty"`
+	AfterResponse  string `json:"after_response,omitempty"`
+}
+
+type ReviewDiff struct {
+	BaseCommit   string              `json:"base_commit,omitempty"`
+	BaseAt       string              `json:"base_at,omitempty"`
+	BaseStatus   string              `json:"base_status,omitempty"`
+	BaseRev      int                 `json:"base_rev,omitempty"`
+	BaseHash     string              `json:"base_hash,omitempty"`
+	Fields       map[string]TextDiff `json:"fields,omitempty"`
+	Units        []UnitDiff          `json:"units,omitempty"`
+	AddedTerms   []string            `json:"added_terms,omitempty"`
+	RemovedTerms []string            `json:"removed_terms,omitempty"`
+	AddedLinks   []Link              `json:"added_links,omitempty"`
+	RemovedLinks []Link              `json:"removed_links,omitempty"`
+	UnifiedDiff  string              `json:"unified_diff,omitempty"`
+}
+
 type Decision struct {
 	ID            string           `json:"id"`
 	Kind          string           `json:"kind"`
@@ -165,6 +202,7 @@ type Decision struct {
 	Fresh         bool             `json:"fresh"`
 	Comments      []Comment        `json:"comments"`
 	Blocking      []InboxReference `json:"blocking,omitempty"`
+	ReviewDiff    *ReviewDiff      `json:"review_diff,omitempty"`
 }
 
 type DecisionSummary struct {
@@ -213,6 +251,7 @@ type RuleDetail struct {
 	Verification  *VerificationDocument `json:"verification,omitempty"`
 	Comments      []Comment             `json:"comments"`
 	Blocking      []InboxReference      `json:"blocking,omitempty"`
+	ReviewDiff    *ReviewDiff           `json:"review_diff,omitempty"`
 }
 
 type IngressSummary struct {

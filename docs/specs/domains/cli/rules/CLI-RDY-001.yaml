@@ -1,9 +1,9 @@
 id: CLI-RDY-001
 domain: cli
 title: The ready command reports tropis readiness for one rule or the repository
-status: draft
-rev: 2
-validated_hash: 0c6e476c
+status: validated
+rev: 3
+validated_hash: 5aefcf9a
 glossary_hash: 5b49257f
 statement: The ready command reports whether the referential is clear for implementation. It runs check first and requires zero check errors. With an identifier, `ready <id>` checks the named rule and each rule that it reaches through `depends_on` links. Without an identifier, `ready` checks each non-deprecated rule in the repository. `ready` does not run the verification report. The `verify` command reports code and test coverage separately.
 terms:

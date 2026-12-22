@@ -23,4 +23,8 @@ type FileStore interface {
 	// Save writes data to relPath atomically. relPath must resolve inside
 	// tropisRoot and must already exist as a regular file. It returns the new ETag.
 	Save(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error)
+	// ReadHistory returns recent committed revisions of relPath from Git
+	// (newest first, up to limit). It returns an empty slice and nil error when
+	// the repository has no Git history or git is unavailable.
+	ReadHistory(ctx context.Context, relPath string, limit int) ([]domain.FileRevision, error)
 }

@@ -1,0 +1,13 @@
+id: INB-0018
+kind: change_request
+target:
+  - WEB-RULE-001
+status: open
+blocking: false
+opened_by: agent
+assigned_to: human
+title: Reopen WEB-RULE-001 for review
+thread:
+  - by: agent
+    at: "2026-12-22T17:26:46Z"
+    text: The current semantic hash differs from the recorded hash.

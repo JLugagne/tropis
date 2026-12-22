@@ -119,6 +119,55 @@ func toComment(c domain.Comment) v1.Comment {
 	}
 }
 
+func toReviewDiff(in *domain.ReviewDiff) *v1.ReviewDiff {
+	if in == nil {
+		return nil
+	}
+	out := &v1.ReviewDiff{
+		BaseCommit:   in.BaseCommit,
+		BaseAt:       in.BaseAt,
+		BaseStatus:   in.BaseStatus,
+		BaseRev:      in.BaseRev,
+		BaseHash:     in.BaseHash,
+		AddedTerms:   append([]string(nil), in.AddedTerms...),
+		RemovedTerms: append([]string(nil), in.RemovedTerms...),
+		AddedLinks:   toLinks(in.AddedLinks),
+		RemovedLinks: toLinks(in.RemovedLinks),
+		UnifiedDiff:  in.UnifiedDiff,
+	}
+	if len(in.Fields) > 0 {
+		out.Fields = make(map[string]v1.TextDiff, len(in.Fields))
+		for k, f := range in.Fields {
+			out.Fields[k] = v1.TextDiff{
+				Status: f.Status,
+				Before: f.Before,
+				After:  f.After,
+			}
+		}
+	}
+	if len(in.Units) > 0 {
+		out.Units = make([]v1.UnitDiff, 0, len(in.Units))
+		for _, u := range in.Units {
+			out.Units = append(out.Units, v1.UnitDiff{
+				ID:             u.ID,
+				Kind:           u.Kind,
+				Status:         u.Status,
+				BeforeText:     u.BeforeText,
+				AfterText:      u.AfterText,
+				BeforeGiven:    u.BeforeGiven,
+				AfterGiven:     u.AfterGiven,
+				BeforeWhen:     u.BeforeWhen,
+				AfterWhen:      u.AfterWhen,
+				BeforeThen:     u.BeforeThen,
+				AfterThen:      u.AfterThen,
+				BeforeResponse: u.BeforeResponse,
+				AfterResponse:  u.AfterResponse,
+			})
+		}
+	}
+	return out
+}
+
 func toBlocking(in []domain.InboxReference) []v1.InboxReference {
 	if len(in) == 0 {
 		return nil
@@ -241,6 +290,7 @@ func toRuleDetail(r *domain.RuleDetail) v1.RuleDetail {
 		Verification:  toVerificationDocument(r.Verification),
 		Comments:      toComments(r.Comments),
 		Blocking:      toBlocking(r.Blocking),
+		ReviewDiff:    toReviewDiff(r.ReviewDiff),
 	}
 }
 
@@ -306,6 +356,7 @@ func toDecision(d *domain.Decision) v1.Decision {
 		Fresh:         d.Fresh,
 		Comments:      toComments(d.Comments),
 		Blocking:      toBlocking(d.Blocking),
+		ReviewDiff:    toReviewDiff(d.ReviewDiff),
 	}
 }
 

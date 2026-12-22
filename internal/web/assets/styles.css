@@ -2595,6 +2595,109 @@ body.has-mermaid-fullscreen {
   color: var(--text);
 }
 
+/* ==================== REVIEW DIFF ==================== */
+
+.review-diff-banner {
+  border-left: 4px solid var(--brand-keel);
+  background: color-mix(in srgb, var(--brand-keel-soft) 45%, var(--surface));
+}
+
+.review-diff-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.review-diff-chips {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-top: 0.6rem;
+}
+
+.card--diff-modified {
+  border-color: color-mix(in srgb, var(--warning) 55%, var(--border));
+  border-left: 3px solid var(--warning);
+}
+
+.spec-card--diff-added {
+  border-color: color-mix(in srgb, var(--success) 55%, var(--border));
+  border-left-color: var(--success);
+  background: color-mix(in srgb, var(--success-soft) 35%, var(--surface-alt));
+}
+
+.spec-card--diff-modified {
+  border-color: color-mix(in srgb, var(--warning) 60%, var(--border));
+  border-left-color: var(--warning);
+  background: color-mix(in srgb, var(--warning-soft) 30%, var(--surface-alt));
+}
+
+.spec-card--diff-removed {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger-soft) 35%, var(--surface-alt));
+  opacity: 0.88;
+}
+
+.diff-del {
+  background: var(--danger-soft);
+  color: var(--danger);
+  text-decoration: line-through;
+  padding: 0.04rem 0.24rem;
+  border-radius: 3px;
+}
+
+.diff-ins {
+  background: var(--success-soft);
+  color: var(--success);
+  text-decoration: none;
+  font-weight: 550;
+  padding: 0.04rem 0.24rem;
+  border-radius: 3px;
+}
+
+.detail-main.is-changes-only .diff-unchanged {
+  display: none !important;
+}
+
+.yaml-diff {
+  margin: 0;
+  padding: 0.65rem 0;
+  border-radius: var(--radius-sm);
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+.yaml-diff-line {
+  display: block;
+  padding: 0 0.85rem;
+  white-space: pre;
+}
+
+.yaml-diff-hunk {
+  color: #7cb0e8;
+  background: rgba(124, 176, 232, 0.1);
+  padding-top: 0.2rem;
+  padding-bottom: 0.2rem;
+}
+
+.yaml-diff-add {
+  background: rgba(52, 211, 153, 0.16);
+  color: #a7f3d0;
+}
+
+.yaml-diff-del {
+  background: rgba(248, 113, 113, 0.16);
+  color: #fecaca;
+}
+
 .tag-usage-item {
   display: inline-flex;
   align-items: center;

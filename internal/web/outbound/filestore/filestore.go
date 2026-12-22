@@ -11,9 +11,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/JLugagne/tropis/internal/pkg/atomicfile"
@@ -269,4 +271,49 @@ func relToTropis(tropisRoot, relPath string) string {
 		return strings.TrimPrefix(p, prefix)
 	}
 	return p
+}
+
+func (f *fileStore) ReadHistory(ctx context.Context, relPath string, limit int) ([]domain.FileRevision, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	clean, err := atomicfile.CleanRelative(relPath)
+	if err != nil {
+		return nil, resolveError(err, relPath)
+	}
+	if hasGitSegment(clean) {
+		return nil, domain.ErrFileExcluded
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	logCmd := exec.CommandContext(ctx, "git", "-C", f.root, "log", "-n", strconv.Itoa(limit), "--format=%h\t%cI", "--", clean) //nolint:gosec // args are fixed git flags and a confined relative path
+	out, err := logCmd.Output()
+	if err != nil {
+		// Not a Git repository, untracked file, or git unavailable: degrade gracefully.
+		return nil, nil
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	var revisions []domain.FileRevision
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		sha, at, ok := strings.Cut(line, "\t")
+		if !ok || sha == "" {
+			continue
+		}
+		showCmd := exec.CommandContext(ctx, "git", "-C", f.root, "show", sha+":"+clean) //nolint:gosec // sha is from git log output and clean is confined
+		raw, err := showCmd.Output()
+		if err != nil {
+			continue
+		}
+		revisions = append(revisions, domain.FileRevision{
+			Commit:  sha,
+			At:      at,
+			Content: string(raw),
+		})
+	}
+	return revisions, nil
 }

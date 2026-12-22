@@ -12,8 +12,9 @@ import (
 // MockFileStore is a function-field double of filestore.FileStore.
 type MockFileStore struct {
 	ListTropisFn func(ctx context.Context, tropisRoot string) ([]domain.FileEntry, error)
-	ReadFn       func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error)
-	SaveFn       func(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error)
+	ReadFn        func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error)
+	SaveFn        func(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error)
+	ReadHistoryFn func(ctx context.Context, relPath string, limit int) ([]domain.FileRevision, error)
 }
 
 var _ filestore.FileStore = (*MockFileStore)(nil)
@@ -37,4 +38,11 @@ func (m *MockFileStore) Save(ctx context.Context, relPath, tropisRoot string, da
 		panic("MockFileStore.SaveFn not set")
 	}
 	return m.SaveFn(ctx, relPath, tropisRoot, data, expectedETag)
+}
+
+func (m *MockFileStore) ReadHistory(ctx context.Context, relPath string, limit int) ([]domain.FileRevision, error) {
+	if m.ReadHistoryFn == nil {
+		panic("MockFileStore.ReadHistoryFn not set")
+	}
+	return m.ReadHistoryFn(ctx, relPath, limit)
 }
