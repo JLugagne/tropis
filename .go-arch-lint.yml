@@ -1,0 +1,241 @@
+# go-arch-lint v3 rules for the bounded contexts of the tropis tool.
+version: 3
+workdir: .
+allow:
+  depOnAnyVendor: true
+  deepScan: false
+  ignoreNotFoundComponents: true
+
+excludeFiles:
+  - "^.*_test\\.go$"
+
+components:
+  model_domain:
+    in: "internal/model/domain/**"
+  model_app:
+    in: "internal/model/app/**"
+  model_outbound:
+    in: "internal/model/outbound/**"
+  model_composition:
+    in: "internal/model"
+
+  traceability_domain:
+    in: "internal/traceability/domain/**"
+  traceability_app:
+    in: "internal/traceability/app/**"
+  traceability_outbound:
+    in: "internal/traceability/outbound/**"
+  traceability_bridge:
+    in: "internal/traceability/bridge/**"
+  traceability_composition:
+    in: "internal/traceability"
+
+  review_domain:
+    in: "internal/review/domain/**"
+  review_app:
+    in: "internal/review/app/**"
+  review_outbound:
+    in: "internal/review/outbound/**"
+  review_bridge:
+    in: "internal/review/bridge/**"
+  review_composition:
+    in: "internal/review"
+
+  web_domain:
+    in: "internal/web/domain/**"
+  web_app:
+    in: "internal/web/app/**"
+  web_inbound:
+    in: "internal/web/inbound/**"
+  web_outbound:
+    in: "internal/web/outbound/**"
+  web_bridge:
+    in: "internal/web/bridge/**"
+  web_composition:
+    in: "internal/web"
+
+  cli_domain:
+    in: "internal/cli/domain/**"
+  cli_app:
+    in: "internal/cli/app/**"
+  cli_inbound:
+    in: "internal/cli/inbound/**"
+  cli_outbound:
+    in: "internal/cli/outbound/**"
+  cli_bridge:
+    in: "internal/cli/bridge/**"
+  cli_composition:
+    in: "internal/cli"
+
+  shared_pkg:
+    in: "internal/pkg/**"
+  public_pkg:
+    in: "pkg/**"
+  cmd:
+    in: "cmd/**"
+  entrypoint:
+    in: "."
+
+deps:
+  model_domain:
+    mayDependOn:
+      - model_domain
+  model_app:
+    mayDependOn:
+      - model_domain
+      - shared_pkg
+  model_outbound:
+    mayDependOn:
+      - model_domain
+      - model_outbound
+      - shared_pkg
+  model_composition:
+    mayDependOn:
+      - model_domain
+      - model_app
+      - model_outbound
+      - shared_pkg
+      - public_pkg
+
+  traceability_domain:
+    mayDependOn:
+      - traceability_domain
+  traceability_app:
+    mayDependOn:
+      - traceability_domain
+      - shared_pkg
+  traceability_outbound:
+    mayDependOn:
+      - traceability_domain
+      - traceability_outbound
+      - shared_pkg
+  traceability_bridge:
+    mayDependOn:
+      - traceability_domain
+      - model_domain
+  traceability_composition:
+    mayDependOn:
+      - traceability_domain
+      - traceability_app
+      - traceability_outbound
+      - traceability_bridge
+      - model_domain
+      - shared_pkg
+      - public_pkg
+
+  review_domain:
+    mayDependOn:
+      - review_domain
+  review_app:
+    mayDependOn:
+      - review_domain
+      - shared_pkg
+  review_outbound:
+    mayDependOn:
+      - review_domain
+      - review_outbound
+      - shared_pkg
+  review_bridge:
+    mayDependOn:
+      - review_domain
+      - model_domain
+  review_composition:
+    mayDependOn:
+      - review_domain
+      - review_app
+      - review_outbound
+      - review_bridge
+      - model_domain
+      - shared_pkg
+      - public_pkg
+
+  web_domain:
+    mayDependOn:
+      - web_domain
+  web_app:
+    mayDependOn:
+      - web_domain
+      - shared_pkg
+  web_inbound:
+    mayDependOn:
+      - web_domain
+      - web_inbound
+      - shared_pkg
+      - public_pkg
+  web_outbound:
+    mayDependOn:
+      - web_domain
+      - web_outbound
+      - shared_pkg
+  web_bridge:
+    mayDependOn:
+      - web_domain
+      - model_domain
+      - review_domain
+      - traceability_domain
+  web_composition:
+    mayDependOn:
+      - web_domain
+      - web_app
+      - web_inbound
+      - web_outbound
+      - web_bridge
+      - model_domain
+      - review_domain
+      - traceability_domain
+      - shared_pkg
+      - public_pkg
+
+  cli_domain:
+    mayDependOn:
+      - cli_domain
+  cli_app:
+    mayDependOn:
+      - cli_domain
+      - shared_pkg
+  cli_inbound:
+    mayDependOn:
+      - cli_domain
+      - cli_inbound
+      - shared_pkg
+      - public_pkg
+  cli_outbound:
+    mayDependOn:
+      - cli_domain
+      - cli_outbound
+      - shared_pkg
+  cli_bridge:
+    mayDependOn:
+      - cli_domain
+      - model_domain
+      - review_domain
+      - traceability_domain
+      - web_domain
+  cli_composition:
+    mayDependOn:
+      - cli_domain
+      - cli_app
+      - cli_inbound
+      - cli_outbound
+      - cli_bridge
+      - model_domain
+      - review_domain
+      - traceability_domain
+      - web_domain
+      - shared_pkg
+      - public_pkg
+
+  shared_pkg:
+    mayDependOn:
+      - shared_pkg
+  cmd:
+    mayDependOn:
+      - model_composition
+      - traceability_composition
+      - review_composition
+      - web_composition
+      - cli_composition
+      - shared_pkg
+  entrypoint:
+    mayDependOn:
+      - cmd

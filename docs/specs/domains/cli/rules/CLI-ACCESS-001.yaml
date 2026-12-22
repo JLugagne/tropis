@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-ACCESS-001
+domain: cli
+title: The CLI uses the permissions of the user that runs it and opens no listener except serve
+status: draft
+rev: 1
+statement: >-
+  The tropis command reads and writes with the filesystem permissions of the user that
+  runs it. It never elevates privileges. It performs no network access and
+  opens a network listener only for the serve command.
+terms: [Command, Repository root]
+invariants:
+  - id: CLI-ACCESS-001.I1
+    text: The CLI never requests elevated privileges. It uses only the permissions that the user has.
+  - id: CLI-ACCESS-001.I2
+    text: Only the serve subcommand opens a network listener. The listener binds only to the address in --addr and defaults to loopback.
+  - id: CLI-ACCESS-001.I3
+    text: Each other subcommand performs no network access.
+scenarios:
+  - id: CLI-ACCESS-001.S1
+    given: A read-only repository checkout.
+    when: A human runs tropis check or tropis describe.
+    then: The command succeeds and writes nothing.
+  - id: CLI-ACCESS-001.S2
+    given: A tropis root with no write permission for the user.
+    when: A human runs tropis new rule.
+    then: The command fails with a permission diagnostic and creates no file.
+  - id: CLI-ACCESS-001.S3
+    given: A machine with no outbound network access.
+    when: A human runs check, describe, hash, verify or ready.
+    then: Each command works offline.
+errors:
+  - id: CLI-ACCESS-001.E1
+    when: The filesystem denies a read or write that the user needs.
+    response: Exit code 1 with a diagnostic on standard error. The command does not retry with elevated rights.
+links:
+  - { type: relates_to, target: CLI-SAFE-001 }
+  - { type: relates_to, target: WEB-SRV-001 }
+  - { type: relates_to, target: WEB-SEC-001 }

@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: WEB-INB-001
+domain: web
+title: The inbox view supports filters, new items, replies and resolutions
+status: draft
+rev: 1
+statement: >-
+  The inbox view lists review inbox items with filters for status, owner and
+  blocking flag. It shows target links, severity, evidence, options, decision
+  and the full thread. A human can open a new item, reply, resolve or close an
+  item as wontfix.
+terms: [UI view, Review action, Inbox item]
+invariants:
+  - id: WEB-INB-001.I1
+    text: The inbox list has filters by status, assigned owner and blocking flag.
+  - id: WEB-INB-001.I2
+    text: >-
+      An item detail shows targets as links, severity, evidence, options,
+      decision, all thread entries in order and the resolution when it exists.
+      It gives reply, resolve, wontfix and open actions.
+  - id: WEB-INB-001.I3
+    text: Each open or answered blocking item has a visible mark in the list and on each target document view.
+scenarios:
+  - id: WEB-INB-001.S1
+    given: Inbox items with different statuses.
+    when: The human filters by open, assigned to human and blocking.
+    then: Only the items that match the filters appear.
+  - id: WEB-INB-001.S2
+    given: An open inbox item in the detail view.
+    when: The human writes a reply and submits it.
+    then: The reply is appended to the thread and the status becomes answered.
+  - id: WEB-INB-001.S3
+    given: An answered inbox item.
+    when: The human resolves it with action rule_updated and a reference.
+    then: The item becomes resolved. The resolution is stored and shown.
+  - id: WEB-INB-001.S4
+    given: The inbox view.
+    when: The human opens a new question with a title, target and text.
+    then: A new inbox item is created and opens in the detail view.
+errors:
+  - id: WEB-INB-001.E1
+    when: A reply or resolve action targets a resolved or wontfix item.
+    response: The UI shows the server refusal and keeps the item display.
+  - id: WEB-INB-001.E2
+    when: A resolve action has no action value.
+    response: The form stops submission and shows a message that an action is required.
+links:
+  - { type: depends_on, target: REV-INB-002 }
+  - { type: depends_on, target: REV-INB-004 }
+  - { type: depends_on, target: WEB-API-001 }
+  - { type: relates_to, target: CLI-INBOX-001 }

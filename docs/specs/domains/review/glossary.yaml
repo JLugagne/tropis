@@ -1,0 +1,47 @@
+domain: review
+terms:
+  - term: Inbox item
+    definition: >-
+      A versioned YAML document for a question, contradiction, uncovered rule,
+      change request or suspect link. An inbox item needs a decision.
+  - term: Blocking item
+    definition: >-
+      An open or answered inbox item with the blocking flag. A blocking item
+      prevents implementation work on its target documents until the item has a
+      resolution or status wontfix.
+  - term: Thread entry
+    definition: >-
+      A timestamped message in an inbox item or comment thread. A thread entry
+      names a human or an agent as the author.
+  - term: Resolution
+    definition: >-
+      The recorded result of an inbox item. A resolution gives an action
+      (rule_updated, adr_updated, new_rule or none) and optionally a reference
+      document.
+  - term: Decision record
+    definition: >-
+      A versioned YAML document that records an architectural or technical
+      decision. A decision record gives the context, decision, consequences and
+      alternatives.
+  - term: ADR
+    definition: An Architecture Decision Record. An ADR is a decision record with the prefix ADR.
+  - term: TDR
+    definition: A Technical Design Record. A TDR is a decision record with the prefix TDR.
+  - term: Comment
+    definition: >-
+      A review note for a document or tropis file. A comment has an author, a
+      timestamp, a status and optional replies.
+  - term: Comment target
+    definition: >-
+      The document identifier or file reference that a comment addresses.
+      Examples are SHR-ACL-012 and file:docs/specs/inbox/INB-0042.yaml.
+  - term: Reject action
+    definition: >-
+      An explicit human decision that refuses a rule or decision record. A
+      reject action needs a written reason.
+  - term: Human review
+    definition: A human inspection of a document to validate, reject or add a comment.
+  - term: Review status
+    definition: >-
+      The life cycle state of an inbox item, decision record or comment.
+      Examples are open, answered, resolved, proposed, accepted and rejected.

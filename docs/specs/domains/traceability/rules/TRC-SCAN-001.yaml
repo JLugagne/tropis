@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: TRC-SCAN-001
+domain: traceability
+title: The scanner works for each language and obeys exclusions
+status: draft
+rev: 1
+statement: >-
+  The scanner walks the repository line by line. It uses regular expressions on
+  comment lines and needs no parser for a source language. It skips binary
+  files, the tropis root and excluded paths.
+terms: [Scanner, Excluded path, Verification tag, Tag kind]
+invariants:
+  - id: TRC-SCAN-001.I1
+    text: The scanner uses line-oriented regular expressions and no AST, parser or tree-sitter grammar.
+  - id: TRC-SCAN-001.I2
+    text: The scanner treats a file as binary and skips it when the first bytes contain a NUL byte.
+  - id: TRC-SCAN-001.I3
+    text: The scanner skips the tropis root, version control metadata, dependency directories and each path in scan.exclude.
+  - id: TRC-SCAN-001.I4
+    text: Each extracted tag records its repository-relative file path and its one-based line number.
+scenarios:
+  - id: TRC-SCAN-001.S1
+    given: The same tag syntax is in comment lines of Go, TypeScript, Python and SQL files.
+    when: verify scans the repository.
+    then: verify extracts all four tags with their file and line.
+  - id: TRC-SCAN-001.S2
+    given: A Markdown example under the tropis root contains the text @test(MDL-ID-001).
+    when: verify scans the repository.
+    then: verify ignores the example because it skips the tropis root.
+  - id: TRC-SCAN-001.S3
+    given: A tag for an uncovered rule occurs only in node_modules.
+    when: verify scans the repository.
+    then: verify skips node_modules and the tag gives no coverage.
+errors:
+  - id: TRC-SCAN-001.E1
+    when: The scanner cannot read a candidate source file.
+    response: The scanner writes a warning on standard error and continues the scan.
+links:
+  - { type: relates_to, target: TRC-TAG-001 }
+  - { type: relates_to, target: ADR-0003 }

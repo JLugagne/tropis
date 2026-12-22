@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0002
+kind: question
+target: [CLI-CHK-001, TRC-REPORT-001]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+title: Does check include tag verification or does verify do it alone?
+decision: Keep check strictly structural on tropis files; verify owns code and test tag checks.
+thread:
+  - by: agent
+    at: "2026-12-21T10:06:00Z"
+    text: >-
+      The draft keeps check structural and gives code tag verification to
+      verify. Some workflows prefer one gate command. Does check invoke verify
+      when code exists, or does it stay independent?
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: >-
+      Keep check structural on tropis documents only. verify handles all code and
+      test tag checks. Removed "and check" from TRC-STALE-001 and
+      TRC-ORPHAN-001.
+resolution:
+  action: rule_updated
+  ref: TRC-STALE-001

@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-OUT-001
+domain: cli
+title: CLI output is compact JSON by default with Markdown on request and stable exit codes
+status: draft
+rev: 1
+statement: >-
+  Each command writes its result to standard output and diagnostics to standard
+  error. A diagnostic has one line. Output is compact JSON by default, or
+  Markdown with --format md. The exceptions are describe, which defaults to
+  Markdown, and skill, which prints text. Exit codes are zero for success, one
+  for a failed check, gate or operation, and two for bad usage.
+terms: [Compact JSON, Report format, Exit code, Output stream]
+invariants:
+  - id: CLI-OUT-001.I1
+    text: A command writes its result to standard output and a diagnostic to standard error. Each diagnostic is on one line.
+  - id: CLI-OUT-001.I2
+    text: >-
+      Report commands output compact JSON by default and Markdown with --format
+      md. describe outputs Markdown by default with --format json as the
+      alternative. skill prints its text.
+  - id: CLI-OUT-001.I3
+    text: Exit code is 0 on success, 1 on a failed check, gate or operation, and 2 on bad usage.
+  - id: CLI-OUT-001.I4
+    text: Compact JSON has stable field names that the command documents. It has no decorative text.
+scenarios:
+  - id: CLI-OUT-001.S1
+    given: A repository with a check error.
+    when: tropis check runs with the default format.
+    then: The error report is compact JSON on standard output and the exit code is 1.
+  - id: CLI-OUT-001.S2
+    given: A rule identifier.
+    when: A user runs tropis describe without a format flag, then with --format json.
+    then: The first output is Markdown and the second is compact JSON.
+  - id: CLI-OUT-001.S3
+    given: A command called with an unknown flag.
+    when: The command parses its options.
+    then: It exits 2 with usage details on standard error and no output on standard output.
+errors:
+  - id: CLI-OUT-001.E1
+    when: A user gives an unknown subcommand or flag.
+    response: Exit code 2 with usage details on standard error.
+  - id: CLI-OUT-001.E2
+    when: A user gives an unsupported --format value.
+    response: Exit code 2 with the list of accepted formats on standard error.
+links:
+  - { type: relates_to, target: CLI-DESC-001 }
+  - { type: relates_to, target: CLI-CHK-001 }
+  - { type: relates_to, target: CLI-RDY-001 }
+  - { type: relates_to, target: CLI-HASH-001 }

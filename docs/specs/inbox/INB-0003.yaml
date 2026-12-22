@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0003
+kind: question
+target: [REV-CMT-001]
+status: resolved
+blocking: false
+opened_by: agent
+assigned_to: human
+title: Is the file:PATH comment target convention correct?
+decision: Keep the file:PATH target convention for comments on tropis files.
+thread:
+  - by: agent
+    at: "2026-12-21T10:10:00Z"
+    text: >-
+      A comment on a tropis file uses the target file: followed by a
+      repository-relative path. A comment on a document uses the document
+      identifier. Confirm this convention or ask for separate fields for kind
+      and path.
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: >-
+      Confirmed: keep the file:PATH convention for tropis file comment targets.
+resolution:
+  action: none
+  ref: REV-CMT-001

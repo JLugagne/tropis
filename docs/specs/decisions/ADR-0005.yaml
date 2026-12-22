@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=../schema/decision.json
+id: ADR-0005
+kind: adr
+title: Review artifacts live beside rules as YAML documents and each document can be commented
+status: proposed
+date: "2026-12-21"
+rev: 1
+context: >-
+  Questions, contradictions, decision records and review comments must be
+  versioned with the specifications and visible to agents. Each document type
+  has different fields, but review feedback must work the same way on each type.
+decision: >-
+  Store inbox items, ADR and TDR records and comments as versioned YAML files in
+  dedicated directories in the tropis root. Give decision records their own schema
+  with status, semantic hash and human validation. Give comments one schema. A
+  comment target is a document identifier or a file reference file:PATH. Thus a
+  user can comment on each document and each tropis file.
+consequences: >-
+  Review history is visible in a pull request. Each document type shares one
+  comment UI and API. Agents can open and read inbox items without a database or
+  external service. The repository has more small YAML files.
+alternatives:
+  - option: GitHub pull request comments as the only review record
+    reason: The record is absent outside GitHub and not readable from the tropis tree.
+  - option: Comments inside each document YAML
+    reason: It makes normative files less clear and makes comment queries and moves harder.
+links:
+  - { type: relates_to, target: REV-INB-001 }
+  - { type: relates_to, target: REV-ADR-001 }
+  - { type: relates_to, target: REV-CMT-001 }
+  - { type: relates_to, target: MDL-FILE-001 }
+  - { type: relates_to, target: MDL-TEXT-001 }

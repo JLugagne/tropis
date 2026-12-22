@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schema/ingress.json
+id: CLI-IN-009
+kind: cli
+operation: tropis new <rule|ingress|decision> [flags]
+actor: human or agent
+rules: [CLI-NEW-001, CLI-SAFE-001, CLI-ACCESS-001, CLI-OUT-001]
+authorization: [CLI-ACCESS-001, CLI-SAFE-001]
+errors: [CLI-NEW-001.E1, CLI-NEW-001.E2, CLI-NEW-001.E3]

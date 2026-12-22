@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: REV-CMT-002
+domain: review
+title: A reject action needs a reason and reopens review while the content stays
+status: draft
+rev: 1
+statement: >-
+  A human reject action on a rule or decision record needs a non-empty reason.
+  The tool records the reason as an open comment and reopens the document for
+  review. The rejected content stays in the referential.
+terms: [Reject action, Comment, Human review, Review status]
+invariants:
+  - id: REV-CMT-002.I1
+    text: >-
+      A reject action on a rule sets status draft, removes validated_hash and
+      glossary_hash and creates an open human comment with the reason.
+  - id: REV-CMT-002.I2
+    text: A reject action on a decision record sets status rejected, removes validated_hash and creates an open human comment with the reason.
+  - id: REV-CMT-002.I3
+    text: Rejection never deletes the document or its history. No field changes when the reason is empty.
+scenarios:
+  - id: REV-CMT-002.S1
+    given: A human reviewed a validated rule.
+    when: The human rejects the rule with a reason.
+    then: >-
+      The rule becomes draft. validated_hash and glossary_hash are removed and
+      an open human comment contains the reason.
+  - id: REV-CMT-002.S2
+    given: A human reviewed a proposed ADR in the Web UI.
+    when: The human rejects the ADR with a reason.
+    then: The ADR becomes rejected and an open human comment contains the reason.
+  - id: REV-CMT-002.S3
+    given: A human sends a reject action without a reason.
+    when: The CLI or Web UI processes the action.
+    then: The operation is refused and the document stays the same.
+errors:
+  - id: REV-CMT-002.E1
+    when: A reject action has no reason or targets a document that does not exist.
+    response: The command or API returns an error and writes nothing.
+links:
+  - { type: depends_on, target: MDL-STAT-001 }
+  - { type: depends_on, target: REV-CMT-001 }
+  - { type: relates_to, target: REV-ADR-002 }
+  - { type: relates_to, target: CLI-VAL-001 }
+  - { type: relates_to, target: WEB-RULE-001 }

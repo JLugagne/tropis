@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-LINK-001
+domain: model
+title: Links resolve to documents that exist and dependency impact uses the link graph
+status: draft
+rev: 1
+statement: >-
+  A link references a document that exists. The impact of a change comes from a
+  transitive walk of the link graph. Content changes in a linked target never
+  change a rule semantic hash. A change to a rule `depends_on` list changes its
+  semantic hash.
+terms: [Link, Rule, Domain]
+invariants:
+  - id: MDL-LINK-001.I1
+    text: Each link target is a rule, ingress point or decision record that exists.
+  - id: MDL-LINK-001.I2
+    text: >-
+      A dependency impact calculation walks links transitively and tracks
+      visited nodes so link cycles terminate. Content changes in a target rule
+      never cascade to another rule semantic hash.
+scenarios:
+  - id: MDL-LINK-001.S1
+    given: A rule declares depends_on for another rule.
+    when: A human validates or edits the target rule.
+    then: The dependency view lists the first rule for review. The semantic hash of the first rule does not change.
+  - id: MDL-LINK-001.S2
+    given: A link target identifier is not in the referential.
+    when: check runs.
+    then: check fails with a suspect link error. The error names the source, the target and the link type.
+  - id: MDL-LINK-001.S3
+    given: A rule connects to other rules through a chain of links.
+    when: The tool calculates the transitive impact of a dependency change.
+    then: The graph walk returns each reachable rule and the path to it.
+  - id: MDL-LINK-001.S4
+    given: Rule A links to rule B and rule B links back to rule A.
+    when: The tool walks the link graph from A.
+    then: The walk terminates and visits each rule once.
+errors:
+  - id: MDL-LINK-001.E1
+    when: A link target is not in the referential.
+    response: check fails with a suspect link diagnostic.
+links:
+  - { type: depends_on, target: MDL-DOM-001 }
+  - { type: depends_on, target: MDL-ID-001 }
+  - { type: relates_to, target: REV-INB-001 }

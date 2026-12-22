@@ -1,0 +1,272 @@
+// Package filestore implements the web file store port on the local
+// filesystem, confined to the repository root for reads and to the tropis root
+// for writes. It uses internal/pkg/atomicfile for path resolution and atomic
+// writes.
+package filestore
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/JLugagne/tropis/internal/pkg/atomicfile"
+	"github.com/JLugagne/tropis/internal/web/domain"
+	webfilestore "github.com/JLugagne/tropis/internal/web/domain/filestore"
+)
+
+type fileStore struct {
+	root string // canonical absolute repository root
+}
+
+var _ webfilestore.FileStore = (*fileStore)(nil)
+
+// New returns a file store confined to repoRoot.
+func New(repoRoot string) webfilestore.FileStore {
+	if repoRoot == "" {
+		repoRoot = "."
+	}
+	root, err := atomicfile.ResolveRoot(repoRoot)
+	if err != nil {
+		root = repoRoot
+	}
+	return &fileStore{root: root}
+}
+
+func (f *fileStore) ListTropis(ctx context.Context, tropisRoot string) ([]domain.FileEntry, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	cleanRoot, err := atomicfile.CleanRelative(tropisRoot)
+	if err != nil {
+		return nil, resolveError(err, tropisRoot)
+	}
+	tropisDir, err := atomicfile.ResolveWithin(f.root, cleanRoot)
+	if err != nil {
+		return nil, resolveError(err, tropisRoot)
+	}
+	var entries []domain.FileEntry
+	walkErr := filepath.WalkDir(tropisDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 || !d.Type().IsRegular() {
+			return nil
+		}
+		rel, err := filepath.Rel(tropisDir, p)
+		if err != nil {
+			return err
+		}
+		relSlash := filepath.ToSlash(rel)
+		relRepo := path.Join(cleanRoot, relSlash)
+		if hasGitSegment(relRepo) {
+			return nil
+		}
+		entries = append(entries, domain.FileEntry{
+			Path:     relRepo,
+			Kind:     kindFor(relRepo, cleanRoot, true),
+			Editable: true,
+		})
+		return nil
+	})
+	if walkErr != nil {
+		if errors.Is(walkErr, fs.ErrNotExist) {
+			return []domain.FileEntry{}, nil
+		}
+		return nil, errors.Join(errors.New("web filestore: walk tropis root"), walkErr)
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
+	if entries == nil {
+		entries = []domain.FileEntry{}
+	}
+	return entries, nil
+}
+
+func (f *fileStore) Read(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	clean, err := atomicfile.CleanRelative(relPath)
+	if err != nil {
+		return nil, resolveError(err, relPath)
+	}
+	if hasGitSegment(clean) {
+		return nil, domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)
+	}
+	resolved, err := atomicfile.ResolveWithin(f.root, clean)
+	if err != nil {
+		return nil, resolveError(err, relPath)
+	}
+	cleanTropis, tropisErr := atomicfile.CleanRelative(tropisRoot)
+	editable := false
+	if tropisErr == nil {
+		if tropisDir, err := atomicfile.ResolveWithin(f.root, cleanTropis); err == nil {
+			editable = atomicfile.Within(tropisDir, resolved)
+		}
+	}
+	if !editable && isExcluded(clean, excluded) {
+		return nil, domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is excluded: "+relPath)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+		}
+		return nil, errors.Join(errors.New("web filestore: stat file"), err)
+	}
+	if info.IsDir() || !info.Mode().IsRegular() {
+		return nil, domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+	}
+	data, err := os.ReadFile(resolved) //nolint:gosec // resolved is confined to the repository root
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+		}
+		return nil, errors.Join(errors.New("web filestore: read file"), err)
+	}
+	return &domain.FileContent{
+		Path:     clean,
+		Content:  string(data),
+		ETag:     etagOf(data),
+		Kind:     kindFor(clean, cleanTropis, editable),
+		Editable: editable,
+	}, nil
+}
+
+func (f *fileStore) Save(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	clean, err := atomicfile.CleanRelative(relPath)
+	if err != nil {
+		return "", resolveError(err, relPath)
+	}
+	if hasGitSegment(clean) {
+		return "", domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)
+	}
+	resolved, err := atomicfile.ResolveWithin(f.root, clean)
+	if err != nil {
+		return "", resolveError(err, relPath)
+	}
+	cleanTropis, err := atomicfile.CleanRelative(tropisRoot)
+	if err != nil {
+		return "", resolveError(err, tropisRoot)
+	}
+	tropisDir, err := atomicfile.ResolveWithin(f.root, cleanTropis)
+	if err != nil {
+		return "", resolveError(err, tropisRoot)
+	}
+	if !atomicfile.Within(tropisDir, resolved) {
+		return "", domain.Wrap(domain.ErrFileOutsideRoot, "WRITE_OUTSIDE_TROPIS_ROOT", "writes are limited to the tropis root: "+relPath)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+		}
+		return "", errors.Join(errors.New("web filestore: stat file"), err)
+	}
+	if info.IsDir() || !info.Mode().IsRegular() {
+		return "", domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+	}
+	current, err := os.ReadFile(resolved) //nolint:gosec // resolved is confined to the tropis root
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+		}
+		return "", errors.Join(errors.New("web filestore: read file"), err)
+	}
+	if expectedETag == "" || etagOf(current) != expectedETag {
+		return "", domain.Wrap(domain.ErrFileConflict, "FILE_CONFLICT", "file "+relPath+" changed since load")
+	}
+	if err := atomicfile.WriteFile(resolved, data); err != nil {
+		return "", errors.Join(errors.New("web filestore: write file"), err)
+	}
+	return etagOf(data), nil
+}
+
+func etagOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func resolveError(err error, rel string) error {
+	if errors.Is(err, atomicfile.ErrOutsideRoot) || errors.Is(err, atomicfile.ErrTraversal) {
+		return domain.Wrap(domain.ErrFileOutsideRoot, "FILE_OUTSIDE_ROOT", "file path is outside the allowed root: "+rel)
+	}
+	return errors.Join(errors.New("web filestore: resolve path"), err)
+}
+
+func hasGitSegment(rel string) bool {
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == ".git" {
+			return true
+		}
+	}
+	return false
+}
+
+func isExcluded(rel string, excluded []string) bool {
+	rel = strings.TrimPrefix(rel, "./")
+	for _, pattern := range excluded {
+		p := strings.TrimSpace(strings.ReplaceAll(pattern, "\\", "/"))
+		p = strings.TrimPrefix(p, "./")
+		p = strings.TrimSuffix(p, "/")
+		if p == "" {
+			continue
+		}
+		if rel == p || strings.HasPrefix(rel, p+"/") {
+			return true
+		}
+		if !strings.Contains(p, "/") {
+			for _, seg := range strings.Split(rel, "/") {
+				if seg == p {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func kindFor(relPath, tropisRoot string, editable bool) string {
+	ext := strings.ToLower(filepath.Ext(relPath))
+	if ext == ".json" {
+		if editable && strings.HasPrefix(relToTropis(tropisRoot, relPath), "schema/") {
+			return "schema"
+		}
+		return "json"
+	}
+	if ext == ".yaml" || ext == ".yml" {
+		if editable {
+			return "yaml"
+		}
+		return "source"
+	}
+	if editable {
+		return "text"
+	}
+	return "source"
+}
+
+func relToTropis(tropisRoot, relPath string) string {
+	root := strings.Trim(strings.ReplaceAll(tropisRoot, "\\", "/"), "/")
+	p := strings.TrimPrefix(strings.ReplaceAll(relPath, "\\", "/"), "./")
+	if root == "" {
+		return p
+	}
+	prefix := root + "/"
+	if strings.HasPrefix(p, prefix) {
+		return strings.TrimPrefix(p, prefix)
+	}
+	return p
+}

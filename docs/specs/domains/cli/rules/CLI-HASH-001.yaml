@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-HASH-001
+domain: cli
+title: The hash command prints current semantic hashes for agents and humans
+status: draft
+rev: 1
+statement: >-
+  The hash command prints the current semantic hash of a rule, ingress point or
+  decision record. For a rule, it also prints the glossary hash and the unit
+  hashes. The CLI computes each hash without a file change, so agents and
+  humans do not compute hashes.
+terms: [Subcommand, Compact JSON, Report format]
+invariants:
+  - id: CLI-HASH-001.I1
+    text: hash computes the semantic hash and all unit hashes from the current content on each call. The command accepts no hash from the caller.
+  - id: CLI-HASH-001.I2
+    text: hash never writes a file. It never changes validated_hash, rev or status.
+  - id: CLI-HASH-001.I3
+    text: >-
+      The default output is compact JSON with id, hash, units and, for a rule,
+      glossary_hash. --format md prints a readable list. An unknown identifier
+      exits 1.
+scenarios:
+  - id: CLI-HASH-001.S1
+    verify: [test]
+    given: A rule with invariants, scenarios and errors.
+    when: A caller runs tropis hash on the rule.
+    then: >-
+      The JSON gives the rule semantic hash, glossary_hash and one hash for
+      each invariant, scenario and error. Each unit hash uses the unit suffix
+      as key.
+  - id: CLI-HASH-001.S2
+    given: A decision record.
+    when: tropis hash runs on it.
+    then: The output gives its semantic hash and an empty units collection.
+  - id: CLI-HASH-001.S3
+    given: An agent prepares a verification tag.
+    when: The agent reads the JSON from tropis hash.
+    then: The agent gets the exact hash for the tag without a calculation.
+  - id: CLI-HASH-001.S4
+    given: A rule file.
+    when: tropis hash runs on it.
+    then: The file content and modification time stay the same.
+errors:
+  - id: CLI-HASH-001.E1
+    when: The identifier is unknown.
+    response: Exit code 1 and a diagnostic on standard error.
+  - id: CLI-HASH-001.E2
+    when: The target YAML is not valid.
+    response: Exit code 1 and a diagnostic that names the file.
+links:
+  - { type: depends_on, target: MDL-HASH-001 }
+  - { type: depends_on, target: MDL-HASH-002 }
+  - { type: depends_on, target: MDL-HASH-004 }
+  - { type: depends_on, target: MDL-ING-001 }
+  - { type: depends_on, target: REV-ADR-001 }
+  - { type: depends_on, target: CLI-OUT-001 }

@@ -1,0 +1,83 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-RDY-001
+domain: cli
+title: The ready command reports tropis readiness for one rule or the repository
+status: draft
+rev: 1
+statement: >-
+  The ready command reports whether the referential is clear for
+  implementation. With an identifier, `ready <id>` checks the named rule and
+  each rule that it reaches through `depends_on` links. Without an identifier,
+  `ready` checks each non-deprecated rule in the repository. `ready` does not
+  run the verification report. The `verify` command reports code and test
+  coverage separately.
+terms: [Subcommand, Human gate, Exit code]
+invariants:
+  - id: CLI-RDY-001.I1
+    text: >-
+      `ready <id>` checks the named rule and each rule that it reaches through
+      `depends_on` links, with cycle detection so each rule is visited once.
+      `ready` with no identifier checks each non-deprecated rule in the
+      repository.
+  - id: CLI-RDY-001.I2
+    text: >-
+      Each rule in scope has status validated, a validated_hash equal to its
+      current semantic hash and a glossary_hash equal to its current glossary
+      hash.
+  - id: CLI-RDY-001.I3
+    text: >-
+      `ready` with no identifier also needs each decision record accepted,
+      rejected or superseded. `ready <id>` does not check decision records.
+  - id: CLI-RDY-001.I4
+    text: No open or answered blocking inbox item targets a rule in scope.
+  - id: CLI-RDY-001.I5
+    text: >-
+      ready does not run verify. Missing implementation tags or test tags do
+      not fail ready.
+  - id: CLI-RDY-001.I6
+    text: >-
+      ready exits 0 only when each condition for its scope holds. The report
+      lists each unmet condition.
+scenarios:
+  - id: CLI-RDY-001.S1
+    given: >-
+      Each rule in scope is validated, fresh and current with its glossary.
+      Each decision is accepted or closed and no blocking item targets a rule
+      in scope.
+    when: tropis ready runs.
+    then: The report says ready and the exit code is 0.
+  - id: CLI-RDY-001.S2
+    given: A non-deprecated rule has status draft in the scope.
+    when: tropis ready runs.
+    then: The report lists the draft rule as a reason and exits 1.
+  - id: CLI-RDY-001.S3
+    given: A validated rule in scope has validated_hash different from its current semantic hash.
+    when: tropis ready runs.
+    then: The report lists the rule as stale and exits 1.
+  - id: CLI-RDY-001.S4
+    given: An open blocking inbox item targets a rule in scope.
+    when: tropis ready runs.
+    then: The report lists the inbox item and its targets and exits 1.
+  - id: CLI-RDY-001.S5
+    given: A validated rule A has a depends_on link to rule B. Rule B has status draft.
+    when: tropis ready A runs.
+    then: The report lists rule B as a dependency reason and exits 1.
+  - id: CLI-RDY-001.S6
+    given: verify reports a MISSING test tag and each tropis condition in scope holds.
+    when: tropis ready runs.
+    then: The report says ready and the exit code is 0.
+errors:
+  - id: CLI-RDY-001.E1
+    when: The configuration is absent or unreadable.
+    response: Exit code 1 with a diagnostic on standard error.
+  - id: CLI-RDY-001.E2
+    when: The identifier given to ready does not exist.
+    response: Exit code 1 with a diagnostic and no file change.
+links:
+  - { type: depends_on, target: MDL-STAT-001 }
+  - { type: depends_on, target: MDL-HASH-003 }
+  - { type: depends_on, target: MDL-HASH-004 }
+  - { type: depends_on, target: MDL-LINK-001 }
+  - { type: depends_on, target: REV-INB-002 }
+  - { type: relates_to, target: TRC-REPORT-001 }
+  - { type: relates_to, target: CLI-CHK-001 }

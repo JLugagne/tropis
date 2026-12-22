@@ -1,0 +1,373 @@
+package domain
+
+import "time"
+
+// Config is the repository configuration subset the CLI needs.
+type Config struct {
+	Root string
+}
+
+type Term struct {
+	Term       string
+	Definition string
+	Not        []string
+}
+
+type Link struct {
+	Type   string
+	Target string
+}
+
+type Invariant struct {
+	ID   string
+	Text string
+}
+
+type Scenario struct {
+	ID     string
+	Given  string
+	When   string
+	Then   string
+	Verify []string
+}
+
+type ErrorCase struct {
+	ID       string
+	When     string
+	Response string
+	Verify   []string
+}
+
+type Alternative struct {
+	Option string
+	Reason string
+}
+
+type Option struct {
+	ID          string
+	Text        string
+	Consequence string
+	Recommended bool
+}
+
+type ThreadEntry struct {
+	By   string
+	At   time.Time
+	Text string
+}
+
+type Resolution struct {
+	Action string
+	Ref    string
+}
+
+type InboxItem struct {
+	ID         string
+	Kind       string
+	Targets    []string
+	Status     string
+	Blocking   bool
+	OpenedBy   string
+	AssignedTo string
+	Severity   string
+	Title      string
+	Evidence   []string
+	Options    []Option
+	Decision   *string
+	Thread     []ThreadEntry
+	Resolution *Resolution
+}
+
+type Reply struct {
+	By   string
+	At   time.Time
+	Text string
+}
+
+type Comment struct {
+	ID      string
+	Target  string
+	Author  string
+	At      time.Time
+	Text    string
+	Status  string
+	Replies []Reply
+}
+
+// Description is the resolved view of one document for describe.
+type Description struct {
+	Kind         string
+	ID           string
+	Title        string
+	Status       string
+	Fresh        bool
+	Rev          int
+	Domain       string
+	SemanticHash string
+	GlossaryHash string
+	Units        map[string]string
+	Statement    string
+	Terms        []Term
+	Invariants   []Invariant
+	Scenarios    []Scenario
+	Errors       []ErrorCase
+	Links        []Link
+	Interaction  string
+	// Ingress fields.
+	IngressKind   string
+	Operation     string
+	Actor         string
+	Rules         []string
+	Authorization []string
+	IngressErrors []string
+	// Decision fields.
+	DecisionType  string
+	Date          string
+	Context       string
+	DecisionText  string
+	Consequences  string
+	Alternatives  []Alternative
+	Supersedes    string
+	ValidatedHash string
+	// Inbox field.
+	Inbox *InboxItem
+}
+
+type HashView struct {
+	ID           string
+	Kind         string
+	Hash         string
+	GlossaryHash string
+	Units        map[string]string
+}
+
+type CheckFinding struct {
+	File    string
+	Field   string
+	Code    string
+	Message string
+}
+
+type CheckReport struct {
+	OK       bool
+	Findings []CheckFinding
+}
+
+type ReadyReason struct {
+	Code     string
+	Message  string
+	Document string
+	InboxID  string
+	Targets  []string
+}
+
+type ReadyReport struct {
+	Ready   bool
+	Scope   string
+	Rules   []string
+	Reasons []ReadyReason
+}
+
+type Location struct {
+	File string
+	Line int
+}
+
+type VerifyRow struct {
+	Document    string
+	Unit        string
+	Kind        string
+	Status      string
+	Locations   []Location
+	OldHash     string
+	CurrentHash string
+	Required    bool
+}
+
+type VerifyDocument struct {
+	ID     string
+	Kind   string
+	Status string
+	Rev    int
+	Hash   string
+	Rows   []VerifyRow
+	OK     bool
+}
+
+type VerifyIssue struct {
+	Kind        string
+	Document    string
+	Unit        string
+	TagKind     string
+	File        string
+	Line        int
+	Target      string
+	OldHash     string
+	CurrentHash string
+	Message     string
+}
+
+type VerifyReport struct {
+	OK              bool
+	Documents       []VerifyDocument
+	Issues          []VerifyIssue
+	StaleCount      int
+	MissingCount    int
+	UnknownCount    int
+	MalformedCount  int
+	OrphanCount     int
+	DeprecatedCount int
+}
+
+type RewrittenTag struct {
+	Line    int
+	Kind    string
+	Target  string
+	OldHash string
+	NewHash string
+}
+
+type AckResult struct {
+	Target     string
+	File       string
+	Rewritten  []RewrittenTag
+	AllCurrent bool
+}
+
+type SyncDocument struct {
+	ID                  string
+	Kind                string
+	Status              string
+	Reason              string
+	SemanticHash        string
+	ValidatedHash       string
+	GlossaryHash        string
+	CurrentGlossaryHash string
+	Path                string
+}
+
+type SyncReport struct {
+	Stale        []SyncDocument
+	Reopened     []SyncDocument
+	CreatedInbox []string
+}
+
+type ValidateResult struct {
+	ID            string
+	Kind          string
+	Status        string
+	Rev           int
+	ValidatedHash string
+	GlossaryHash  string
+}
+
+// ---- Inputs ----
+
+type InitInput struct {
+	Dir string
+}
+
+type InitReport struct {
+	Root    string
+	Created []string
+	Skipped []string
+}
+
+type InstallSkillInput struct {
+	Path  string
+	Force bool
+}
+
+type SkillReport struct {
+	Path    string
+	Written bool
+	Skipped bool
+}
+
+type NewRuleInput struct {
+	Domain string
+	Area   string
+	Title  string
+}
+
+type NewIngressInput struct {
+	Domain    string
+	Kind      string
+	Operation string
+	Actor     string
+	Title     string
+}
+
+type NewDecisionInput struct {
+	Kind  string
+	Title string
+}
+
+type Created struct {
+	ID   string
+	Path string
+}
+
+type InboxFilter struct {
+	Status   string
+	Assigned string
+	Blocking *bool
+}
+
+type CommentFilter struct {
+	Target string
+	Status string
+}
+
+type InboxOpenInput struct {
+	Kind       string
+	Targets    []string
+	Blocking   bool
+	OpenedBy   string
+	AssignedTo string
+	Title      string
+	Text       string
+	Severity   string
+	Evidence   []string
+}
+
+type InboxReplyInput struct {
+	By       string
+	Text     string
+	Decision *string
+}
+
+type InboxResolveInput struct {
+	By       string
+	Action   string
+	Ref      string
+	Text     string
+	Decision *string
+}
+
+type InboxWontfixInput struct {
+	By   string
+	Text string
+}
+
+type CommentAddInput struct {
+	Target string
+	Author string
+	Text   string
+}
+
+type CommentReplyInput struct {
+	By   string
+	Text string
+}
+
+type CommentResolveInput struct {
+	By   string
+	Text string
+}
+
+type ServeInput struct {
+	Addr    string
+	Token   string
+	OnReady func(url, token string)
+}

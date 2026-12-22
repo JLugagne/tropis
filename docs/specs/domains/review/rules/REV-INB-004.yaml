@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: REV-INB-004
+domain: review
+title: Inbox life cycle is append-only and records each transition
+status: draft
+rev: 1
+statement: >-
+  An inbox item has one status: open, answered, resolved or wontfix. Each status
+  change appends a thread entry with an author and a UTC timestamp. The
+  referential never rewrites or removes an old thread entry.
+terms: [Inbox item, Thread entry, Resolution, Review status]
+invariants:
+  - id: REV-INB-004.I1
+    text: >-
+      The allowed status transitions are open to answered, open or answered to
+      resolved, and open or answered to wontfix.
+  - id: REV-INB-004.I2
+    text: >-
+      A resolved item has a resolution object with an action. A reply or
+      resolve transition can also record a non-empty decision string.
+  - id: REV-INB-004.I3
+    text: Thread entries are append-only with an author and a UTC timestamp.
+scenarios:
+  - id: REV-INB-004.S1
+    given: An open inbox item has an agent question.
+    when: A human replies to the item.
+    then: The reply is appended and the status becomes answered.
+  - id: REV-INB-004.S2
+    given: An answered inbox item.
+    when: A human resolves it with action rule_updated and ref SHR-ACL-019.
+    then: The status becomes resolved. The resolution is stored and a thread entry records the transition.
+  - id: REV-INB-004.S3
+    given: A resolved inbox item.
+    when: A caller tries to append a reply.
+    then: The operation is refused because the item is closed.
+  - id: REV-INB-004.S4
+    given: An open inbox item.
+    when: A human closes it as wontfix with a reason.
+    then: The status becomes wontfix and a thread entry records the reason.
+errors:
+  - id: REV-INB-004.E1
+    when: A resolved item has no resolution.
+    response: check fails and names the inbox item.
+  - id: REV-INB-004.E2
+    when: A reply targets a resolved or wontfix item.
+    response: The reply is refused with an explanatory error.
+links:
+  - { type: depends_on, target: REV-INB-001 }
+  - { type: relates_to, target: REV-INB-003 }

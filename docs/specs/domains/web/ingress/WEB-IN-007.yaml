@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schema/ingress.json
+id: WEB-IN-007
+kind: http
+operation: PUT /api/files
+actor: human in browser
+rules: [WEB-API-001, WEB-FILE-001, WEB-SEC-001, MDL-HASH-003, REV-ADR-001]
+authorization: [WEB-SEC-001]
+errors: [WEB-FILE-001.E1, WEB-FILE-001.E2, WEB-SEC-001.E1, WEB-SEC-001.E2, WEB-SEC-001.E3, WEB-SEC-001.E4, WEB-SEC-001.E5]

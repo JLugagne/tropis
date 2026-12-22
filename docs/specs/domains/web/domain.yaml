@@ -1,0 +1,7 @@
+domain: web
+prefix: WEB
+title: Web interface and HTTP server
+description: >-
+  This domain covers the local HTTP server, JSON API and the interface for
+  rules, inbox, decisions, files, verification and comments.
+depends_on: [model, review, traceability]

@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0013
+kind: contradiction
+target: [TRC-TAG-001, MDL-HASH-001, TRC-STALE-001]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+severity: medium
+title: Tag hash length accepts six characters while the semantic hash has eight
+evidence:
+  - >-
+    TRC-TAG-001.I2 accepts a hash of 6 to 8 lowercase hexadecimal characters.
+  - >-
+    MDL-HASH-001 gives the first eight characters of SHA-256 over canonical
+    JSON.
+  - >-
+    A six-character tag hash can never equal an eight-character semantic hash.
+    verify classifies it as STALE in place of malformed.
+options:
+  - id: A
+    text: >-
+      Require exactly 8 lowercase hexadecimal characters in TRC-TAG-001.
+      A tag with another hash length is malformed.
+    consequence: >-
+      The tag parser has one length. Short tags fail with a clear malformed
+      tag error.
+    recommended: true
+  - id: B
+    text: >-
+      Accept 6 to 8 characters and compare a short hash with the same first
+      characters of the current hash.
+    consequence: >-
+      Short tags keep a risk of collision. A stale tag with a short prefix can
+      match the wrong content.
+  - id: C
+    text: >-
+      Use six hex characters for the semantic hash and for each tag hash.
+    consequence: >-
+      Tags are two characters shorter. Collision resistance decreases from
+      32 bits to 24 bits.
+decision: A
+thread:
+  - by: human
+    at: "2026-12-21T22:46:00Z"
+    text: >-
+      Decision: option A. Tag hashes have exactly eight lowercase hexadecimal
+      characters. Unit hashes use the same length.
+  - by: human
+    at: "2026-12-21T22:46:30Z"
+    text: >-
+      Resolved: applied option A to TRC-TAG-001 and MDL-HASH-002.
+resolution:
+  action: rule_updated
+  ref: TRC-TAG-001

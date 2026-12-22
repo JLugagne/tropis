@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: WEB-SRV-001
+domain: web
+title: The serve command starts an embedded dynamic UI and JSON API over HTTP
+status: draft
+rev: 1
+statement: >-
+  The serve command starts a local HTTP server. The server binds to loopback by
+  default. It serves a single-page UI and a JSON API from assets in the binary.
+  It reads the repository from disk on demand.
+terms: [Web UI, Local server, Embedded asset, Mutation]
+invariants:
+  - id: WEB-SRV-001.I1
+    text: >-
+      The server listens on the address in --addr and defaults to
+      127.0.0.1:8080. On loopback without `--token`, `serve` generates a random
+      review token and prints it in the terminal. A non-loopback address
+      requires `--token`.
+  - id: WEB-SRV-001.I2
+    text: HTML, CSS and JavaScript assets are in the binary. They need no build step and no CDN at runtime.
+  - id: WEB-SRV-001.I3
+    text: The server reads documents from disk for each request. It shows edits from other tools without a restart.
+scenarios:
+  - id: WEB-SRV-001.S1
+    given: A repository initialized with tropis init.
+    when: A human runs tropis serve --addr 127.0.0.1:9090.
+    then: The server serves the UI and API on port 9090. The command prints the URL and the review token in the terminal.
+  - id: WEB-SRV-001.S2
+    given: An active local server.
+    when: A human edits a rule YAML file with an external editor.
+    then: A reload of the rule view shows the new content without a restart.
+  - id: WEB-SRV-001.S3
+    given: A machine with no network access.
+    when: A user opens the UI.
+    then: Styles and scripts load from the binary assets. No external resource is necessary.
+errors:
+  - id: WEB-SRV-001.E1
+    when: The requested listen address is in use.
+    response: serve exits with code 1 and a diagnostic on standard error.
+links:
+  - { type: relates_to, target: WEB-API-001 }
+  - { type: relates_to, target: WEB-SEC-001 }
+  - { type: relates_to, target: ADR-0004 }

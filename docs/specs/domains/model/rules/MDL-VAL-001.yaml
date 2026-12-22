@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-VAL-001
+domain: model
+title: Human validation writes mechanical fields only through the CLI
+status: draft
+rev: 1
+statement: >-
+  A human performs human validation with the CLI or the Web UI. These tools
+  write status, validated_hash, glossary_hash and rev from the current semantic
+  and glossary hashes. No caller, agent or human supplies a hash by hand.
+terms: [Human validation, Mechanical field, Semantic hash, Rule status, Rule ID, Glossary hash]
+invariants:
+  - id: MDL-VAL-001.I1
+    text: >-
+      validate sets the status to validated. It sets validated_hash to the
+      semantic hash and glossary_hash to the glossary hash that the CLI
+      computes.
+  - id: MDL-VAL-001.I2
+    text: validate of an unchanged validated rule does not change rev.
+  - id: MDL-VAL-001.I3
+    text: >-
+      rev, validated_hash, glossary_hash and identifiers are mechanical fields.
+      A human or an agent never edits a mechanical field by hand.
+scenarios:
+  - id: MDL-VAL-001.S1
+    given: A draft rule has rev 1.
+    when: A human runs tropis validate MDL-VAL-001.
+    then: >-
+      The status becomes validated. validated_hash and glossary_hash become the
+      current hashes. The CLI sets rev.
+  - id: MDL-VAL-001.S2
+    given: A validated rule has current validated_hash and glossary_hash values.
+    when: A human validates the rule again.
+    then: The command succeeds. rev does not change.
+  - id: MDL-VAL-001.S3
+    given: An agent needs a hash for a tag.
+    when: The agent runs tropis hash on the rule.
+    then: The agent reads the hash from the command output. The agent does not compute the hash.
+errors:
+  - id: MDL-VAL-001.E1
+    when: The target identifier is not in the referential.
+    response: The command fails with exit code 1. The diagnostic names the unknown identifier.
+links:
+  - { type: depends_on, target: MDL-HASH-003 }
+  - { type: depends_on, target: MDL-HASH-004 }
+  - { type: relates_to, target: CLI-VAL-001 }
+  - { type: relates_to, target: REV-CMT-002 }

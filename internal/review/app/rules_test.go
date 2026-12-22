@@ -1,0 +1,107 @@
+package app_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/JLugagne/tropis/internal/review/domain"
+)
+
+func TestValidateRuleWritesHashesAndIsIdempotent(t *testing.T) {
+	ref := &domain.Referential{Rules: []*domain.RuleState{
+		rule("REV-VAL-001", domain.RuleStatusDraft, "", "", "aaaa1111", "bbbb2222"),
+	}}
+	h := newHarness(t, ref)
+
+	got, err := h.app.ValidateRule(context.Background(), "REV-VAL-001")
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if got.ID != "REV-VAL-001" || got.Status != domain.RuleStatusValidated || got.Rev != 2 {
+		t.Fatalf("unexpected review: %+v", got)
+	}
+	if got.ValidatedHash != "aaaa1111" || got.GlossaryHash != "bbbb2222" {
+		t.Fatalf("unexpected hashes: %+v", got)
+	}
+	if len(h.ruleSaves) != 1 {
+		t.Fatalf("expected 1 rule save, got %d", len(h.ruleSaves))
+	}
+	stored := h.ref.RuleByID("REV-VAL-001")
+	if stored.Status != domain.RuleStatusValidated || stored.Rev != 2 || stored.ValidatedHash != "aaaa1111" || stored.GlossaryHash != "bbbb2222" {
+		t.Fatalf("stored state not updated: %+v", stored)
+	}
+
+	again, err := h.app.ValidateRule(context.Background(), "REV-VAL-001")
+	if err != nil {
+		t.Fatalf("validate again: %v", err)
+	}
+	if again.Status != domain.RuleStatusValidated || again.Rev != 2 || again.ValidatedHash != "aaaa1111" || again.GlossaryHash != "bbbb2222" {
+		t.Fatalf("second validate changed revision or hashes: %+v", again)
+	}
+}
+
+func TestValidateRuleRejectsUnknownAndDeprecated(t *testing.T) {
+	ref := &domain.Referential{Rules: []*domain.RuleState{
+		rule("REV-VAL-001", domain.RuleStatusDeprecated, "", "", "aaaa", "bbbb"),
+	}}
+	h := newHarness(t, ref)
+
+	_, err := h.app.ValidateRule(context.Background(), "REV-NOPE-001")
+	requireErrorIs(t, err, domain.ErrUnknownRule)
+	requireErrorIs(t, err, domain.ErrUnknownDocument)
+
+	_, err = h.app.ValidateRule(context.Background(), "REV-VAL-001")
+	requireErrorIs(t, err, domain.ErrInvalidTransition)
+	if len(h.ruleSaves) != 0 {
+		t.Fatalf("expected no rule save, got %d", len(h.ruleSaves))
+	}
+}
+
+func TestRejectRuleRequiresReasonAndCreatesComment(t *testing.T) {
+	r := rule("REV-VAL-001", domain.RuleStatusValidated, "aaaa1111", "bbbb2222", "aaaa1111", "bbbb2222")
+	r.Rev = 3
+	h := newHarness(t, &domain.Referential{Rules: []*domain.RuleState{r}})
+
+	_, err := h.app.RejectRule(context.Background(), "REV-VAL-001", "   ")
+	requireErrorIs(t, err, domain.ErrReasonRequired)
+	if len(h.ruleSaves) != 0 || len(h.commentSaves) != 0 {
+		t.Fatalf("empty reason must not write: rules=%d comments=%d", len(h.ruleSaves), len(h.commentSaves))
+	}
+	if h.ref.RuleByID("REV-VAL-001").Status != domain.RuleStatusValidated {
+		t.Fatalf("rule must stay validated on empty reason")
+	}
+
+	got, err := h.app.RejectRule(context.Background(), "REV-VAL-001", "Statement is ambiguous.")
+	if err != nil {
+		t.Fatalf("reject: %v", err)
+	}
+	if got.Status != domain.RuleStatusDraft || got.Rev != 3 || got.ValidatedHash != "" || got.GlossaryHash != "" {
+		t.Fatalf("unexpected review after reject: %+v", got)
+	}
+	if len(h.ruleSaves) != 1 || len(h.commentSaves) != 1 {
+		t.Fatalf("expected one rule save and one comment save, got %d/%d", len(h.ruleSaves), len(h.commentSaves))
+	}
+	saved := h.commentSaves[0]
+	if saved.ID != "CMT-0001" || saved.Target != "REV-VAL-001" || saved.Author != domain.AuthorHuman {
+		t.Fatalf("unexpected reject comment: %+v", saved)
+	}
+	if saved.Text != "Statement is ambiguous." || saved.Status != domain.CommentStatusOpen || !saved.At.Equal(fixedNow) {
+		t.Fatalf("unexpected reject comment body: %+v", saved)
+	}
+}
+
+func TestRejectRuleRefusesUnknownAndDeprecated(t *testing.T) {
+	ref := &domain.Referential{Rules: []*domain.RuleState{
+		rule("REV-VAL-001", domain.RuleStatusDeprecated, "", "", "aaaa", "bbbb"),
+	}}
+	h := newHarness(t, ref)
+
+	_, err := h.app.RejectRule(context.Background(), "REV-NOPE-001", "reason")
+	requireErrorIs(t, err, domain.ErrUnknownRule)
+
+	_, err = h.app.RejectRule(context.Background(), "REV-VAL-001", "reason")
+	requireErrorIs(t, err, domain.ErrInvalidTransition)
+	if len(h.ruleSaves) != 0 || len(h.commentSaves) != 0 {
+		t.Fatalf("refused reject must not write")
+	}
+}

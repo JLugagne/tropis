@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-ID-001
+domain: model
+title: Rule identifiers are unique and are never reused
+status: draft
+rev: 1
+statement: >-
+  Each document has a stable identifier. The referential assigns the identifier
+  one time and keeps it unique across the referential. After deprecation, the
+  referential never reuses the identifier.
+terms: [Rule, Rule ID, Domain]
+invariants:
+  - id: MDL-ID-001.I1
+    text: Two documents never have the same identifier.
+  - id: MDL-ID-001.I2
+    text: After deprecation of a rule, the referential never assigns its identifier to a new rule.
+scenarios:
+  - id: MDL-ID-001.S1
+    given: A domain area has rules with numbers 001 and 002.
+    when: A human creates a new rule in the same area.
+    then: The CLI assigns number 003 to the new rule.
+  - id: MDL-ID-001.S2
+    given: A rule is deprecated and its file stays in the repository.
+    when: A human creates a new rule in the same area.
+    then: The CLI assigns the next unused number. The deprecated identifier stays the same.
+errors:
+  - id: MDL-ID-001.E1
+    when: Two documents have the same id.
+    response: check fails with a duplicate identifier error. The error names both files.
+links:
+  - { type: relates_to, target: CLI-NEW-001 }
+  - { type: relates_to, target: MDL-FILE-001 }

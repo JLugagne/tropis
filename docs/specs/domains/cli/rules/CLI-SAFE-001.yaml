@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-SAFE-001
+domain: cli
+title: Write commands change files only inside their root and write atomically
+status: draft
+rev: 1
+statement: >-
+  A write command changes files only inside the repository root that it operates
+  on. Document commands write inside the configured tropis root. The ack command
+  can rewrite a file inside the repository root. Each write is atomic, so a
+  failure leaves original files the same.
+terms: [Repository root, Tropis root]
+invariants:
+  - id: CLI-SAFE-001.I1
+    text: >-
+      Write commands write only inside the repository root. Rule, ingress,
+      decision, inbox and comment documents go inside the configured tropis root.
+      ack can rewrite a file inside the repository root.
+  - id: CLI-SAFE-001.I2
+    text: >-
+      The CLI resolves symbolic links and rejects traversal segments or symlink
+      targets that leave the repository root before a write. The same rule
+      applies to the tropis root for document writes, and config.root cannot
+      contain `.` or `..` segments.
+  - id: CLI-SAFE-001.I3
+    text: >-
+      A write uses a temporary file in the destination directory and an atomic
+      rename. A failed command leaves original files byte-identical.
+scenarios:
+  - id: CLI-SAFE-001.S1
+    given: A configuration root inside the repository.
+    when: A human creates a rule with tropis new.
+    then: The file is written inside the tropis root and nowhere else.
+  - id: CLI-SAFE-001.S2
+    given: An ack file path with .. segments that leave the repository root.
+    when: tropis ack runs.
+    then: The command exits 1 and changes no file.
+  - id: CLI-SAFE-001.S3
+    given: A command updates a validated rule.
+    when: The write of the new file fails.
+    then: The old content stays in place and the command exits 1.
+  - id: CLI-SAFE-001.S4
+    given: A symbolic link inside the repository points to a file outside the repository root.
+    when: tropis ack targets that symlink.
+    then: The command exits 1 and changes no file.
+errors:
+  - id: CLI-SAFE-001.E1
+    when: A path resolves outside the allowed root.
+    response: Exit code 1 with a diagnostic and no filesystem change.
+  - id: CLI-SAFE-001.E2
+    when: An atomic write fails.
+    response: Exit code 1. The tool removes the temporary file and the original file stays the same.
+links:
+  - { type: relates_to, target: WEB-SEC-001 }
+  - { type: relates_to, target: MDL-FILE-001 }
+  - { type: relates_to, target: CLI-OUT-001 }

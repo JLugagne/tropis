@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: WEB-FILE-001
+domain: web
+title: The file browser shows tropis files and saves edits only after validation
+status: draft
+rev: 1
+statement: >-
+  The file browser lists files in the tropis root and shows their content. A
+  comment on a file uses a file target. A save succeeds only after the
+  repository passes validation. A failed save leaves the original file unchanged.
+terms: [File browser, Mutation, Path confinement]
+invariants:
+  - id: WEB-FILE-001.I1
+    text: >-
+      The file browser lists files in the tropis root with repository-relative
+      paths and shows their content. It also opens non-excluded source files in
+      the repository root in read-only mode when selected from the verification
+      view.
+  - id: WEB-FILE-001.I2
+    text: >-
+      A YAML save refuses any direct change to mechanical fields (`id`,
+      `status`, `rev`, `validated_hash`, `glossary_hash`) with HTTP 422. Those
+      fields change only through validate, reject, accept, sync or the server
+      automatic reopen.
+  - id: WEB-FILE-001.I3
+    text: >-
+      A YAML save detects a semantic or glossary hash change on a validated
+      rule or accepted decision. Before the full check, the server sets status
+      to draft or proposed and opens a change_request inbox item. When errors
+      exist, the save fails, the original file stays the same and the response
+      gives the errors.
+  - id: WEB-FILE-001.I4
+    text: Edits are limited to files in the tropis root. A file comment target is file:PATH with a repository-relative path.
+scenarios:
+  - id: WEB-FILE-001.S1
+    given: A tropis repository.
+    when: A human opens the files view.
+    then: The view lists files in the tropis root by directory. The human can open a selected file.
+  - id: WEB-FILE-001.S2
+    given: A rule file in the file view.
+    when: The human changes its title and saves.
+    then: The check passes. The tool stores the new content and shows it.
+  - id: WEB-FILE-001.S3
+    given: A rule file in the file view.
+    when: The human removes the required statement and saves.
+    then: The response is 422 with schema errors. The file content stays the same.
+  - id: WEB-FILE-001.S4
+    given: A file in the file view.
+    when: The human adds a comment on the file.
+    then: A comment has target file:PATH and appears in the file thread.
+  - id: WEB-FILE-001.S5
+    given: A draft rule file in the tropis root.
+    when: A client sends PUT /api/files that sets status to validated and adds validated_hash.
+    then: The server refuses the save with HTTP 422 and keeps the file unchanged.
+errors:
+  - id: WEB-FILE-001.E1
+    when: A save gives invalid YAML, a schema violation or a direct edit to a mechanical field.
+    response: HTTP 422 with the list of validation errors. No file changes.
+  - id: WEB-FILE-001.E2
+    when: A requested path resolves outside the allowed root.
+    response: HTTP 400 or 403 with an error object. The response has no file content.
+links:
+  - { type: depends_on, target: WEB-API-001 }
+  - { type: depends_on, target: WEB-SEC-001 }
+  - { type: depends_on, target: MDL-HASH-003 }
+  - { type: depends_on, target: MDL-HASH-004 }
+  - { type: relates_to, target: REV-CMT-001 }
+  - { type: relates_to, target: REV-ADR-001 }

@@ -1,0 +1,376 @@
+// Package v1 is the public JSON contract of the local web interface API.
+// It contains DTOs only: no logic and no imports of internal packages.
+package v1
+
+type Term struct {
+	Term       string   `json:"term"`
+	Definition string   `json:"definition"`
+	Not        []string `json:"not,omitempty"`
+}
+
+type Link struct {
+	Type   string `json:"type"`
+	Target string `json:"target"`
+}
+
+type Invariant struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+type Scenario struct {
+	ID     string   `json:"id"`
+	Given  string   `json:"given"`
+	When   string   `json:"when"`
+	Then   string   `json:"then"`
+	Verify []string `json:"verify,omitempty"`
+}
+
+type ErrorCase struct {
+	ID       string   `json:"id"`
+	When     string   `json:"when"`
+	Response string   `json:"response"`
+	Verify   []string `json:"verify,omitempty"`
+}
+
+type Alternative struct {
+	Option string `json:"option"`
+	Reason string `json:"reason"`
+}
+
+type CommentReply struct {
+	By   string `json:"by"`
+	At   string `json:"at"`
+	Text string `json:"text"`
+}
+
+type Comment struct {
+	ID      string         `json:"id"`
+	Target  string         `json:"target"`
+	Author  string         `json:"author"`
+	At      string         `json:"at"`
+	Text    string         `json:"text"`
+	Status  string         `json:"status"`
+	Replies []CommentReply `json:"replies,omitempty"`
+}
+
+type TagLocation struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+}
+
+type VerificationRow struct {
+	Document    string        `json:"document"`
+	Unit        string        `json:"unit,omitempty"`
+	Kind        string        `json:"kind"`
+	Status      string        `json:"status"`
+	Locations   []TagLocation `json:"locations,omitempty"`
+	OldHash     string        `json:"old_hash,omitempty"`
+	CurrentHash string        `json:"current_hash,omitempty"`
+	Required    bool          `json:"required"`
+}
+
+type VerificationDocument struct {
+	ID     string            `json:"id"`
+	Kind   string            `json:"kind"`
+	Status string            `json:"status"`
+	Rev    int               `json:"rev,omitempty"`
+	Hash   string            `json:"hash"`
+	Rows   []VerificationRow `json:"rows,omitempty"`
+	OK     bool              `json:"ok"`
+}
+
+type VerificationIssue struct {
+	Kind        string `json:"kind"`
+	Document    string `json:"document,omitempty"`
+	Unit        string `json:"unit,omitempty"`
+	TagKind     string `json:"tag_kind,omitempty"`
+	File        string `json:"file,omitempty"`
+	Line        int    `json:"line,omitempty"`
+	Target      string `json:"target,omitempty"`
+	OldHash     string `json:"old_hash,omitempty"`
+	CurrentHash string `json:"current_hash,omitempty"`
+	Message     string `json:"message"`
+}
+
+type VerificationReport struct {
+	OK              bool                   `json:"ok"`
+	Documents       []VerificationDocument `json:"documents"`
+	Issues          []VerificationIssue    `json:"issues,omitempty"`
+	StaleCount      int                    `json:"stale_count"`
+	MissingCount    int                    `json:"missing_count"`
+	UnknownCount    int                    `json:"unknown_count"`
+	MalformedCount  int                    `json:"malformed_count"`
+	OrphanCount     int                    `json:"orphan_count"`
+	DeprecatedCount int                    `json:"deprecated_count"`
+}
+
+type InboxOption struct {
+	ID          string `json:"id"`
+	Text        string `json:"text"`
+	Consequence string `json:"consequence,omitempty"`
+	Recommended bool   `json:"recommended,omitempty"`
+}
+
+type ThreadEntry struct {
+	By   string `json:"by"`
+	At   string `json:"at"`
+	Text string `json:"text"`
+}
+
+type Resolution struct {
+	Action string `json:"action"`
+	Ref    string `json:"ref,omitempty"`
+}
+
+type InboxItem struct {
+	ID         string        `json:"id"`
+	Kind       string        `json:"kind"`
+	Target     []string      `json:"target"`
+	Status     string        `json:"status"`
+	Blocking   bool          `json:"blocking"`
+	OpenedBy   string        `json:"opened_by"`
+	AssignedTo string        `json:"assigned_to"`
+	Severity   string        `json:"severity,omitempty"`
+	Title      string        `json:"title"`
+	Evidence   []string      `json:"evidence,omitempty"`
+	Options    []InboxOption `json:"options,omitempty"`
+	Decision   *string       `json:"decision"`
+	Thread     []ThreadEntry `json:"thread,omitempty"`
+	Resolution *Resolution   `json:"resolution,omitempty"`
+}
+
+type InboxReference struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Status   string `json:"status"`
+	Blocking bool   `json:"blocking"`
+}
+
+type Decision struct {
+	ID            string           `json:"id"`
+	Kind          string           `json:"kind"`
+	Title         string           `json:"title"`
+	Status        string           `json:"status"`
+	Date          string           `json:"date,omitempty"`
+	Rev           int              `json:"rev"`
+	ValidatedHash string           `json:"validated_hash,omitempty"`
+	Context       string           `json:"context"`
+	Decision      string           `json:"decision"`
+	Consequences  string           `json:"consequences"`
+	Alternatives  []Alternative    `json:"alternatives,omitempty"`
+	Links         []Link           `json:"links,omitempty"`
+	Supersedes    string           `json:"supersedes,omitempty"`
+	SemanticHash  string           `json:"semantic_hash"`
+	Fresh         bool             `json:"fresh"`
+	Comments      []Comment        `json:"comments"`
+	Blocking      []InboxReference `json:"blocking,omitempty"`
+}
+
+type DecisionSummary struct {
+	ID            string `json:"id"`
+	Kind          string `json:"kind"`
+	Title         string `json:"title"`
+	Status        string `json:"status"`
+	Rev           int    `json:"rev"`
+	SemanticHash  string `json:"semantic_hash"`
+	ValidatedHash string `json:"validated_hash,omitempty"`
+	Fresh         bool   `json:"fresh"`
+	Blocking      bool   `json:"blocking,omitempty"`
+}
+
+type RuleSummary struct {
+	ID            string `json:"id"`
+	Domain        string `json:"domain"`
+	Title         string `json:"title"`
+	Status        string `json:"status"`
+	Rev           int    `json:"rev"`
+	Fresh         bool   `json:"fresh"`
+	SemanticHash  string `json:"semantic_hash"`
+	ValidatedHash string `json:"validated_hash,omitempty"`
+	GlossaryHash  string `json:"glossary_hash,omitempty"`
+	Blocking      bool   `json:"blocking,omitempty"`
+}
+
+type RuleDetail struct {
+	ID            string                `json:"id"`
+	Domain        string                `json:"domain"`
+	Title         string                `json:"title"`
+	Status        string                `json:"status"`
+	Rev           int                   `json:"rev"`
+	Fresh         bool                  `json:"fresh"`
+	SemanticHash  string                `json:"semantic_hash"`
+	ValidatedHash string                `json:"validated_hash,omitempty"`
+	GlossaryHash  string                `json:"glossary_hash,omitempty"`
+	Statement     string                `json:"statement"`
+	Terms         []Term                `json:"terms,omitempty"`
+	Invariants    []Invariant           `json:"invariants,omitempty"`
+	Scenarios     []Scenario            `json:"scenarios,omitempty"`
+	Errors        []ErrorCase           `json:"errors,omitempty"`
+	Links         []Link                `json:"links,omitempty"`
+	Interaction   string                `json:"interaction,omitempty"`
+	UnitHashes    map[string]string     `json:"unit_hashes,omitempty"`
+	Verification  *VerificationDocument `json:"verification,omitempty"`
+	Comments      []Comment             `json:"comments"`
+	Blocking      []InboxReference      `json:"blocking,omitempty"`
+}
+
+type IngressSummary struct {
+	ID            string   `json:"id"`
+	Domain        string   `json:"domain"`
+	Kind          string   `json:"kind"`
+	Operation     string   `json:"operation"`
+	Actor         string   `json:"actor"`
+	SemanticHash  string   `json:"semantic_hash"`
+	Rules         []string `json:"rules"`
+	Authorization []string `json:"authorization"`
+}
+
+type IngressDetail struct {
+	ID            string                `json:"id"`
+	Domain        string                `json:"domain"`
+	Kind          string                `json:"kind"`
+	Operation     string                `json:"operation"`
+	Actor         string                `json:"actor"`
+	Rules         []string              `json:"rules"`
+	Authorization []string              `json:"authorization"`
+	Errors        []string              `json:"errors,omitempty"`
+	SemanticHash  string                `json:"semantic_hash"`
+	Verification  *VerificationDocument `json:"verification,omitempty"`
+	Comments      []Comment             `json:"comments"`
+}
+
+type RuleCounts struct {
+	Total      int `json:"total"`
+	Validated  int `json:"validated"`
+	Draft      int `json:"draft"`
+	Deprecated int `json:"deprecated"`
+}
+
+type InboxCounts struct {
+	Total    int `json:"total"`
+	Open     int `json:"open"`
+	Answered int `json:"answered"`
+	Resolved int `json:"resolved"`
+	Wontfix  int `json:"wontfix"`
+	Blocking int `json:"blocking"`
+}
+
+type DecisionCounts struct {
+	Total      int `json:"total"`
+	Proposed   int `json:"proposed"`
+	Accepted   int `json:"accepted"`
+	Rejected   int `json:"rejected"`
+	Superseded int `json:"superseded"`
+	Draft      int `json:"draft"`
+}
+
+type VerificationCounts struct {
+	OK         bool `json:"ok"`
+	Stale      int  `json:"stale"`
+	Missing    int  `json:"missing"`
+	Unknown    int  `json:"unknown"`
+	Malformed  int  `json:"malformed"`
+	Orphans    int  `json:"orphans"`
+	Deprecated int  `json:"deprecated"`
+}
+
+type CommentCounts struct {
+	Total    int `json:"total"`
+	Open     int `json:"open"`
+	Resolved int `json:"resolved"`
+}
+
+type Overview struct {
+	Domains      int                `json:"domains"`
+	Rules        RuleCounts         `json:"rules"`
+	Ingress      int                `json:"ingress"`
+	Inbox        InboxCounts        `json:"inbox"`
+	Decisions    DecisionCounts     `json:"decisions"`
+	Verification VerificationCounts `json:"verification"`
+	Comments     CommentCounts      `json:"comments"`
+}
+
+type FileEntry struct {
+	Path     string `json:"path"`
+	Kind     string `json:"kind,omitempty"`
+	Editable bool   `json:"editable"`
+}
+
+type FilesResponse struct {
+	Files []FileEntry `json:"files"`
+}
+
+type FileContent struct {
+	Path     string `json:"path"`
+	Content  string `json:"content"`
+	ETag     string `json:"etag"`
+	Kind     string `json:"kind,omitempty"`
+	Editable bool   `json:"editable"`
+}
+
+type FileSaveRequest struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+	ETag    string `json:"etag"`
+}
+
+type FileSaveResponse struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+	ETag    string `json:"etag"`
+}
+
+type RejectRequest struct {
+	Reason string `json:"reason"`
+}
+
+type DecisionCreateRequest struct {
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+}
+
+type InboxOpenRequest struct {
+	Kind       string        `json:"kind"`
+	Target     []string      `json:"target"`
+	Blocking   bool          `json:"blocking"`
+	AssignedTo string        `json:"assigned_to,omitempty"`
+	OpenedBy   string        `json:"opened_by,omitempty"`
+	Title      string        `json:"title"`
+	Text       string        `json:"text,omitempty"`
+	Severity   string        `json:"severity,omitempty"`
+	Evidence   []string      `json:"evidence,omitempty"`
+	Options    []InboxOption `json:"options,omitempty"`
+}
+
+type InboxReplyRequest struct {
+	Text     string  `json:"text"`
+	Decision *string `json:"decision,omitempty"`
+}
+
+type InboxResolveRequest struct {
+	Action   string  `json:"action"`
+	Ref      string  `json:"ref,omitempty"`
+	Text     string  `json:"text,omitempty"`
+	Decision *string `json:"decision,omitempty"`
+}
+
+type InboxWontfixRequest struct {
+	Text string `json:"text"`
+}
+
+type CommentCreateRequest struct {
+	Target string `json:"target"`
+	Text   string `json:"text"`
+	Author string `json:"author,omitempty"`
+}
+
+type CommentReplyRequest struct {
+	Text   string `json:"text"`
+	Author string `json:"author,omitempty"`
+}
+
+type CommentResolveRequest struct {
+	Text   string `json:"text,omitempty"`
+	Author string `json:"author,omitempty"`
+}

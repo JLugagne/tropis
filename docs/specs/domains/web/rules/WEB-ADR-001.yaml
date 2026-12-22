@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: WEB-ADR-001
+domain: web
+title: A human reviews, accepts and rejects decision records in the Web UI
+status: draft
+rev: 1
+statement: >-
+  The decisions view lists ADRs and TDRs with kind, status, revision and
+  freshness. It shows each record with its context, decision, consequences,
+  alternatives, links and comments. A human can accept or reject a record, and
+  a rejection needs a reason.
+terms: [UI view, Review action, Decision record]
+invariants:
+  - id: WEB-ADR-001.I1
+    text: The decisions list shows identifier, kind, title, status, revision and whether validated_hash matches the current semantic hash.
+  - id: WEB-ADR-001.I2
+    text: The detail view shows context, decision, consequences, alternatives, links and the comment thread.
+  - id: WEB-ADR-001.I3
+    text: >-
+      Accept and reject actions need confirmation and send the terminal review
+      token. The reject action needs a non-empty reason.
+scenarios:
+  - id: WEB-ADR-001.S1
+    given: A proposed ADR in the decisions view.
+    when: The human confirms accept.
+    then: The record becomes accepted. It shows its validated hash and a fresh badge.
+  - id: WEB-ADR-001.S2
+    given: A proposed ADR in the decisions view.
+    when: The human rejects it with a written reason.
+    then: The record becomes rejected and the reason appears as an open comment.
+  - id: WEB-ADR-001.S3
+    given: An accepted ADR in the browser.
+    when: A human changes its decision content with file save.
+    then: The record returns to proposed and the UI marks that it needs review.
+errors:
+  - id: WEB-ADR-001.E1
+    when: A review action targets a decision record that does not exist.
+    response: The UI shows a not-found error and keeps the current view.
+  - id: WEB-ADR-001.E2
+    when: A human sends a reject action with no reason.
+    response: The form stops submission and shows a message that a reason is required.
+links:
+  - { type: relates_to, target: REV-ADR-001 }
+  - { type: relates_to, target: REV-ADR-002 }
+  - { type: relates_to, target: WEB-API-001 }
+  - { type: relates_to, target: WEB-CMT-001 }

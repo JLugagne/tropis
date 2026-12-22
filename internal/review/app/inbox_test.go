@@ -1,0 +1,298 @@
+package app_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/JLugagne/tropis/internal/review/domain"
+)
+
+func TestOpenInboxCreatesItemWithNextIDAndThread(t *testing.T) {
+	ref := &domain.Referential{
+		Rules:      []*domain.RuleState{rule("REV-VAL-001", domain.RuleStatusDraft, "", "", "aaaa", "bbbb")},
+		InboxItems: []*domain.InboxItem{inboxItem("INB-0003", domain.InboxKindQuestion, domain.InboxStatusResolved, false, []string{"REV-VAL-001"}, domain.AuthorHuman)},
+	}
+	h := newHarness(t, ref, "docs/specs/example.yaml")
+
+	got, err := h.app.OpenInbox(context.Background(), domain.OpenInboxInput{
+		Kind:       domain.InboxKindQuestion,
+		Targets:    []string{"REV-VAL-001", "file:docs/specs/example.yaml"},
+		Blocking:   true,
+		OpenedBy:   domain.AuthorAgent,
+		AssignedTo: domain.AuthorHuman,
+		Title:      "Does the rule cover downloads?",
+		Text:       "The rule has no download case.",
+		Severity:   "high",
+		Evidence:   []string{"REV-VAL-001.I1"},
+		Options: []domain.Option{
+			{ID: "A", Text: "Allow downloads.", Recommended: true},
+			{ID: "B", Text: "Refuse downloads."},
+		},
+	})
+	if err != nil {
+		t.Fatalf("open inbox: %v", err)
+	}
+	if got.ID() != "INB-0004" || got.Status() != domain.InboxStatusOpen {
+		t.Fatalf("unexpected item identity/status: %s %s", got.ID(), got.Status())
+	}
+	if got.Kind() != domain.InboxKindQuestion || !got.Blocking() || got.OpenedBy() != domain.AuthorAgent || got.AssignedTo() != domain.AuthorHuman {
+		t.Fatalf("unexpected item fields: %+v", got.Data())
+	}
+	if got.Title() != "Does the rule cover downloads?" || got.Severity() != "high" || len(got.Evidence()) != 1 || len(got.Options()) != 2 {
+		t.Fatalf("unexpected item content: %+v", got.Data())
+	}
+	thread := got.Thread()
+	if len(thread) != 1 || thread[0].By != domain.AuthorAgent || thread[0].Text != "The rule has no download case." || !thread[0].At.Equal(fixedNow) {
+		t.Fatalf("unexpected initial thread: %+v", thread)
+	}
+	if got.Decision() != nil || got.Resolution() != nil {
+		t.Fatalf("new item must have no decision or resolution")
+	}
+	if len(h.inboxSaves) != 1 {
+		t.Fatalf("expected one inbox save, got %d", len(h.inboxSaves))
+	}
+}
+
+func TestOpenInboxDefaultsAuthorsToHuman(t *testing.T) {
+	ref := &domain.Referential{
+		Rules: []*domain.RuleState{rule("REV-VAL-001", domain.RuleStatusDraft, "", "", "aaaa", "bbbb")},
+	}
+	h := newHarness(t, ref)
+
+	got, err := h.app.OpenInbox(context.Background(), domain.OpenInboxInput{
+		Kind:    domain.InboxKindMissingRule,
+		Targets: []string{"REV-VAL-001"},
+		Title:   "Missing rule",
+	})
+	if err != nil {
+		t.Fatalf("open inbox: %v", err)
+	}
+	if got.OpenedBy() != domain.AuthorHuman || got.AssignedTo() != domain.AuthorHuman {
+		t.Fatalf("authors = %s/%s, want human/human", got.OpenedBy(), got.AssignedTo())
+	}
+	if len(got.Thread()) != 0 {
+		t.Fatalf("empty text must produce no thread entry")
+	}
+}
+
+func TestOpenInboxValidation(t *testing.T) {
+	ref := &domain.Referential{
+		Rules:     []*domain.RuleState{rule("REV-VAL-001", domain.RuleStatusDraft, "", "", "aaaa", "bbbb")},
+		Ingresses: []string{"REV-IN-001"},
+	}
+	h := newHarness(t, ref)
+
+	valid := domain.OpenInboxInput{
+		Kind:    domain.InboxKindQuestion,
+		Targets: []string{"REV-VAL-001"},
+		Title:   "Question",
+	}
+
+	cases := []struct {
+		name   string
+		modify func(*domain.OpenInboxInput)
+		want   error
+	}{
+		{"bad kind", func(in *domain.OpenInboxInput) { in.Kind = "bogus" }, domain.ErrInvalidKind},
+		{"no targets", func(in *domain.OpenInboxInput) { in.Targets = nil }, domain.ErrMissingTarget},
+		{"empty target", func(in *domain.OpenInboxInput) { in.Targets = []string{""} }, domain.ErrEmptyTarget},
+		{"unknown target", func(in *domain.OpenInboxInput) { in.Targets = []string{"REV-NOPE-001"} }, domain.ErrUnknownTarget},
+		{"unknown file target", func(in *domain.OpenInboxInput) { in.Targets = []string{"file:missing.yaml"} }, domain.ErrUnknownTarget},
+		{"empty title", func(in *domain.OpenInboxInput) { in.Title = " " }, domain.ErrMissingTitle},
+		{"bad author", func(in *domain.OpenInboxInput) { in.OpenedBy = "robot" }, domain.ErrInvalidAuthor},
+		{"bad assignee", func(in *domain.OpenInboxInput) { in.AssignedTo = "robot" }, domain.ErrInvalidAuthor},
+		{"bad severity", func(in *domain.OpenInboxInput) { in.Severity = "urgent" }, domain.ErrInvalidSeverity},
+		{"empty evidence", func(in *domain.OpenInboxInput) { in.Evidence = []string{" "} }, domain.ErrInvalidEvidence},
+		{"bad option", func(in *domain.OpenInboxInput) { in.Options = []domain.Option{{ID: "A"}} }, domain.ErrInvalidOption},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := valid
+			in.Targets = append([]string(nil), valid.Targets...)
+			tc.modify(&in)
+			_, err := h.app.OpenInbox(context.Background(), in)
+			requireErrorIs(t, err, tc.want)
+		})
+	}
+	if len(h.inboxSaves) != 0 {
+		t.Fatalf("failed opens must not save, got %d", len(h.inboxSaves))
+	}
+
+	got, err := h.app.OpenInbox(context.Background(), domain.OpenInboxInput{
+		Kind:    domain.InboxKindQuestion,
+		Targets: []string{"REV-IN-001"},
+		Title:   "Ingress question",
+	})
+	if err != nil {
+		t.Fatalf("ingress target should be accepted: %v", err)
+	}
+	if got.ID() != "INB-0001" {
+		t.Fatalf("expected next id INB-0001, got %s", got.ID())
+	}
+}
+
+func TestReplyInboxTransitions(t *testing.T) {
+	ref := &domain.Referential{
+		InboxItems: []*domain.InboxItem{
+			inboxItem("INB-0001", domain.InboxKindQuestion, domain.InboxStatusOpen, true, []string{"REV-VAL-001"}, domain.AuthorHuman),
+		},
+	}
+	h := newHarness(t, ref)
+
+	decision := "A"
+	got, err := h.app.ReplyInbox(context.Background(), "INB-0001", domain.ReplyInboxInput{
+		By:       domain.AuthorHuman,
+		Text:     "Use option A.",
+		Decision: &decision,
+	})
+	if err != nil {
+		t.Fatalf("reply: %v", err)
+	}
+	if got.Status() != domain.InboxStatusAnswered {
+		t.Fatalf("status = %s, want answered", got.Status())
+	}
+	if got.Decision() == nil || *got.Decision() != "A" {
+		t.Fatalf("decision not stored: %v", got.Decision())
+	}
+	thread := got.Thread()
+	if len(thread) != 2 || thread[1].By != domain.AuthorHuman || thread[1].Text != "Use option A." || !thread[1].At.Equal(fixedNow) {
+		t.Fatalf("unexpected thread after reply: %+v", thread)
+	}
+
+	savesBefore := len(h.inboxSaves)
+	_, err = h.app.ReplyInbox(context.Background(), "INB-0001", domain.ReplyInboxInput{By: "robot", Text: "bad"})
+	requireErrorIs(t, err, domain.ErrInvalidAuthor)
+	_, err = h.app.ReplyInbox(context.Background(), "INB-0001", domain.ReplyInboxInput{By: domain.AuthorHuman, Text: ""})
+	requireErrorIs(t, err, domain.ErrEmptyText)
+	if len(h.inboxSaves) != savesBefore {
+		t.Fatalf("failed replies must not save")
+	}
+	if len(h.ref.InboxByID("INB-0001").Thread()) != 2 {
+		t.Fatalf("failed replies must not mutate thread")
+	}
+
+	_, err = h.app.ReplyInbox(context.Background(), "INB-9999", domain.ReplyInboxInput{By: domain.AuthorHuman, Text: "x"})
+	requireErrorIs(t, err, domain.ErrUnknownInbox)
+}
+
+func TestResolveInboxTransitions(t *testing.T) {
+	ref := &domain.Referential{
+		Rules: []*domain.RuleState{rule("REV-VAL-001", domain.RuleStatusValidated, "a", "b", "a", "b")},
+		InboxItems: []*domain.InboxItem{
+			inboxItem("INB-0001", domain.InboxKindQuestion, domain.InboxStatusAnswered, false, []string{"REV-VAL-001"}, domain.AuthorHuman),
+		},
+	}
+	h := newHarness(t, ref)
+
+	ctx := context.Background()
+	_, err := h.app.ResolveInbox(ctx, "INB-0001", domain.ResolveInboxInput{By: domain.AuthorHuman, Action: ""})
+	requireErrorIs(t, err, domain.ErrInvalidAction)
+	_, err = h.app.ResolveInbox(ctx, "INB-0001", domain.ResolveInboxInput{By: domain.AuthorHuman, Action: "bogus", Ref: "REV-VAL-001"})
+	requireErrorIs(t, err, domain.ErrInvalidAction)
+	_, err = h.app.ResolveInbox(ctx, "INB-0001", domain.ResolveInboxInput{By: domain.AuthorHuman, Action: domain.ResolutionActionRuleUpdated})
+	requireErrorIs(t, err, domain.ErrInvalidReference)
+	_, err = h.app.ResolveInbox(ctx, "INB-0001", domain.ResolveInboxInput{By: domain.AuthorHuman, Action: domain.ResolutionActionRuleUpdated, Ref: "REV-NOPE-001"})
+	requireErrorIs(t, err, domain.ErrInvalidReference)
+	_, err = h.app.ResolveInbox(ctx, "INB-0001", domain.ResolveInboxInput{By: "robot", Action: domain.ResolutionActionNone})
+	requireErrorIs(t, err, domain.ErrInvalidAuthor)
+	if len(h.inboxSaves) != 0 {
+		t.Fatalf("failed resolves must not save")
+	}
+	item := h.ref.InboxByID("INB-0001")
+	if item.Status() != domain.InboxStatusAnswered || len(item.Thread()) != 1 || item.Resolution() != nil {
+		t.Fatalf("failed resolves must not mutate item: %+v", item.Data())
+	}
+
+	decision := "fixed"
+	got, err := h.app.ResolveInbox(ctx, "INB-0001", domain.ResolveInboxInput{
+		By:       domain.AuthorHuman,
+		Action:   domain.ResolutionActionRuleUpdated,
+		Ref:      "REV-VAL-001",
+		Text:     "Rule updated.",
+		Decision: &decision,
+	})
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if got.Status() != domain.InboxStatusResolved {
+		t.Fatalf("status = %s, want resolved", got.Status())
+	}
+	res := got.Resolution()
+	if res == nil || res.Action != domain.ResolutionActionRuleUpdated || res.Ref != "REV-VAL-001" {
+		t.Fatalf("unexpected resolution: %+v", res)
+	}
+	if got.Decision() == nil || *got.Decision() != "fixed" {
+		t.Fatalf("decision not stored: %v", got.Decision())
+	}
+	thread := got.Thread()
+	if len(thread) != 2 || thread[1].Text != "Rule updated." || thread[1].By != domain.AuthorHuman || !thread[1].At.Equal(fixedNow) {
+		t.Fatalf("unexpected thread after resolve: %+v", thread)
+	}
+
+	_, err = h.app.ReplyInbox(ctx, "INB-0001", domain.ReplyInboxInput{By: domain.AuthorHuman, Text: "late reply"})
+	requireErrorIs(t, err, domain.ErrClosedItem)
+	_, err = h.app.ResolveInbox(ctx, "INB-0001", domain.ResolveInboxInput{By: domain.AuthorHuman, Action: domain.ResolutionActionNone})
+	requireErrorIs(t, err, domain.ErrClosedItem)
+}
+
+func TestResolveInboxActionNoneNeedsNoReference(t *testing.T) {
+	ref := &domain.Referential{
+		InboxItems: []*domain.InboxItem{
+			inboxItem("INB-0001", domain.InboxKindQuestion, domain.InboxStatusOpen, false, []string{"REV-VAL-001"}, domain.AuthorHuman),
+		},
+	}
+	h := newHarness(t, ref)
+
+	got, err := h.app.ResolveInbox(context.Background(), "INB-0001", domain.ResolveInboxInput{
+		By:     domain.AuthorHuman,
+		Action: domain.ResolutionActionNone,
+	})
+	if err != nil {
+		t.Fatalf("resolve none: %v", err)
+	}
+	if got.Status() != domain.InboxStatusResolved {
+		t.Fatalf("status = %s, want resolved", got.Status())
+	}
+	res := got.Resolution()
+	if res == nil || res.Action != domain.ResolutionActionNone || res.Ref != "" {
+		t.Fatalf("unexpected resolution: %+v", res)
+	}
+	if len(got.Thread()) != 1 {
+		t.Fatalf("resolve without text must not append a thread entry")
+	}
+}
+
+func TestWontfixInboxTransitions(t *testing.T) {
+	ref := &domain.Referential{
+		InboxItems: []*domain.InboxItem{
+			inboxItem("INB-0001", domain.InboxKindQuestion, domain.InboxStatusOpen, false, []string{"REV-VAL-001"}, domain.AuthorHuman),
+		},
+	}
+	h := newHarness(t, ref)
+	ctx := context.Background()
+
+	_, err := h.app.WontfixInbox(ctx, "INB-0001", domain.WontfixInboxInput{By: domain.AuthorHuman, Text: " "})
+	requireErrorIs(t, err, domain.ErrReasonRequired)
+	_, err = h.app.WontfixInbox(ctx, "INB-0001", domain.WontfixInboxInput{By: "robot", Text: "reason"})
+	requireErrorIs(t, err, domain.ErrInvalidAuthor)
+	if len(h.inboxSaves) != 0 {
+		t.Fatalf("failed wontfix must not save")
+	}
+
+	got, err := h.app.WontfixInbox(ctx, "INB-0001", domain.WontfixInboxInput{By: domain.AuthorHuman, Text: "Not needed."})
+	if err != nil {
+		t.Fatalf("wontfix: %v", err)
+	}
+	if got.Status() != domain.InboxStatusWontfix {
+		t.Fatalf("status = %s, want wontfix", got.Status())
+	}
+	thread := got.Thread()
+	if len(thread) != 2 || thread[1].Text != "Not needed." || !thread[1].At.Equal(fixedNow) {
+		t.Fatalf("unexpected thread after wontfix: %+v", thread)
+	}
+
+	_, err = h.app.ReplyInbox(ctx, "INB-0001", domain.ReplyInboxInput{By: domain.AuthorHuman, Text: "late"})
+	requireErrorIs(t, err, domain.ErrClosedItem)
+	_, err = h.app.WontfixInbox(ctx, "INB-9999", domain.WontfixInboxInput{By: domain.AuthorHuman, Text: "reason"})
+	requireErrorIs(t, err, domain.ErrUnknownInbox)
+}

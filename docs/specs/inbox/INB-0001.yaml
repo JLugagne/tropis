@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0001
+kind: question
+target: [TRC-COV-002]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+title: Choice of match mode for default verification kinds
+decision: Keep verify [test, integration] with verify_mode any as the default.
+thread:
+  - by: agent
+    at: "2026-12-21T10:02:00Z"
+    text: >-
+      The draft configuration sets verify to test and integration with
+      verify_mode any. With this configuration, a scenario without a verify list needs
+      only one of these kinds. Is the correct default test only, or both kinds?
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: >-
+      Confirmed: keep verify [test, integration] with verify_mode any as the
+      default configuration.
+resolution:
+  action: none
+  ref: TRC-COV-002

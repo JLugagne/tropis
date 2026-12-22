@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: REV-ADR-001
+domain: review
+title: The referential stores ADRs and TDRs as versioned YAML decision records with a semantic hash
+status: draft
+rev: 1
+statement: >-
+  An Architecture Decision Record or Technical Design Record is one YAML
+  document in the decisions directory. Its identifier matches its kind. The CLI
+  computes its semantic hash from title, context, decision, consequences,
+  alternatives and links. The hash uses the same normalization rules as a rule.
+terms: [Decision record, ADR, TDR, Review status]
+invariants:
+  - id: REV-ADR-001.I1
+    text: Each decision record is one YAML file in the decisions directory. Its id is ADR-NNNN or TDR-NNNN and agrees with kind adr or tdr.
+  - id: REV-ADR-001.I2
+    text: >-
+      A decision record has a title and a status among draft, proposed,
+      accepted, rejected and superseded. It has context, decision, consequences,
+      optional alternatives and links, date, rev and validated_hash.
+  - id: REV-ADR-001.I3
+    text: The CLI computes its semantic hash from title, context, decision, consequences, alternatives and links only.
+scenarios:
+  - id: REV-ADR-001.S1
+    given: An agent proposes an architecture choice.
+    when: The agent creates a decision record.
+    then: >-
+      The file decisions/ADR-0001.yaml has kind adr, status proposed and the
+      context, decision, consequences and alternatives.
+  - id: REV-ADR-001.S2
+    given: An author records a technical design choice.
+    when: The author creates a TDR.
+    then: The identifier has the TDR prefix and kind is tdr.
+  - id: REV-ADR-001.S3
+    given: An accepted decision record.
+    when: A human changes its context or decision through Web UI file save or runs tropis sync after an external edit.
+    then: >-
+      Its semantic hash changes and no longer matches validated_hash. The status
+      returns to proposed and an open change_request inbox item targets the
+      record.
+errors:
+  - id: REV-ADR-001.E1
+    when: The identifier prefix does not match kind or the directory.
+    response: check fails. The error names the record and the expected prefix.
+  - id: REV-ADR-001.E2
+    when: A section such as context, decision or consequences is absent.
+    response: check fails against the decision JSON schema.
+links:
+  - { type: depends_on, target: MDL-HASH-001 }
+  - { type: relates_to, target: REV-ADR-002 }
+  - { type: relates_to, target: WEB-ADR-001 }
+  - { type: relates_to, target: ADR-0005 }

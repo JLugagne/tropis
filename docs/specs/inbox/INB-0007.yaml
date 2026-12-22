@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0007
+kind: question
+target: [CLI-OUT-001, CLI-INIT-001]
+status: resolved
+blocking: false
+opened_by: agent
+assigned_to: human
+title: Confirm the binary name tropis and the version 1 subcommand set
+decision: Confirmed binary name tropis and full v1 subcommand set with sync and comment.
+thread:
+  - by: agent
+    at: "2026-12-21T10:26:00Z"
+    text: >-
+      The draft uses the binary name tropis with the subcommands init, describe,
+      check, ready, verify, hash, validate, reject, ack, new, inbox, skill and
+      serve. Confirm the name and tell if a subcommand must move to a later
+      version.
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: >-
+      Confirmed: keep the binary name tropis and the full v1 subcommand set,
+      with sync and comment included.
+resolution:
+  action: new_rule
+  ref: CLI-CMT-001

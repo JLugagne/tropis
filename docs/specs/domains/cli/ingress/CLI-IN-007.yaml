@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schema/ingress.json
+id: CLI-IN-007
+kind: cli
+operation: tropis validate <id>
+actor: human
+rules: [CLI-VAL-001, MDL-VAL-001, REV-ADR-002, REV-VAL-001, CLI-OUT-001, CLI-ACCESS-001, CLI-SAFE-001]
+authorization: [CLI-ACCESS-001, CLI-SAFE-001]
+errors: [CLI-VAL-001.E2]

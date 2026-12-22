@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-SKILL-001
+domain: cli
+title: The skill command emits or installs the embedded agent instructions
+status: draft
+rev: 1
+statement: >-
+  The skill command prints the agent skill in the binary to standard output. With
+  --install, it writes the skill to the agent skill directory. It creates
+  directories as necessary and needs no package manager, script or network
+  access.
+terms: [Subcommand, Skill]
+invariants:
+  - id: CLI-SKILL-001.I1
+    text: The skill content is in the binary. tropis skill with no flag prints it unchanged.
+  - id: CLI-SKILL-001.I2
+    text: >-
+      tropis skill --install writes .claude/skills/tropis/SKILL.md relative to the
+      repository root, or relative to --path when given. It reports the written
+      path.
+  - id: CLI-SKILL-001.I3
+    text: >-
+      Installation needs no external tool, script or network access. It skips a
+      different file that exists unless --force is given.
+  - id: CLI-SKILL-001.I4
+    text: >-
+      The skill tells agents to read the inbox first and use describe and hash.
+      It tells agents to write normative text with ASD-STE100 concepts, add
+      verification tags and run check and verify. It tells agents never to run
+      validate, reject or serve, never to compute hashes and never to edit
+      mechanical fields.
+scenarios:
+  - id: CLI-SKILL-001.S1
+    given: The tropis binary on a machine with no network access.
+    when: A user runs tropis skill.
+    then: The command prints the full skill Markdown on standard output and exits 0.
+  - id: CLI-SKILL-001.S2
+    given: A repository with no tropis skill.
+    when: A user runs tropis skill --install.
+    then: The file .claude/skills/tropis/SKILL.md exists and the command reports its path.
+  - id: CLI-SKILL-001.S3
+    given: A skill file that exists with local changes.
+    when: tropis skill --install runs without --force.
+    then: The file that exists stays the same and the command reports that it skipped the file.
+  - id: CLI-SKILL-001.S4
+    given: A user installs to a custom directory.
+    when: The user runs tropis skill --install --path custom/skills.
+    then: The skill file is written under custom/skills/tropis/SKILL.md.
+  - id: CLI-SKILL-001.S5
+    given: An agent receives the installed skill.
+    when: The agent writes a new rule.
+    then: The agent uses the ASD-STE100 rules, reads hashes from tropis hash and never computes a hash.
+  - id: CLI-SKILL-001.S6
+    given: An agent receives the installed skill.
+    when: The agent considers a change to a validated document.
+    then: The skill tells the agent never to run tropis validate, tropis reject or tropis serve.
+errors:
+  - id: CLI-SKILL-001.E1
+    when: The destination directory cannot be created or written.
+    response: Exit code 1 with a diagnostic on standard error.
+  - id: CLI-SKILL-001.E2
+    when: A user gives an unknown flag.
+    response: Exit code 2 with usage details on standard error.
+links:
+  - { type: relates_to, target: CLI-INIT-001 }
+  - { type: relates_to, target: CLI-HASH-001 }
+  - { type: relates_to, target: CLI-INBOX-001 }
+  - { type: relates_to, target: REV-VAL-001 }
+  - { type: relates_to, target: ADR-0002 }
+  - { type: relates_to, target: MDL-TEXT-001 }

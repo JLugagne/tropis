@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Tropis Referential</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" id="skip-link" href="#main-content">Skip to main content</a>
+  <div class="layout">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-name">Tropis Referential</span>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="token-button" class="button button-quiet" aria-haspopup="dialog">
+          Review token: not set
+        </button>
+      </div>
+    </header>
+
+    <nav class="sidebar" aria-label="Main navigation">
+      <ul class="nav-list">
+        <li><a class="nav-link" href="#/overview" data-nav="overview">Overview</a></li>
+        <li><a class="nav-link" href="#/rules" data-nav="rules">Rules</a></li>
+        <li><a class="nav-link" href="#/ingresses" data-nav="ingresses">Ingress</a></li>
+        <li><a class="nav-link" href="#/inbox" data-nav="inbox">Inbox</a></li>
+        <li><a class="nav-link" href="#/decisions" data-nav="decisions">Decisions</a></li>
+        <li><a class="nav-link" href="#/files" data-nav="files">Files</a></li>
+        <li>
+          <a class="nav-link" href="#/verify" data-nav="verify">
+            Verification
+            <span id="nav-gap-count" class="nav-count" aria-label="Verification gaps">0</span>
+          </a>
+        </li>
+        <li><a class="nav-link" href="#/comments" data-nav="comments">Comments</a></li>
+      </ul>
+      <p class="sidebar-note">Local review interface. Reads the repository from the API on every view.</p>
+    </nav>
+
+    <main id="main-content" class="main" tabindex="-1">
+      <div id="app" class="app" role="region" aria-live="polite">
+        <p class="loading">Loading interface...</p>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <div id="term-tooltip" class="term-tooltip" role="tooltip" hidden></div>
+  <noscript>
+    <div class="noscript">JavaScript is required to use the specification interface.</div>
+  </noscript>
+</body>
+</html>

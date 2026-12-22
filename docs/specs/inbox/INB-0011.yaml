@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0011
+kind: missing_rule
+target: [WEB-SEC-001, WEB-SRV-001, WEB-API-001]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+severity: high
+title: Web mutations do not check Origin or Host and accept requests from other sites
+evidence:
+  - >-
+    WEB-SEC-001 checks paths, validation rights and concurrent writes. It has
+    no rule for the Host header or the Origin header.
+  - >-
+    A page in the browser can send a mutation to 127.0.0.1:8080. A hostile DNS
+    name can point to loopback.
+  - >-
+    INB-0004 covers only a non-loopback listen address. It does not cover a
+    loopback server that receives a request from a hostile page.
+options:
+  - id: A
+    text: >-
+      Check Host and Origin on each request. Accept only loopback host names
+      and same-origin mutations. Reject other requests with HTTP 403 and no
+      file change.
+    consequence: >-
+      The rule blocks cross-site writes and DNS attacks. Local tools that send
+      no Origin header need an allow rule for the CLI client.
+    recommended: true
+  - id: B
+    text: >-
+      Add a random session token. The server puts the token in the served page
+      and needs the token in a custom header on each mutation. Also check Host.
+    consequence: >-
+      A hostile site cannot read the token. The token adds state to the server
+      and a new failure mode for scripts.
+  - id: C
+    text: >-
+      Apply both: check Host and Origin and require a session token in a custom
+      header for mutations.
+    consequence: >-
+      Defense in depth. More implementation work and more tests are necessary.
+decision: A
+thread:
+  - by: human
+    at: "2026-12-21T22:46:00Z"
+    text: >-
+      Decision: option A. A request without an Origin header stays accepted.
+      The server always checks the Host header.
+  - by: human
+    at: "2026-12-21T22:46:30Z"
+    text: >-
+      Resolved: applied option A to WEB-SEC-001.
+resolution:
+  action: rule_updated
+  ref: WEB-SEC-001

@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=../schema/decision.json
+id: ADR-0001
+kind: adr
+title: YAML documents are the single source of truth
+status: proposed
+date: "2026-12-21"
+rev: 1
+context: >-
+  Specifications drift from code when humans edit Markdown pages by hand. Agents
+  also read rules quickly from terminals. The referential needs a format that
+  humans and agents can review in small units. The CLI must validate the format
+  mechanically.
+decision: >-
+  Store each rule, glossary, ingress point, inbox item, decision record and
+  comment as one YAML file. Always generate Markdown pages, index diagrams and
+  web views from these files. Never write a generated view back as source.
+consequences: >-
+  Review diffs are small and stay per document. JSON schemas and cross-document
+  checks become possible. Contributors edit YAML and not Markdown. Each
+  generated file must be regenerated and not patched.
+alternatives:
+  - option: One Markdown file per domain with embedded metadata
+    reason: Diffs are larger and the normative structure is hard to parse.
+  - option: A relational database as source of truth
+    reason: Review in pull requests is harder and the database adds an operational dependency.
+links:
+  - { type: relates_to, target: MDL-FILE-001 }
+  - { type: relates_to, target: ADR-0004 }
+  - { type: relates_to, target: REV-CMT-001 }

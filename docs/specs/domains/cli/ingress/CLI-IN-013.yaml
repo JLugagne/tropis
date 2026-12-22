@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schema/ingress.json
+id: CLI-IN-013
+kind: cli
+operation: tropis ack <id|unit> --file <path>
+actor: human
+rules: [CLI-ACK-001, CLI-SAFE-001, CLI-ACCESS-001, CLI-OUT-001]
+authorization: [CLI-ACCESS-001, CLI-SAFE-001]
+errors: [CLI-ACK-001.E1, CLI-ACK-001.E2]

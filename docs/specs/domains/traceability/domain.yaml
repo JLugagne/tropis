@@ -1,0 +1,7 @@
+domain: traceability
+prefix: TRC
+title: Code and test traceability
+description: >-
+  This domain covers verification tags in comment lines, coverage of rules and
+  units, hash freshness and the verify report.
+depends_on: [model]

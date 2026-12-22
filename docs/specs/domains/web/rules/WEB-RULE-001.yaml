@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: WEB-RULE-001
+domain: web
+title: The rule view shows normative content, glossary terms, verification and review actions
+status: draft
+rev: 1
+statement: >-
+  The Web UI lists rules by domain with filters. It shows each rule with its
+  statement, invariants, scenarios, errors, links, interaction diagram and
+  comments. The view shows glossary definitions on hover and the verification
+  state. A human can validate or reject the rule from the view.
+terms: [UI view, Review action, Term tooltip]
+invariants:
+  - id: WEB-RULE-001.I1
+    text: The rule detail shows each normative section, the linked documents, the comment thread and the verification status of the rule and its units.
+  - id: WEB-RULE-001.I2
+    text: The view marks glossary terms in the content. A hover or keyboard focus shows a term tooltip with the definition and exclusions.
+  - id: WEB-RULE-001.I3
+    text: >-
+      Validate and reject controls need human confirmation and send the
+      terminal review token. A reject control needs a non-empty reason before
+      it sends the request.
+  - id: WEB-RULE-001.I4
+    text: The status badge separates the states validated and fresh, validated and changed, draft and deprecated.
+scenarios:
+  - id: WEB-RULE-001.S1
+    verify: [test, e2e]
+    given: An active local server with rule MDL-ID-001.
+    when: A human opens the rule detail view.
+    then: The page shows the statement, invariants, scenarios, errors, links, comments and verification summary.
+  - id: WEB-RULE-001.S2
+    given: A draft rule on the screen.
+    when: The human confirms validate.
+    then: The API records human validation. The badge shows validated and fresh.
+  - id: WEB-RULE-001.S3
+    given: A rule on the screen.
+    when: The human rejects the rule with a written reason.
+    then: The rule becomes draft. The reason appears as an open comment and the badge changes.
+  - id: WEB-RULE-001.S4
+    given: A rule that uses the term Rule ID from its domain glossary.
+    when: The human hovers or focuses on the term.
+    then: A term tooltip shows the definition and exclusions.
+errors:
+  - id: WEB-RULE-001.E1
+    when: A human sends a reject action with no reason.
+    response: The form stops the request and shows a message that a reason is necessary.
+  - id: WEB-RULE-001.E2
+    when: The server refuses a review action.
+    response: The UI shows the error and keeps the status on the screen.
+links:
+  - { type: depends_on, target: MDL-VAL-001 }
+  - { type: depends_on, target: REV-CMT-002 }
+  - { type: depends_on, target: WEB-API-001 }
+  - { type: relates_to, target: WEB-CMT-001 }
+interaction: |
+  sequenceDiagram
+    Browser->>API: POST /api/rules/{id}/validate
+    API->>Model: validate(id)
+    Model-->>API: rule validated
+    API-->>Browser: updated rule JSON

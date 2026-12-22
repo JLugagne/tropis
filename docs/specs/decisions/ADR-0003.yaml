@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=../schema/decision.json
+id: ADR-0003
+kind: adr
+title: The scanner reads verification tags from comment lines without language parsers
+status: proposed
+date: "2026-12-21"
+rev: 1
+context: >-
+  The referential must connect rules to code and tests in Go first and in other
+  languages later. An AST integration for each language is expensive to build
+  and maintain. It also excludes languages without an integration.
+decision: >-
+  Find annotations with the form @kind(target, ...) only on lines that start
+  with a comment prefix. Use line-oriented regular expressions. Declare tag
+  kinds in the configuration. Record the file and line for each tag. Leave proof
+  of execution to the test runner and CI.
+consequences: >-
+  The scanner works for each language and is cheap to run. It proves that a tag
+  exists, not that a test passes. CI must run tests separately. The scanner
+  ignores comment prefixes outside the configured set.
+alternatives:
+  - option: Language-specific AST plugins
+    reason: The maintenance cost is high and support for a new language is slow.
+  - option: A traceability file that a human maintains
+    reason: It drifts from code and creates a second source of truth.
+links:
+  - { type: relates_to, target: TRC-TAG-001 }
+  - { type: relates_to, target: TRC-SCAN-001 }
+  - { type: relates_to, target: TRC-STALE-001 }

@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-INIT-001
+domain: cli
+title: The init command scaffolds a new tropis repository and keeps files that exist
+status: draft
+rev: 1
+statement: >-
+  The init command creates the configuration file, the tropis root with JSON
+  schemas and directory layout, and the agent skill in a target directory. It
+  skips each path that exists and reports what it did. It is idempotent.
+terms: [Command, Scaffold, Configuration file, Skeleton]
+invariants:
+  - id: CLI-INIT-001.I1
+    text: init creates the configuration file at the repository root. It creates the tropis root tree with schema, domains, decisions, inbox and comments directories.
+  - id: CLI-INIT-001.I2
+    text: init writes the embedded JSON schema files into the schema directory. It never overwrites a file that exists and reports each skipped path.
+  - id: CLI-INIT-001.I3
+    text: init installs the embedded agent skill at .claude/skills/tropis/SKILL.md when that file is absent.
+  - id: CLI-INIT-001.I4
+    text: init on an initialized repository makes no change and exits 0.
+scenarios:
+  - id: CLI-INIT-001.S1
+    given: An empty directory.
+    when: A human runs tropis init in it.
+    then: The configuration file, tropis root directories, JSON schemas and skill file exist. The command exits 0.
+  - id: CLI-INIT-001.S2
+    given: A repository with a customized rule.json schema.
+    when: tropis init runs again.
+    then: The customized schema stays the same and the report marks it as skipped.
+  - id: CLI-INIT-001.S3
+    given: An initialized repository.
+    when: tropis init runs again.
+    then: No file changes and the command exits 0.
+  - id: CLI-INIT-001.S4
+    given: A target path that is a regular file.
+    when: A human calls tropis init on that path.
+    then: The command exits 1 and creates no file.
+errors:
+  - id: CLI-INIT-001.E1
+    when: The target directory is not writable.
+    response: Exit code 1 with a diagnostic on standard error and a report of each path already created.
+  - id: CLI-INIT-001.E2
+    when: The target path is a file and not a directory.
+    response: Exit code 1 with a diagnostic and no filesystem change.
+links:
+  - { type: relates_to, target: CLI-SKILL-001 }
+  - { type: relates_to, target: MDL-FILE-001 }
+  - { type: relates_to, target: CLI-OUT-001 }

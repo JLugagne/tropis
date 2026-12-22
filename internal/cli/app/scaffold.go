@@ -1,0 +1,151 @@
+package app
+
+import (
+	"context"
+	"path"
+	"path/filepath"
+	"sort"
+
+	"github.com/JLugagne/tropis/internal/cli/domain"
+)
+
+const defaultConfigYAML = `root: docs/specs
+tags:
+  - implements
+  - test
+  - integration
+  - e2e
+  - contract
+defaults:
+  verify:
+    - test
+    - integration
+  verify_mode: any
+  rule_implementation: true
+scan:
+  exclude:
+    - .git
+    - node_modules
+    - vendor
+    - dist
+    - build
+    - docs/specs
+`
+
+// Init scaffolds a new specification repository in in.Dir. It skips each path
+// that exists and reports what it created and what it skipped.
+func (a *App) Init(ctx context.Context, in domain.InitInput) (*domain.InitReport, error) {
+	dir := in.Dir
+	if dir == "" {
+		dir = "."
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	exists, err := a.fs.Exists(abs)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		isFile, err := a.fs.IsFile(abs)
+		if err != nil {
+			return nil, err
+		}
+		if isFile {
+			return nil, domain.Wrap(domain.ErrUsage, "INIT_TARGET_FILE", "init target is a file, not a directory")
+		}
+	} else if err := a.fs.EnsureDir(abs); err != nil {
+		return nil, err
+	}
+
+	report := &domain.InitReport{Root: abs}
+	type entry struct {
+		rel  string
+		data []byte
+		dir  bool
+	}
+	var entries []entry
+	entries = append(entries, entry{rel: ".tropis.yaml", data: []byte(defaultConfigYAML)})
+	for _, d := range []string{
+		"docs/specs",
+		"docs/specs/schema",
+		"docs/specs/domains",
+		"docs/specs/decisions",
+		"docs/specs/inbox",
+		"docs/specs/comments",
+	} {
+		entries = append(entries, entry{rel: d, dir: true})
+	}
+	names := make([]string, 0, len(a.assets.Schemas))
+	for name := range a.assets.Schemas {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		entries = append(entries, entry{rel: path.Join("docs/specs/schema", name), data: a.assets.Schemas[name]})
+	}
+	if len(a.assets.Skill) > 0 {
+		entries = append(entries, entry{rel: ".claude/skills/tropis/SKILL.md", data: a.assets.Skill})
+	}
+
+	for _, e := range entries {
+		target := filepath.Join(abs, filepath.FromSlash(e.rel))
+		if e.dir {
+			if exists, err := a.fs.Exists(target); err != nil {
+				return report, err
+			} else if exists {
+				report.Skipped = append(report.Skipped, e.rel+"/")
+				continue
+			}
+			if err := a.fs.EnsureDir(target); err != nil {
+				return report, err
+			}
+			report.Created = append(report.Created, e.rel+"/")
+			continue
+		}
+		written, err := a.fs.WriteFileIfAbsent(target, e.data)
+		if err != nil {
+			return report, err
+		}
+		if written {
+			report.Created = append(report.Created, e.rel)
+		} else {
+			report.Skipped = append(report.Skipped, e.rel)
+		}
+	}
+	return report, nil
+}
+
+// SkillText returns the embedded agent skill unchanged.
+func (a *App) SkillText(_ context.Context) string {
+	return string(a.assets.Skill)
+}
+
+// InstallSkill writes the embedded agent skill under the target directory.
+func (a *App) InstallSkill(_ context.Context, in domain.InstallSkillInput) (*domain.SkillReport, error) {
+	base := in.Path
+	if base == "" {
+		base = filepath.Join(a.repoRoot, ".claude", "skills")
+	} else if !filepath.IsAbs(base) {
+		base = filepath.Join(a.repoRoot, base)
+	}
+	dest := filepath.Join(base, "tropis", "SKILL.md")
+	report := &domain.SkillReport{Path: dest}
+	exists, err := a.fs.Exists(dest)
+	if err != nil {
+		return nil, err
+	}
+	if exists && !in.Force {
+		report.Skipped = true
+		return report, nil
+	}
+	if err := a.fs.EnsureDir(filepath.Dir(dest)); err != nil {
+		return nil, err
+	}
+	if err := a.fs.WriteFile(dest, a.assets.Skill); err != nil {
+		return nil, err
+	}
+	report.Written = true
+	return report, nil
+}

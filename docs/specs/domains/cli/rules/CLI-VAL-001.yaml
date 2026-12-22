@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-VAL-001
+domain: cli
+title: The validate and reject commands record human review decisions
+status: draft
+rev: 1
+statement: >-
+  The validate and reject commands record human review decisions for rules and
+  decision records. They write status, validated_hash, glossary_hash, revision
+  and rejection comments through the model rules. They never accept a hash from
+  the caller.
+terms: [Subcommand, Human gate]
+invariants:
+  - id: CLI-VAL-001.I1
+    text: >-
+      validate accepts a rule or decision record identifier. It writes status,
+      validated_hash, revision and, for a rule, glossary_hash as the model
+      rules specify. It makes no change when the content is the same.
+  - id: CLI-VAL-001.I2
+    text: >-
+      reject needs a non-empty --reason. It creates an open human comment with
+      the reason and removes validated_hash and glossary_hash. It applies the
+      status for the document type.
+  - id: CLI-VAL-001.I3
+    text: >-
+      Both commands are human acts. Agent permissions and the agent skill deny
+      them as REV-VAL-001 specifies. An unknown identifier or an absent reason
+      fails and changes no file.
+scenarios:
+  - id: CLI-VAL-001.S1
+    given: A draft rule.
+    when: A human runs tropis validate with its identifier.
+    then: >-
+      The rule becomes validated with validated_hash equal to its current
+      semantic hash and glossary_hash equal to its current glossary hash.
+  - id: CLI-VAL-001.S2
+    given: A proposed decision record.
+    when: A human runs tropis validate with its identifier.
+    then: The record becomes accepted with validated_hash equal to its current semantic hash.
+  - id: CLI-VAL-001.S3
+    given: A rule that a human reviewed.
+    when: The human runs tropis reject with --reason.
+    then: >-
+      The rule becomes draft. validated_hash and glossary_hash are removed and
+      an open human comment contains the reason.
+  - id: CLI-VAL-001.S4
+    given: A human runs tropis reject without --reason.
+    when: The command parses arguments.
+    then: It exits with code 2 and makes no change.
+errors:
+  - id: CLI-VAL-001.E1
+    when: The --reason flag is absent or empty on reject.
+    response: Exit code 2 with a usage diagnostic and no file change.
+  - id: CLI-VAL-001.E2
+    when: The identifier does not exist.
+    response: Exit code 1 with a diagnostic and no file change.
+links:
+  - { type: depends_on, target: MDL-VAL-001 }
+  - { type: depends_on, target: MDL-HASH-004 }
+  - { type: depends_on, target: REV-CMT-002 }
+  - { type: depends_on, target: REV-ADR-002 }
+  - { type: depends_on, target: REV-VAL-001 }
+  - { type: depends_on, target: CLI-OUT-001 }

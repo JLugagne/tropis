@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-HASH-003
+domain: model
+title: A stale validated hash reopens a rule for review
+status: draft
+rev: 1
+statement: >-
+  A rule is valid only while validated_hash equals its semantic hash and
+  glossary_hash equals its current glossary hash. After a normative change to a
+  validated rule, `PUT /api/files` or `tropis sync` sets the status to draft and
+  opens a change_request inbox item. Human validation writes the new
+  validated_hash and glossary_hash and increments rev only after a hash change.
+terms: [Semantic hash, Rule status, Human validation, Mechanical field, Glossary hash]
+invariants:
+  - id: MDL-HASH-003.I1
+    text: >-
+      A rule is fresh only when validated_hash equals its semantic hash and
+      glossary_hash equals its current glossary hash.
+  - id: MDL-HASH-003.I2
+    text: >-
+      A validated rule is stale when its semantic hash differs from
+      validated_hash. `PUT /api/files` on save or `tropis sync` on external edits
+      sets status to draft and opens a change_request inbox item.
+  - id: MDL-HASH-003.I3
+    text: >-
+      Human validation writes the semantic hash to validated_hash and the
+      current glossary hash to glossary_hash. It increments rev only when the
+      old validated hash or the old glossary hash was different.
+scenarios:
+  - id: MDL-HASH-003.S1
+    given: A validated rule has no content change.
+    when: check runs.
+    then: The validation state is fresh. The tool opens no review.
+  - id: MDL-HASH-003.S2
+    given: A human edits the statement of a validated rule in an external editor.
+    when: tropis sync runs.
+    then: The status becomes draft. An open change_request inbox item targets the rule.
+  - id: MDL-HASH-003.S3
+    given: A draft rule has a previous validated revision.
+    when: A human runs tropis validate on the rule.
+    then: >-
+      validated_hash becomes the current semantic hash and glossary_hash becomes
+      the current glossary hash. rev increases. The status becomes validated.
+  - id: MDL-HASH-003.S4
+    given: A validated rule has a title or comment change only.
+    when: check runs.
+    then: The semantic hash and glossary hash still match. The status stays validated.
+errors:
+  - id: MDL-HASH-003.E1
+    when: A validated rule has no validated_hash or no glossary_hash.
+    response: check fails and identifies the absent field.
+links:
+  - { type: depends_on, target: MDL-HASH-001 }
+  - { type: depends_on, target: MDL-HASH-004 }
+  - { type: relates_to, target: MDL-VAL-001 }
+  - { type: relates_to, target: CLI-SYNC-001 }
+  - { type: relates_to, target: REV-INB-001 }

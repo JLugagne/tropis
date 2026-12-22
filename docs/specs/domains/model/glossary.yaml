@@ -1,0 +1,70 @@
+domain: model
+terms:
+  - term: Rule
+    definition: >-
+      A normative statement that tells what the system must do. The referential
+      stores each rule as one YAML document with a stable identifier.
+    not: [Requirement document, Ticket]
+  - term: Domain
+    definition: >-
+      A bounded context that owns its glossary, rules and ingress points. Each
+      domain declares its dependencies on other domains.
+  - term: Rule ID
+    definition: >-
+      A stable identifier for a rule. The form is PREFIX-AREA-NNN. The
+      referential assigns a rule ID one time and never reuses it.
+    not: [Sequence number]
+  - term: Glossary term
+    definition: >-
+      A named concept with one definition in a domain glossary. A glossary term
+      can also give explicit exclusions.
+  - term: Semantic hash
+    definition: >-
+      Eight lowercase hexadecimal characters of the SHA-256 digest of the
+      canonical JSON for the normative content of a document. Only the CLI
+      computes a semantic hash.
+  - term: Glossary hash
+    definition: >-
+      Eight lowercase hexadecimal characters of the SHA-256 digest of canonical
+      JSON for the definitions and exclusions of the glossary terms that a rule
+      lists. A glossary hash is separate from the semantic hash.
+  - term: Unit hash
+    definition: >-
+      The semantic hash of one invariant, scenario or error case. A unit hash
+      limits a staleness check to that unit.
+  - term: Invariant
+    definition: >-
+      A property that must always be correct for a rule. The identifier is the
+      rule ID followed by an I-number.
+  - term: Scenario
+    definition: >-
+      A given-when-then behavior of a rule. The identifier is the rule ID
+      followed by an S-number.
+  - term: Error case
+    definition: >-
+      A failure condition and the response that the system must give. The
+      identifier is the rule ID followed by an E-number.
+  - term: Mechanical field
+    definition: >-
+      A field that the CLI writes, such as an identifier, revision, hash or
+      timestamp. A human or an agent never edits a mechanical field by hand.
+  - term: Human validation
+    definition: >-
+      An explicit decision by a human reviewer. The reviewer accepts the
+      current semantic hash and glossary hash of a document as authoritative.
+  - term: Rule status
+    definition: >-
+      The review state of a rule: draft, validated or deprecated.
+  - term: Link
+    definition: >-
+      A typed reference from one document to another document. The types are
+      depends_on, relates_to, refines, supersedes, contradicts and implements.
+  - term: Normative text
+    definition: >-
+      Text in a specification document that states behavior, requirements or
+      decisions.
+  - term: Ingress point
+    definition: >-
+      An external entry point of a domain, such as an HTTP route, event, CLI
+      command or webhook. Each ingress point lists its rules and authorization
+      rules.

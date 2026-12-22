@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0004
+kind: question
+target: [WEB-SRV-001, WEB-SEC-001]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+title: Does the web server need authentication beyond a loopback address?
+decision: No authentication on loopback; require --token and Bearer auth on mutations for non-loopback addresses.
+thread:
+  - by: agent
+    at: "2026-12-21T10:14:00Z"
+    text: >-
+      The draft binds the local server to 127.0.0.1 by default. A non-loopback
+      address writes a message in the log. The server has no login and no token.
+      Must a mutation need a token or a confirmation when the address is not
+      loopback?
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: >-
+      Keep loopback without authentication. Require --token at start and a
+      Bearer token on each mutation when --addr is not loopback. Also require
+      Content-Type application/json on JSON mutations.
+resolution:
+  action: rule_updated
+  ref: WEB-SEC-001

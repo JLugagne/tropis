@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-HASH-004
+domain: model
+title: Glossary hash detects definition changes without a semantic hash change
+status: draft
+rev: 1
+statement: >-
+  A validated rule has a glossary_hash in its validation state. The glossary hash
+  is eight lowercase hexadecimal characters from the first eight characters of
+  the SHA-256 digest of canonical JSON. The input contains the term, definition
+  and sorted `not` exclusions of each glossary term in the rule terms list. The
+  glossary hash is not part of the semantic hash. Only the CLI computes it.
+terms: [Rule, Glossary term, Glossary hash, Semantic hash, Mechanical field]
+invariants:
+  - id: MDL-HASH-004.I1
+    text: >-
+      The canonical glossary input is a list with one entry for each term in the
+      rule terms list. Each entry has term, definition and, when non-empty, a
+      sorted `not` list. Entries are sorted by term and use MDL-HASH-001
+      normalization. An empty or absent terms list hashes `[]`.
+  - id: MDL-HASH-004.I2
+    text: >-
+      A glossary hash has eight lowercase hexadecimal characters. It uses the
+      same SHA-256 canonical JSON algorithm as the semantic hash.
+  - id: MDL-HASH-004.I3
+    text: >-
+      glossary_hash is a mechanical field. Human validation writes it with
+      validated_hash. A semantic hash does not contain glossary_hash or term
+      definitions.
+  - id: MDL-HASH-004.I4
+    text: >-
+      A validated rule is glossary-fresh only when glossary_hash equals its
+      current glossary hash. A change to a definition or `not` exclusion list
+      for a listed term changes the glossary hash.
+scenarios:
+  - id: MDL-HASH-004.S1
+    given: A validated rule lists Member in terms. A human edits only the Member definition.
+    when: tropis sync runs.
+    then: >-
+      The rule status becomes draft and a change_request inbox item targets the
+      rule. The semantic hash, validated_hash and tag hashes stay the same.
+  - id: MDL-HASH-004.S2
+    given: A draft rule has a changed glossary hash.
+    when: A human runs tropis validate on the rule.
+    then: >-
+      glossary_hash becomes the current glossary hash. validated_hash stays the
+      semantic hash. rev increases if the old glossary hash was different.
+  - id: MDL-HASH-004.S3
+    given: A validated rule lists Member. A human edits the Visitor definition.
+    when: tropis sync runs.
+    then: The rule glossary_hash stays the same and the rule stays validated.
+  - id: MDL-HASH-004.S4
+    given: "A validated rule lists Member with `not: [Visitor]`. A human removes Visitor from `not`."
+    when: tropis sync runs.
+    then: >-
+      The glossary hash changes and the rule status becomes draft. The semantic
+      hash and tag hashes stay the same.
+errors:
+  - id: MDL-HASH-004.E1
+    when: A validated rule has no glossary_hash.
+    response: check fails and names the rule and the absent glossary hash.
+links:
+  - { type: depends_on, target: MDL-HASH-001 }
+  - { type: depends_on, target: MDL-TERM-001 }
+  - { type: relates_to, target: MDL-HASH-003 }
+  - { type: relates_to, target: CLI-SYNC-001 }
+  - { type: relates_to, target: CLI-VAL-001 }

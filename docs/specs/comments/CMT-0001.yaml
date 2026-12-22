@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=../schema/comment.json
+id: CMT-0001
+target: MDL-HASH-001
+author: agent
+at: "2026-12-21T10:24:00Z"
+text: >-
+  Early examples used six hexadecimal characters, but the draft gives eight.
+  Confirm the length before this rule receives validation.
+status: resolved
+replies:
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: Confirmed eight lowercase hexadecimal characters in INB-0006 and INB-0013.

@@ -1,0 +1,57 @@
+domain: cli
+terms:
+  - term: Command
+    definition: The tropis executable that a user or an automation starts from a terminal.
+  - term: Subcommand
+    definition: >-
+      A named operation of the tropis command. Examples are init, describe, check,
+      ready, verify, hash, validate, reject, ack, sync, comment, serve and
+      skill.
+  - term: Compact JSON
+    definition: >-
+      Machine-readable JSON on one line. Compact JSON goes to standard output,
+      uses stable field names and has no decorative text.
+  - term: Report format
+    definition: The output format of a command. The default is compact JSON, and --format md selects Markdown.
+  - term: Exit code
+    definition: >-
+      The numeric process status. Zero is success, one is a failed check, gate
+      or operation, and two is bad usage.
+  - term: Output stream
+    definition: >-
+      Standard output for results and standard error for diagnostics. Each
+      diagnostic is on one line.
+  - term: Scaffold
+    definition: >-
+      The initial directory tree and configuration that init creates. init never
+      overwrites a file that exists.
+  - term: Configuration file
+    definition: >-
+      The .tropis.yaml file at the repository root. It gives the tropis root, tag
+      kinds, verification defaults and scanner exclusions.
+  - term: Skeleton
+    definition: >-
+      A draft document that the new command creates. A skeleton agrees with the
+      JSON schema for its document type.
+  - term: Identifier
+    definition: >-
+      A stable document identifier that the CLI assigns, such as a rule ID,
+      ingress ID, decision ID or inbox ID.
+  - term: Skill
+    definition: >-
+      A self-contained instruction file for a coding agent. The binary embeds
+      the skill, and the skill command prints or installs it.
+  - term: Acknowledgment
+    definition: >-
+      A reviewed change of a stale verification tag hash by the ack command.
+      ack does not change the code around the tag.
+  - term: Human gate
+    definition: >-
+      The rule that only a human can validate or reject a document. Agents
+      cannot validate or reject a document.
+  - term: Repository root
+    definition: The directory that contains the configuration file, the code and the tropis directory.
+  - term: Tropis root
+    definition: >-
+      The directory that contains schema, domains, decisions, inbox and
+      comments. The configuration file sets it with root.

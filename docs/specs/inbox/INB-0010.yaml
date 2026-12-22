@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0010
+kind: missing_rule
+target: [CLI-VAL-001, MDL-VAL-001, CLI-ACCESS-001]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+severity: critical
+title: An agent with write access can run validate in place of a human
+evidence:
+  - >-
+    CLI-VAL-001.I3 says both commands are human acts, but the CLI uses the
+    filesystem permissions of the user that runs it.
+  - >-
+    MDL-VAL-001 says a human performs validation with the CLI or Web UI.
+    No permission rule or CI check blocks an agent from the command.
+  - >-
+    The project has no CODEOWNERS rule or CI check for changes to
+    validated_hash or status.
+options:
+  - id: A
+    text: >-
+      Add a permission guard and a CI guard. Agents never run `tropis validate`
+      or `tropis reject`; the agent skill and permissions deny both commands. CI
+      requires a human code owner approval when a change touches
+      `validated_hash` or a validated status.
+    consequence: >-
+      The project keeps the CLI simple. The rule is enforceable in agent
+      configuration and in branch protection.
+    recommended: true
+  - id: B
+    text: >-
+      Add an interactive local confirmation to `validate` and `reject`. The
+      command asks for a human phrase or a local secret before it writes.
+    consequence: >-
+      An agent with terminal access can still supply the confirmation. The
+      protection depends on how the agent calls the CLI.
+  - id: C
+    text: >-
+      Split the API. `validate` and `reject` work only through an interactive
+      terminal or the Web UI. The CLI has a separate read-only mode for
+      agents in the configuration.
+    consequence: >-
+      Agents cannot call the commands by accident. The protection depends on
+      the host, not on the CLI alone.
+decision: A
+thread:
+  - by: human
+    at: "2026-12-21T22:46:00Z"
+    text: >-
+      Decision: option A. Add the deny rule in agent permissions and the CI
+      guard. The CI guard needs a separate account for the agent. With one
+      shared account, the permission denial is a guardrail and is not a
+      guarantee.
+  - by: human
+    at: "2026-12-21T22:46:30Z"
+    text: >-
+      Resolved: added REV-VAL-001 and updated CLI-VAL-001 and CLI-SKILL-001.
+resolution:
+  action: new_rule
+  ref: REV-VAL-001

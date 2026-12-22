@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-DOM-001
+domain: model
+title: Each document belongs to one domain and cross-domain flows are explicit
+status: draft
+rev: 1
+statement: >-
+  Each rule belongs to one domain only. The domain field and the directory of
+  the rule give this domain. An exchange between domains has an explicit
+  interaction diagram and a declared domain dependency.
+terms: [Domain, Rule, Link]
+invariants:
+  - id: MDL-DOM-001.I1
+    text: The domain field of a rule is the name of its domain directory.
+  - id: MDL-DOM-001.I2
+    text: >-
+      A domain depends only on domains in its domain.yaml depends_on list. This
+      constraint applies to depends_on links and ingress rule references, not
+      to relates_to links.
+scenarios:
+  - id: MDL-DOM-001.S1
+    given: A rule has domain sharing.
+    when: check reads the referential.
+    then: The rule is in domains/sharing/rules. The rule prefix is the sharing domain prefix.
+  - id: MDL-DOM-001.S2
+    given: Sharing calls Access in one flow.
+    when: An author documents the flow.
+    then: The rule has an interaction diagram. The diagram names both domains and the error branches.
+errors:
+  - id: MDL-DOM-001.E1
+    when: The domain field does not match the directory, or the rule prefix is not the domain prefix.
+    response: check fails. The error names the rule and the expected domain.
+  - id: MDL-DOM-001.E2
+    when: A domain depends on a domain that does not exist.
+    response: check fails. The error names the unknown dependency.
+links:
+  - { type: depends_on, target: MDL-ID-001 }
+  - { type: relates_to, target: MDL-TERM-001 }

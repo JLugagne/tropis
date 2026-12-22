@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: REV-INB-002
+domain: review
+title: Blocking inbox items prevent implementation work on their targets
+status: draft
+rev: 1
+statement: >-
+  A blocking inbox item that is open or answered blocks each document in its
+  target list. Agents must not implement those documents. A rule that depends
+  on a blocked rule is also blocked. The ready command reports the affected
+  rules until a human resolves the item or closes it as wontfix.
+terms: [Blocking item, Inbox item, Resolution]
+invariants:
+  - id: REV-INB-002.I1
+    text: An inbox item with blocking true and status open or answered blocks each document in its target list.
+  - id: REV-INB-002.I2
+    text: >-
+      A repository-level ready with no identifier fails while an open or
+      answered blocking item exists. `ready <id>` fails when a blocking item
+      targets the rule or a rule that it depends on.
+  - id: REV-INB-002.I3
+    text: Resolved and wontfix items release their targets.
+scenarios:
+  - id: REV-INB-002.S1
+    given: An open blocking inbox item targets a rule.
+    when: An agent starts work on that rule.
+    then: The agent stops and asks the human. The agent does not implement the rule and does not guess.
+  - id: REV-INB-002.S2
+    given: A blocking inbox item has a resolution.
+    when: ready runs.
+    then: The item no longer blocks readiness.
+  - id: REV-INB-002.S3
+    given: A non-blocking question is open.
+    when: ready runs.
+    then: The question alone does not block readiness.
+  - id: REV-INB-002.S4
+    given: A blocking item targets rule B. Rule A has a depends_on link to B.
+    when: tropis ready A runs.
+    then: ready exits 1 and lists the item and rule B.
+errors:
+  - id: REV-INB-002.E1
+    when: ready runs while an open or answered blocking item is in scope.
+    response: ready fails. It lists the item identifier and its targets.
+links:
+  - { type: depends_on, target: MDL-LINK-001 }
+  - { type: depends_on, target: REV-INB-001 }
+  - { type: relates_to, target: REV-INB-003 }
+  - { type: relates_to, target: CLI-RDY-001 }
+  - { type: relates_to, target: WEB-INB-001 }

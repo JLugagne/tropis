@@ -1,0 +1,58 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0009
+kind: contradiction
+target: [CLI-RDY-001, TRC-COV-001, TRC-COV-002]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+severity: critical
+title: ready fails before code exists and one draft rule blocks the whole repository
+evidence:
+  - >-
+    CLI-RDY-001.I3 needs a verification report with no STALE, MISSING, UNKNOWN
+    or malformed tag.
+  - >-
+    TRC-COV-001.I1 needs an implementation tag for each validated rule.
+    Before code exists, verify reports MISSING for each validated rule.
+  - >-
+    CLI-RDY-001.I1 needs each non-deprecated rule validated, so one draft rule
+    blocks every other rule.
+options:
+  - id: A
+    text: >-
+      Split the gates. `ready [<id>]` checks one document or the repository for
+      tropis readiness only: status, fresh hash, blocking inbox items and
+      decision records. `verify` checks code and test tags.
+    consequence: >-
+      A rule can be ready before code exists. The repository gate runs `ready`
+      and `verify` as two separate checks.
+    recommended: true
+  - id: B
+    text: >-
+      Add `--tropis` to `ready`. Without the flag, `ready` still runs the
+      verification report; with the flag, it skips code and test coverage.
+    consequence: >-
+      The default gate still fails before code exists. The caller must know
+      the flag.
+  - id: C
+    text: >-
+      Keep `ready` global and move the code and test requirements out of
+      `ready`. Only `verify` reports MISSING, STALE and orphan tags.
+    consequence: >-
+      `ready` can pass while the code has no implementation tags. CI must run
+      `verify` separately.
+decision: A
+thread:
+  - by: human
+    at: "2026-12-21T22:46:00Z"
+    text: >-
+      Decision: option A. `ready <id>` checks the named rule and each rule that
+      it reaches through `depends_on` links.
+  - by: human
+    at: "2026-12-21T22:46:30Z"
+    text: >-
+      Resolved: applied option A to CLI-RDY-001 and REV-INB-002.
+resolution:
+  action: rule_updated
+  ref: CLI-RDY-001

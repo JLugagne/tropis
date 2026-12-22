@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tropis.local/schema/decision.json",
+  "title": "Architecture or technical decision record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "kind", "title", "status", "context", "decision", "consequences"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(ADR|TDR)-[0-9]{4}$"
+    },
+    "kind": {
+      "enum": ["adr", "tdr"]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": ["draft", "proposed", "accepted", "rejected", "superseded"]
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "rev": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "validated_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}$"
+    },
+    "context": {
+      "type": "string",
+      "minLength": 1
+    },
+    "decision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "consequences": {
+      "type": "string",
+      "minLength": 1
+    },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/alternative"
+      }
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link"
+      }
+    },
+    "supersedes": {
+      "type": "string",
+      "pattern": "^(ADR|TDR)-[0-9]{4}$"
+    }
+  },
+  "$defs": {
+    "alternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["option", "reason"],
+      "properties": {
+        "option": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "target"],
+      "properties": {
+        "type": {
+          "enum": [
+            "depends_on",
+            "relates_to",
+            "refines",
+            "supersedes",
+            "contradicts",
+            "implements"
+          ]
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[0-9]{3,}$"
+        }
+      }
+    }
+  }
+}

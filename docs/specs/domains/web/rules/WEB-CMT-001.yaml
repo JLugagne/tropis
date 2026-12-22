@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: WEB-CMT-001
+domain: web
+title: Each document and file view includes a comment thread
+status: draft
+rev: 1
+statement: >-
+  Rule, ingress point, inbox item, decision record and tropis file views show the
+  comment thread for their target. A human can add a comment, reply to a thread
+  or resolve it. A change appears after the tool stores it.
+terms: [Comment thread, UI view, Mutation]
+invariants:
+  - id: WEB-CMT-001.I1
+    text: Each document and file detail view has the comment thread for its comment target and a form to add a comment.
+  - id: WEB-CMT-001.I2
+    text: The UI records comments and replies from the browser with author human. Agents that use the API or CLI record author agent.
+  - id: WEB-CMT-001.I3
+    text: The UI adds to threads and never rewrites them. Open and resolved comments stay visible with their status.
+scenarios:
+  - id: WEB-CMT-001.S1
+    given: A rule detail view.
+    when: The human writes a comment and submits it.
+    then: An open comment has the rule identifier as target and appears in the thread.
+  - id: WEB-CMT-001.S2
+    given: An open comment in a thread.
+    when: The human submits a reply.
+    then: The reply is appended and shown below the comment.
+  - id: WEB-CMT-001.S3
+    given: An open comment in a thread.
+    when: The human resolves the comment.
+    then: The comment status becomes resolved. The display changes and keeps the text.
+  - id: WEB-CMT-001.S4
+    given: A decision record detail view.
+    when: The human adds a comment on the record.
+    then: The comment targets the decision record identifier and appears in that view.
+errors:
+  - id: WEB-CMT-001.E1
+    when: A human submits a comment with empty text.
+    response: The form stops submission and shows a message that text is required.
+  - id: WEB-CMT-001.E2
+    when: The server refuses a comment or reply mutation.
+    response: The UI shows the error and keeps the thread the same.
+links:
+  - { type: relates_to, target: REV-CMT-001 }
+  - { type: relates_to, target: REV-CMT-002 }
+  - { type: relates_to, target: WEB-API-001 }

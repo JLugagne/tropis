@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-ACK-001
+domain: cli
+title: The ack command rewrites stale tag hashes after review
+status: draft
+rev: 1
+statement: >-
+  The ack command takes a document identifier or a unit identifier and a file
+  path. It rewrites each stale hash suffix of a verification tag for that
+  target in that file. The new hash is the current hash that the CLI computes.
+  The command preserves each other character of the file.
+terms: [Subcommand, Acknowledgment]
+invariants:
+  - id: CLI-ACK-001.I1
+    text: >-
+      ack accepts a document identifier for the document and its units in the
+      file. It also accepts an exact unit identifier such as SHR-ACL-012.S1 for
+      that unit only. Tag kinds, identifiers, order, format and code around the
+      tag stay the same.
+  - id: CLI-ACK-001.I2
+    text: Replacement hashes come from the CLI hash implementation. The command accepts no hash from the caller.
+  - id: CLI-ACK-001.I3
+    text: >-
+      ack needs --file inside the repository root and reports each rewritten tag
+      with its line. Fresh tags and tags without a hash stay the same.
+  - id: CLI-ACK-001.I4
+    text: ack never changes validated_hash, rev or status.
+scenarios:
+  - id: CLI-ACK-001.S1
+    given: A Go file with stale @test tags for scenarios S1 and S2 of a rule.
+    when: A human runs tropis ack ID.S1 --file service_test.go.
+    then: >-
+      Only the S1 hash suffix becomes the current unit hash. The S2 tag and
+      each other character stay the same.
+  - id: CLI-ACK-001.S2
+    given: A tag on the same rule without a hash suffix.
+    when: ack runs.
+    then: The tag stays the same.
+  - id: CLI-ACK-001.S3
+    given: A tag whose hash is current.
+    when: ack runs.
+    then: The tag stays the same and the command reports that all tags are current.
+  - id: CLI-ACK-001.S4
+    given: A file path outside the repository root.
+    when: ack runs.
+    then: The command exits 1 and makes no change.
+errors:
+  - id: CLI-ACK-001.E1
+    when: The --file flag is absent.
+    response: Exit code 2 with usage details on standard error.
+  - id: CLI-ACK-001.E2
+    when: The file path leaves the repository root or the scanner cannot read the file.
+    response: Exit code 1 with a diagnostic and no file change.
+links:
+  - { type: depends_on, target: TRC-STALE-001 }
+  - { type: depends_on, target: MDL-HASH-002 }
+  - { type: depends_on, target: CLI-HASH-001 }

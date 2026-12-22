@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tropis.local/schema/comment.json",
+  "title": "Document or file comment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "target", "author", "at", "text", "status"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^CMT-[0-9]{4}$"
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "author": {
+      "enum": ["human", "agent"]
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": ["open", "resolved"]
+    },
+    "replies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reply"
+      }
+    }
+  },
+  "$defs": {
+    "reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["by", "at", "text"],
+      "properties": {
+        "by": {
+          "enum": ["human", "agent"]
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

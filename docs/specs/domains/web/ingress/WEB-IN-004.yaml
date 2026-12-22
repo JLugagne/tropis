@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schema/ingress.json
+id: WEB-IN-004
+kind: http
+operation: POST /api/inbox, POST /api/inbox/{id}/reply, POST /api/inbox/{id}/resolve, POST /api/inbox/{id}/wontfix
+actor: human in browser or HTTP client
+rules: [WEB-API-001, WEB-INB-001, WEB-SEC-001, REV-INB-001, REV-INB-004]
+authorization: [WEB-SEC-001]
+errors: [WEB-API-001.E2, WEB-INB-001.E1, REV-INB-004.E2, WEB-SEC-001.E3, WEB-SEC-001.E4]

@@ -1,0 +1,50 @@
+domain: web
+terms:
+  - term: Web UI
+    definition: The single-page browser interface. The local server serves it from assets in the binary.
+  - term: Local server
+    definition: >-
+      The HTTP process that the serve command starts. It binds to a configured
+      address and reads the repository on demand.
+  - term: API endpoint
+    definition: >-
+      A JSON HTTP route under /api. The Web UI and other clients use it to read
+      or change tropis documents.
+  - term: Mutation
+    definition: >-
+      An HTTP request that creates or changes a file in the repository. A read
+      operation is not a mutation.
+  - term: Embedded asset
+    definition: >-
+      An HTML, CSS or JavaScript file in the binary. The local server serves the
+      asset without a build step.
+  - term: UI view
+    definition: >-
+      A screen of the Web UI that a user can open, such as the overview, rules,
+      inbox, decisions, files or verification view.
+  - term: Review action
+    definition: >-
+      A control in the Web UI that validates, rejects, resolves or comments on
+      a document. The control uses an API endpoint.
+  - term: Term tooltip
+    definition: >-
+      A panel that shows the glossary definition and exclusions for a term in
+      the displayed document. The panel opens on hover or keyboard focus.
+  - term: File browser
+    definition: >-
+      The UI view that lists files in the tropis root and shows their content. It
+      also saves edits after validation.
+  - term: Verification view
+    definition: >-
+      The UI view that shows the verification report with coverage, freshness
+      and orphan results.
+  - term: Comment thread
+    definition: The list of comments and replies for the document or file on the screen.
+  - term: Path confinement
+    definition: >-
+      The enforcement that each file access or change through the server
+      resolves inside the configured repository root and tropis root.
+  - term: Decision record
+    definition: An ADR or TDR document.
+  - term: Inbox item
+    definition: A review inbox entry. The inbox view displays and handles it.

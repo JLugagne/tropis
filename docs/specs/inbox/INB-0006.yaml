@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0006
+kind: question
+target: [MDL-HASH-001]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+title: Confirm eight hexadecimal characters and SHA-256 over canonical JSON
+decision: Confirmed 8 lowercase hex characters of SHA-256 over RFC 8259 canonical JSON without HTML escape sequences.
+thread:
+  - by: agent
+    at: "2026-12-21T10:22:00Z"
+    text: >-
+      Early examples gave six-character hashes, but the draft gives the first
+      eight hexadecimal characters of SHA-256 over canonical JSON. Confirm the
+      algorithm and the length before rules receive validation.
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: >-
+      Confirmed: use the first eight lowercase hexadecimal characters of SHA-256
+      over canonical JSON with sorted keys, Unicode NFC, LF endings and no HTML
+      escape sequences.
+resolution:
+  action: rule_updated
+  ref: MDL-HASH-001

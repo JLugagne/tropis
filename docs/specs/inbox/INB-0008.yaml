@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0008
+kind: question
+target: [MDL-TEXT-001, ADR-0006, CLI-SKILL-001]
+status: resolved
+blocking: false
+opened_by: agent
+assigned_to: human
+title: Apply the full ASD-STE100 dictionary or its concepts only?
+decision: Apply the ASD-STE100 concepts and style rules only, without the strict dictionary.
+thread:
+  - by: agent
+    at: "2026-12-21T10:30:00Z"
+    text: >-
+      The draft rule MDL-TEXT-001 requires the concepts and style rules of
+      ASD-STE100. It does not limit each word to the ASD-STE100 dictionary. Must
+      the referential also use the approved dictionary words and technical
+      names, or are the style rules sufficient?
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: >-
+      Confirmed: apply the ASD-STE100 concepts and style rules only. Do not
+      enforce the strict dictionary.
+resolution:
+  action: none
+  ref: MDL-TEXT-001

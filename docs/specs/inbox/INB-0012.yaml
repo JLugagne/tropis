@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0012
+kind: change_request
+target: [MDL-HASH-003, MDL-STAT-001, CLI-CHK-001]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+severity: high
+title: No command reopens a stale validated rule and draft is a better status than reviewed
+evidence:
+  - >-
+    MDL-HASH-003.I2 says a normative change to a validated rule sets status to
+    reviewed and opens a change_request inbox item.
+  - >-
+    No CLI subcommand or Web UI action performs that change when an external
+    editor changes a rule file.
+  - >-
+    The status reviewed says that a person reviewed the new content. No person
+    reviewed content that an external edit added.
+options:
+  - id: A
+    text: >-
+      Add `tropis sync`. It scans validated rules and decision records. It
+      compares each validated_hash with the current semantic hash. For each
+      stale record, it sets status to draft and opens one change_request inbox
+      item.
+    consequence: >-
+      `check` stays read-only and reports stale records. A caller or a CI hook
+      runs `sync` after an external edit.
+    recommended: true
+  - id: B
+    text: >-
+      Make `tropis check` update stale records. In one run it sets each stale
+      record to draft and opens the change_request inbox item.
+    consequence: >-
+      The repair happens without a separate command. `check` no longer stays
+      read-only and can change files before review.
+  - id: C
+    text: >-
+      Change the status only in the CLI and Web UI write paths. An external
+      edit stays stale. `ready` and `verify` report the stale record and no
+      command opens the inbox item.
+    consequence: >-
+      No automatic item appears for external edits. The reopen rule needs a
+      smaller scope.
+decision: A
+thread:
+  - by: human
+    at: "2026-12-21T22:46:00Z"
+    text: >-
+      Decision: option A: add `tropis sync`. With `--check`, `sync` reports stale
+      documents and exits 1 without a file change.
+  - by: human
+    at: "2026-12-21T22:46:30Z"
+    text: >-
+      Resolved: added CLI-SYNC-001 and updated MDL-HASH-003 and MDL-STAT-001.
+resolution:
+  action: new_rule
+  ref: CLI-SYNC-001

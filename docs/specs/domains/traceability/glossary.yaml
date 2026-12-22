@@ -1,0 +1,50 @@
+domain: traceability
+terms:
+  - term: Verification tag
+    definition: >-
+      An annotation in a comment line that names a document or unit. The
+      annotation can also give a hash. The form is @kind(target, ...), for
+      example @test(SHR-ACL-012.S1#7be20411).
+    not: [Decorative note]
+  - term: Tag kind
+    definition: >-
+      The keyword of a verification tag. Examples are implements, test,
+      integration, e2e and contract. The configuration file declares each tag
+      kind.
+  - term: Implementation tag
+    definition: >-
+      A verification tag with the tag kind implements. It shows that code
+      implements a rule or ingress point.
+  - term: Coverage
+    definition: >-
+      The state when at least one correct verification tag satisfies each
+      required kind for a document, scenario or error case.
+  - term: Verification unit
+    definition: >-
+      An invariant, scenario or error case that a verification tag names with a
+      dotted suffix, such as S1 or E1.
+  - term: Tag hash
+    definition: >-
+      The optional hexadecimal suffix after # in a verification tag. The tool
+      compares it with the current semantic hash of the target document or unit.
+  - term: Stale tag
+    definition: >-
+      A verification tag whose tag hash differs from the current semantic hash
+      of its target. A stale tag is out of date.
+  - term: Orphan tag
+    definition: >-
+      A verification tag that names a document identifier or a verification
+      unit that does not exist.
+  - term: Scanner
+    definition: >-
+      The repository walk that extracts verification tags from comment lines.
+      The scanner does not use a parser for a programming language.
+  - term: Excluded path
+    definition: >-
+      A directory or file that the scanner skips as the configuration
+      specifies. Examples are version control metadata, dependencies and the
+      tropis root.
+  - term: Verification report
+    definition: >-
+      A structured result of a comparison of verification tags with documents,
+      coverage requirements and hash freshness.

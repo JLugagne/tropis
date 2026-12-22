@@ -1,0 +1,7 @@
+domain: review
+prefix: REV
+title: Review workflow
+description: >-
+  This domain covers the review inbox, blocking questions, decision records,
+  comments on each document and the reject action.
+depends_on: [model]

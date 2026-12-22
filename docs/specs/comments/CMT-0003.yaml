@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=../schema/comment.json
+id: CMT-0003
+target: MDL-TEXT-001
+author: agent
+at: "2026-12-21T10:30:00Z"
+text: >-
+  This rule extends the initial scope with ASD-STE100. Confirm the style
+  rules and the scope before validation.
+status: resolved
+replies:
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: Confirmed ASD-STE100 concepts and style rules without the full dictionary in INB-0008.

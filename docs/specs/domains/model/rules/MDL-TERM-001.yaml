@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-TERM-001
+domain: model
+title: Each term in a rule is in the glossary of its domain
+status: draft
+rev: 1
+statement: >-
+  Each term in the terms list of a rule must be in the glossary of the rule
+  domain. Each term has one definition in that domain. A term can also give
+  explicit exclusions.
+terms: [Glossary term, Rule, Domain]
+invariants:
+  - id: MDL-TERM-001.I1
+    text: Each term in a rule terms list is in the glossary of the rule domain.
+  - id: MDL-TERM-001.I2
+    text: A glossary term has one definition in a domain.
+scenarios:
+  - id: MDL-TERM-001.S1
+    given: The sharing glossary defines Member.
+    when: A sharing rule lists Member in terms.
+    then: The reference is valid. describe includes the definition.
+  - id: MDL-TERM-001.S2
+    given: A domain glossary has no definition for a term.
+    when: A rule in that domain lists the term.
+    then: check fails. The error names the rule and the term.
+  - id: MDL-TERM-001.S3
+    given: A domain glossary defines a term two times.
+    when: check runs.
+    then: check fails and names the duplicate term.
+errors:
+  - id: MDL-TERM-001.E1
+    when: A rule lists a term that is not in its domain glossary.
+    response: check fails. The error gives the rule identifier and the term.
+links:
+  - { type: depends_on, target: MDL-DOM-001 }
+  - { type: relates_to, target: CLI-CHK-001 }

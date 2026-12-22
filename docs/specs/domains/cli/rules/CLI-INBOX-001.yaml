@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-INBOX-001
+domain: cli
+title: The inbox subcommands list, open, reply to, resolve and close inbox items
+status: draft
+rev: 1
+statement: >-
+  The inbox command has list, show, open, reply, resolve and wontfix
+  subcommands. These subcommands manage inbox items from the terminal. They use
+  the same schema, life cycle and responsibility rules as the Web UI. The CLI
+  writes identifiers and timestamps.
+terms: [Subcommand, Report format]
+invariants:
+  - id: CLI-INBOX-001.I1
+    text: inbox list filters by status, assigned owner and blocking flag. It renders compact JSON by default and Markdown with --format md.
+  - id: CLI-INBOX-001.I2
+    text: >-
+      inbox open creates a valid item with the next INB identifier and an
+      optional first thread entry with a CLI timestamp. Write inbox subcommands
+      accept `--by human|agent` and default to `human`.
+  - id: CLI-INBOX-001.I3
+    text: >-
+      inbox reply adds a thread entry, can set `--decision` and moves status to
+      answered. inbox resolve needs `--action`, accepts `--ref` and `--decision`,
+      and works from open or answered. inbox wontfix closes an open or answered
+      item as wontfix with a reason.
+  - id: CLI-INBOX-001.I4
+    text: >-
+      Callers never give identifiers or timestamps. A bad transition or an
+      absent action fails without a change to the item.
+scenarios:
+  - id: CLI-INBOX-001.S1
+    given: Inbox items with different statuses and owners.
+    when: A user runs tropis inbox list --status open --assigned human.
+    then: The command prints only the items that match, in the selected format.
+  - id: CLI-INBOX-001.S2
+    given: A question with no inbox item.
+    when: An agent runs tropis inbox open with kind question, title, target and text.
+    then: A new open item has an agent thread entry and the command reports it.
+  - id: CLI-INBOX-001.S3
+    given: An answered inbox item.
+    when: A human runs tropis inbox resolve with action rule_updated and ref.
+    then: >-
+      The item becomes resolved. The resolution is stored and a thread entry is
+      appended.
+  - id: CLI-INBOX-001.S4
+    given: A resolved inbox item.
+    when: A caller runs inbox reply on it.
+    then: The command exits 1, makes no change and writes a diagnostic.
+  - id: CLI-INBOX-001.S5
+    given: An open inbox item.
+    when: A human runs tropis inbox wontfix with a reason text.
+    then: The item status becomes wontfix and a thread entry records the reason.
+errors:
+  - id: CLI-INBOX-001.E1
+    when: The identifier does not exist.
+    response: Exit code 1 with a diagnostic on standard error.
+  - id: CLI-INBOX-001.E2
+    when: The requested transition is not allowed or the item is closed.
+    response: Exit code 1 with a diagnostic and no file change.
+  - id: CLI-INBOX-001.E3
+    when: Resolve runs without --action.
+    response: Exit code 2 with usage details on standard error.
+links:
+  - { type: depends_on, target: REV-INB-001 }
+  - { type: depends_on, target: REV-INB-003 }
+  - { type: depends_on, target: REV-INB-004 }
+  - { type: relates_to, target: WEB-INB-001 }

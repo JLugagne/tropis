@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: CLI-DESC-001
+domain: cli
+title: The describe command shows a document and its context as Markdown
+status: draft
+rev: 1
+statement: >-
+  The describe command takes a rule, ingress point, decision record or inbox
+  item identifier and prints Markdown. For a rule, the Markdown gives the
+  statement, normative units, glossary definitions, links and optional
+  interaction diagram. With --format json, it prints the same content as JSON.
+terms: [Subcommand, Report format]
+invariants:
+  - id: CLI-DESC-001.I1
+    text: >-
+      describe accepts a rule, ingress point, decision record or inbox item
+      identifier and prints Markdown by default. With --format json it prints
+      structured JSON.
+  - id: CLI-DESC-001.I2
+    text: >-
+      The output gives the title, status, freshness, statement, terms with
+      definitions and exclusions, invariants, scenarios, errors, links and
+      interaction when present.
+  - id: CLI-DESC-001.I3
+    text: An unknown identifier fails with exit code 1 and a diagnostic on standard error. The command prints no partial output.
+scenarios:
+  - id: CLI-DESC-001.S1
+    given: A rule uses terms from its domain glossary.
+    when: A human or agent runs tropis describe on the rule.
+    then: The Markdown gives each section and the definition and exclusions of each listed term.
+  - id: CLI-DESC-001.S2
+    given: A script needs a rule as data.
+    when: The caller runs tropis describe with --format json.
+    then: The command prints compact JSON with the same fields.
+  - id: CLI-DESC-001.S3
+    given: An identifier that is not in the referential.
+    when: The caller runs tropis describe with it.
+    then: The command exits 1 and writes a diagnostic that names the unknown identifier.
+  - id: CLI-DESC-001.S4
+    given: A decision record ADR-0001 or an ingress point CLI-IN-001.
+    when: A human or agent runs tropis describe on the identifier.
+    then: The command prints its structured Markdown view and exits 0.
+errors:
+  - id: CLI-DESC-001.E1
+    when: The identifier does not exist.
+    response: Exit code 1 and a diagnostic on standard error.
+  - id: CLI-DESC-001.E2
+    when: The target YAML document is not valid.
+    response: Exit code 1 and a diagnostic that names the file.
+links:
+  - { type: depends_on, target: MDL-TERM-001 }
+  - { type: depends_on, target: MDL-LINK-001 }
+  - { type: depends_on, target: CLI-OUT-001 }

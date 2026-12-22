@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: TRC-COV-002
+domain: traceability
+title: Scenarios and errors need the verification kinds that they declare
+status: draft
+rev: 1
+statement: >-
+  A scenario or error case with a verify list needs one fresh tag for each
+  listed kind. The tags must target the unit identifier. Without a verify list,
+  the configured default kinds apply with the configured match mode, unless the
+  rule sets `traceable: false`.
+terms: [Verification unit, Verification tag, Tag kind, Coverage]
+invariants:
+  - id: TRC-COV-002.I1
+    text: An explicit verify list needs one fresh verification tag for each listed kind. The tag must target the exact unit identifier.
+  - id: TRC-COV-002.I2
+    text: >-
+      Without an explicit verify list, default kinds from configuration apply
+      when `traceable` is not false. `verify_mode` any accepts one kind and
+      `verify_mode` all needs all kinds. When `traceable` is false, default
+      kinds do not apply.
+  - id: TRC-COV-002.I3
+    text: A verification tag for the parent document never satisfies the coverage of one of its units.
+  - id: TRC-COV-002.I4
+    text: >-
+      Verification tags on invariants are optional for coverage. When an
+      invariant tag or a draft rule tag has a hash, verify checks its freshness.
+scenarios:
+  - id: TRC-COV-002.S1
+    given: A scenario declares verify as test and e2e.
+    when: Only a test tag targets the scenario.
+    then: The coverage is MISSING for e2e.
+  - id: TRC-COV-002.S2
+    given: The configuration defaults are verify test and integration with verify_mode any.
+    when: A scenario without verify has one integration tag.
+    then: The scenario has coverage.
+  - id: TRC-COV-002.S3
+    given: The configuration defaults are verify test and integration with verify_mode all.
+    when: An error case without verify has only a test tag.
+    then: The coverage is MISSING for integration.
+  - id: TRC-COV-002.S4
+    given: An error case declares verify integration and the code has only a test tag for the rule.
+    when: verify runs.
+    then: The error case is MISSING integration.
+  - id: TRC-COV-002.S5
+    given: "A validated rule sets `traceable: false` and its scenarios have no verify list and no tags."
+    when: verify runs.
+    then: verify reports no MISSING unit coverage for that rule.
+errors:
+  - id: TRC-COV-002.E1
+    when: A unit has no tag for a required verification kind.
+    response: verify fails with a MISSING entry that names the unit and the kind.
+links:
+  - { type: depends_on, target: TRC-TAG-001 }
+  - { type: relates_to, target: TRC-COV-001 }
+  - { type: relates_to, target: TRC-REPORT-001 }

@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0014
+kind: question
+target: [MDL-HASH-001, MDL-TERM-001]
+status: resolved
+blocking: true
+opened_by: agent
+assigned_to: human
+severity: medium
+title: A glossary definition change does not invalidate the rules that use the term
+evidence:
+  - >-
+    MDL-HASH-001.I2 excludes terms and links from the semantic hash.
+  - >-
+    MDL-TERM-001 gives one glossary definition for each term, but the rule
+    semantic hash inputs do not include the definition text.
+  - >-
+    A human can change the definition of Member and validate the glossary, but
+    every rule that uses Member keeps its old validated_hash.
+options:
+  - id: A
+    text: >-
+      Add each used glossary term definition to the semantic hash input of a
+      rule. A change to a definition changes the hash of each rule that lists
+      the term in its terms field.
+    consequence: >-
+      A definition change reopens each rule that uses the term. A rule hash
+      changes when an unrelated definition changes.
+    recommended: true
+  - id: B
+    text: >-
+      Compute a glossary hash for each domain. `check` compares the current
+      definition with the validated definition and opens a change_request
+      inbox item for each rule that uses a changed term.
+    consequence: >-
+      Rule hashes stay stable. `check` must keep or read the old definition
+      to detect a change.
+  - id: C
+    text: >-
+      Keep the semantic hash unchanged. Add a `glossary_hash` field to the
+      validation state of a rule and require validation again when the
+      glossary hash changes.
+    consequence: >-
+      The rule hash stays stable. The validation state needs one more
+      mechanical field.
+decision: C
+thread:
+  - by: human
+    at: "2026-12-21T22:46:00Z"
+    text: >-
+      Decision: option C. Add `glossary_hash` to the validation state. A
+      glossary definition change asks for validation again and keeps tag hashes
+      fresh.
+  - by: human
+    at: "2026-12-21T22:46:30Z"
+    text: >-
+      Resolved: added MDL-HASH-004 and updated MDL-VAL-001 and MDL-HASH-003.
+resolution:
+  action: new_rule
+  ref: MDL-HASH-004

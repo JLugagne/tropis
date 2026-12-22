@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=../schema/comment.json
+id: CMT-0002
+target: "file:docs/specs/decisions/ADR-0004.yaml"
+author: agent
+at: "2026-12-21T10:28:00Z"
+text: >-
+  Confirm that interface assets in the binary satisfy the constraint of no build
+  step for contributors and release builds.
+status: resolved
+replies:
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: Confirmed embedded interface assets with no frontend build step for v1.

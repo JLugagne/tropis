@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schema/ingress.json
+id: WEB-IN-006
+kind: http
+operation: POST /api/comments, POST /api/comments/{id}/reply, POST /api/comments/{id}/resolve
+actor: human in browser or HTTP client
+rules: [WEB-API-001, WEB-CMT-001, WEB-SEC-001, REV-CMT-001]
+authorization: [WEB-SEC-001]
+errors: [WEB-CMT-001.E2, REV-CMT-001.E1, WEB-SEC-001.E3, WEB-SEC-001.E4]

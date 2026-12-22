@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schema/ingress.json
+id: CLI-IN-012
+kind: cli
+operation: tropis serve [--addr <address>] [--token <secret>]
+actor: human
+rules: [WEB-SRV-001, WEB-SEC-001, CLI-OUT-001, CLI-ACCESS-001]
+authorization: [CLI-ACCESS-001, WEB-SEC-001]
+errors: [WEB-SRV-001.E1]

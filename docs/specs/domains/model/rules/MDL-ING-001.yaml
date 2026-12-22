@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-ING-001
+domain: model
+title: Ingress points declare authorization rules and have a deterministic semantic hash
+status: draft
+rev: 1
+statement: >-
+  Each ingress point is one YAML document in its domain ingress directory. Its
+  identifier matches its domain prefix and IN. Each ingress point declares at
+  least one authorization rule from its rules list. The CLI computes its
+  semantic hash from canonical JSON.
+terms: [Ingress point, Domain, Rule, Semantic hash, Error case]
+invariants:
+  - id: MDL-ING-001.I1
+    text: >-
+      An ingress point file lives in domains/DOMAIN/ingress/ID.yaml. Its
+      identifier starts with the domain prefix followed by -IN- and three
+      digits.
+  - id: MDL-ING-001.I2
+    text: >-
+      Each rule in rules exists in the referential. Each rule in authorization
+      is also in rules. Each error in errors belongs to a rule in rules.
+  - id: MDL-ING-001.I3
+    text: >-
+      An ingress point references only rules in its domain or in domains listed
+      in domain.yaml depends_on.
+  - id: MDL-ING-001.I4
+    text: >-
+      The CLI computes the ingress semantic hash from kind, operation, actor,
+      rules, authorization and errors. The CLI sorts rules, authorization and
+      errors before canonical JSON serialization.
+  - id: MDL-ING-001.I5
+    text: >-
+      The ingress semantic hash omits absent optional fields such as errors. It
+      uses the same text normalization and 8-character SHA-256 digest as
+      MDL-HASH-001.
+scenarios:
+  - id: MDL-ING-001.S1
+    given: An ingress point lists rules A and B and authorization A.
+    when: check runs.
+    then: The ingress point is valid because authorization is a subset of rules.
+  - id: MDL-ING-001.S2
+    given: An ingress point lists an authorization rule absent from its rules list.
+    when: check runs.
+    then: check fails and names the ingress point and the unlisted rule.
+  - id: MDL-ING-001.S3
+    given: An ingress point has rules [A, B] and an author reorders them to [B, A].
+    when: tropis hash runs on the ingress point.
+    then: The semantic hash stays the same because the CLI sorts the list.
+  - id: MDL-ING-001.S4
+    given: An ingress point changes its operation path.
+    when: tropis hash runs on the ingress point.
+    then: The semantic hash changes.
+errors:
+  - id: MDL-ING-001.E1
+    when: An ingress identifier prefix does not match its domain directory or prefix.
+    response: check fails and names the ingress point and expected prefix.
+  - id: MDL-ING-001.E2
+    when: An ingress rule, authorization rule or error case does not exist or is not allowed.
+    response: check fails and names the ingress point and the invalid reference.
+links:
+  - { type: depends_on, target: MDL-DOM-001 }
+  - { type: depends_on, target: MDL-ID-001 }
+  - { type: depends_on, target: MDL-HASH-001 }
+  - { type: relates_to, target: TRC-COV-001 }
+  - { type: relates_to, target: CLI-HASH-001 }

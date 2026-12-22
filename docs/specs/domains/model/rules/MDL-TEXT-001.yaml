@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-TEXT-001
+domain: model
+title: Normative text follows the ASD-STE100 rules
+status: draft
+rev: 1
+traceable: false
+statement: >-
+  Normative text follows the concepts of ASD-STE100 Simplified Technical
+  English. Each sentence is short and has one topic. The text uses active voice,
+  simple tenses and consistent terminology. An instruction uses the imperative
+  form and has one action per sentence.
+terms: [Normative text, Glossary term, Rule]
+invariants:
+  - id: MDL-TEXT-001.I1
+    text: A procedural sentence has a maximum of 20 words and starts with an imperative verb.
+  - id: MDL-TEXT-001.I2
+    text: A descriptive sentence has a maximum of 25 words and one topic.
+  - id: MDL-TEXT-001.I3
+    text: >-
+      The text uses active voice. A descriptive sentence can use passive voice
+      only when the actor is not known or is not important. The text uses simple
+      present or simple past tense and no contracted forms.
+  - id: MDL-TEXT-001.I4
+    text: The text uses one term for each concept. The term agrees with the domain glossary.
+  - id: MDL-TEXT-001.I5
+    text: The text does not use "shall" or "should" for a requirement. It uses "must" or the simple present tense.
+  - id: MDL-TEXT-001.I6
+    text: The text does not use verb forms with "-ing" or Latin abbreviations such as "e.g.".
+scenarios:
+  - id: MDL-TEXT-001.S1
+    given: An author writes a statement for a rule.
+    when: The statement gives a mandatory behavior.
+    then: The statement uses "must" or the simple present tense. Each sentence has a maximum of 25 words.
+  - id: MDL-TEXT-001.S2
+    given: An author writes an instruction for a reader.
+    when: The instruction tells the reader to do an action.
+    then: The instruction starts with an imperative verb. Each sentence has a maximum of 20 words.
+  - id: MDL-TEXT-001.S3
+    given: A rule lists a glossary term.
+    when: The same concept occurs in the rule text.
+    then: The rule text uses the same glossary term.
+  - id: MDL-TEXT-001.S4
+    given: An author writes a descriptive sentence.
+    when: The sentence contains a verb form with "-ing".
+    then: The author rewrites the sentence with a simple tense.
+errors:
+  - id: MDL-TEXT-001.E1
+    when: A sentence uses "shall" or "should" for a requirement.
+    response: The reviewer adds a comment and asks for a rewrite with "must" or the simple present.
+  - id: MDL-TEXT-001.E2
+    when: A sentence has more than 25 words.
+    response: The reviewer splits the sentence or adds a vertical list.
+links:
+  - { type: relates_to, target: MDL-TERM-001 }
+  - { type: relates_to, target: REV-CMT-001 }
+  - { type: relates_to, target: ADR-0006 }

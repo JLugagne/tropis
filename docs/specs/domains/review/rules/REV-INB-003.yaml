@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: REV-INB-003
+domain: review
+title: Humans resolve substantive questions and agents resolve only mechanical items
+status: draft
+rev: 1
+statement: >-
+  A human resolves questions, contradictions and change requests that change
+  normative content. An agent can resolve only mechanical items and appends a
+  thread entry that records the change. Each resolution gives an action and a
+  reference when a document changes.
+terms: [Inbox item, Human review, Resolution, Thread entry]
+invariants:
+  - id: REV-INB-003.I1
+    text: A human resolves questions, contradictions and change requests that change normative content.
+  - id: REV-INB-003.I2
+    text: >-
+      An agent resolves only mechanical items such as typo or reference fixes
+      and appends a thread entry. CLI inbox commands identify the actor with
+      `--by human|agent` and default to `human`.
+  - id: REV-INB-003.I3
+    text: A resolution sets an action among rule_updated, adr_updated, new_rule and none. It sets a reference when a document is created or changed.
+scenarios:
+  - id: REV-INB-003.S1
+    given: An agent asks if a rule covers a behavior.
+    when: A human answers in the thread.
+    then: The status becomes answered. The answer is appended and earlier entries stay the same.
+  - id: REV-INB-003.S2
+    given: A non-blocking typo item assigned to an agent.
+    when: The agent fixes the typo and resolves the item.
+    then: The item records action rule_updated with the rule reference and an explanatory thread entry.
+  - id: REV-INB-003.S3
+    given: A substantive question item assigned to the agent.
+    when: The agent tries to resolve the item.
+    then: The operation is refused. The item stays open for a human.
+errors:
+  - id: REV-INB-003.E1
+    when: A resolution has no action or gives a document that does not exist.
+    response: The resolve operation fails and leaves the item unchanged.
+links:
+  - { type: depends_on, target: REV-INB-004 }
+  - { type: relates_to, target: MDL-VAL-001 }
+  - { type: relates_to, target: ADR-0005 }

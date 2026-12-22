@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schema/ingress.json
+id: WEB-IN-002
+kind: http
+operation: GET /api/overview, /api/rules, /api/rules/{id}, /api/ingresses, /api/ingresses/{id}, /api/inbox, /api/inbox/{id}, /api/decisions, /api/decisions/{id}, /api/files, /api/files/content, /api/comments
+actor: human in browser or HTTP client
+rules: [WEB-API-001, WEB-SEC-001, WEB-RULE-001, MDL-ING-001, WEB-INB-001, WEB-ADR-001, WEB-FILE-001, WEB-CMT-001]
+authorization: [WEB-SEC-001]
+errors: [WEB-API-001.E1, WEB-SEC-001.E1, WEB-SEC-001.E3]

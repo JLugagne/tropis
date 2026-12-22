@@ -1,0 +1,8 @@
+domain: model
+prefix: MDL
+title: Specification model
+description: >-
+  The normative documents of the referential. The domain covers rules,
+  identifiers, files, domains, statuses, semantic hashes, glossary terms and
+  links.
+depends_on: []

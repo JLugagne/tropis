@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=../../../schema/ingress.json
+id: CLI-IN-006
+kind: cli
+operation: tropis hash <id> [--format md|json]
+actor: human or agent
+rules: [CLI-HASH-001, CLI-OUT-001, CLI-ACCESS-001]
+authorization: [CLI-ACCESS-001]
+errors: [CLI-HASH-001.E1, CLI-HASH-001.E2]

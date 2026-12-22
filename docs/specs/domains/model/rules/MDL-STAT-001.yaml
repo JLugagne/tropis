@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: MDL-STAT-001
+domain: model
+title: Rule status follows the human review life cycle
+status: draft
+rev: 1
+statement: >-
+  A rule has one status: draft, validated or deprecated. A human review is
+  necessary for the validated status. After normative content changes, a
+  validated rule is no longer valid.
+terms: [Rule, Rule status, Human validation, Mechanical field, Semantic hash]
+invariants:
+  - id: MDL-STAT-001.I1
+    text: Rule status is draft, validated or deprecated.
+  - id: MDL-STAT-001.I2
+    text: Only a human validation changes a rule to validated.
+  - id: MDL-STAT-001.I3
+    text: >-
+      A validated rule is not ready when its semantic hash differs from
+      validated_hash or its glossary hash differs from glossary_hash.
+scenarios:
+  - id: MDL-STAT-001.S1
+    given: An agent writes a new rule.
+    when: The agent saves the rule in the tropis root.
+    then: The status is draft and rev is 1.
+  - id: MDL-STAT-001.S2
+    given: A human reviewed a draft rule.
+    when: The human validates the rule with the CLI or the Web UI.
+    then: >-
+      The status is validated. validated_hash is the current semantic hash and
+      glossary_hash is the current glossary hash.
+  - id: MDL-STAT-001.S3
+    given: A validated rule has a normative content change through the Web UI file save or tropis sync.
+    when: The tool saves the change.
+    then: The status becomes draft. The tool opens a change_request inbox item.
+errors:
+  - id: MDL-STAT-001.E1
+    when: A rule has a status value that is not allowed.
+    response: check fails against the JSON schema.
+links:
+  - { type: depends_on, target: MDL-VAL-001 }
+  - { type: depends_on, target: MDL-HASH-003 }
+  - { type: depends_on, target: MDL-HASH-004 }
+  - { type: relates_to, target: REV-INB-001 }

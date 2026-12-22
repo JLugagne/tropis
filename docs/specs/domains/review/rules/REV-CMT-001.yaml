@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=../../../schema/rule.json
+id: REV-CMT-001
+domain: review
+title: Any document or tropis file can receive comments through one comment model
+status: draft
+rev: 1
+statement: >-
+  A comment is a versioned YAML document. It targets a document identifier or a
+  tropis file through a file reference. It has an author, a timestamp, a status
+  and an append-only thread of replies.
+terms: [Comment, Comment target, Thread entry, Review status]
+invariants:
+  - id: REV-CMT-001.I1
+    text: A comment target is a document identifier that exists or a file reference written file:PATH relative to the repository root.
+  - id: REV-CMT-001.I2
+    text: >-
+      Each comment is one YAML file in the comments directory with id CMT-NNNN.
+      It has target, author among human and agent, timestamp, non-empty text,
+      status open or resolved and optional replies.
+  - id: REV-CMT-001.I3
+    text: Replies append thread entries. A resolved comment is kept and never deleted.
+scenarios:
+  - id: REV-CMT-001.S1
+    given: A human reviews a rule in the Web UI.
+    when: The human adds a comment.
+    then: A CMT file has the rule identifier as target and status open.
+  - id: REV-CMT-001.S2
+    given: An agent reviews a decision record file.
+    when: The agent adds a comment on the file.
+    then: The target is file:docs/specs/decisions/ADR-0002.yaml.
+  - id: REV-CMT-001.S3
+    given: An open comment has one reply.
+    when: A human resolves the comment with a final reply.
+    then: The status becomes resolved. The reply is appended and the old entries stay the same.
+errors:
+  - id: REV-CMT-001.E1
+    when: A comment target is not a document identifier that exists and not a file reference that exists.
+    response: check fails. The error names the comment and the unresolved target.
+  - id: REV-CMT-001.E2
+    when: A comment has no text or has a bad author.
+    response: check fails against the comment JSON schema.
+links:
+  - { type: relates_to, target: REV-CMT-002 }
+  - { type: relates_to, target: WEB-CMT-001 }
+  - { type: relates_to, target: ADR-0005 }

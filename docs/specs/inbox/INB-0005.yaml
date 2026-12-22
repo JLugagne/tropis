@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=../schema/inbox.json
+id: INB-0005
+kind: question
+target: [REV-ADR-001, TDR-0001]
+status: resolved
+blocking: false
+opened_by: agent
+assigned_to: human
+title: Do ADR and TDR need one shared schema or two schemas?
+decision: Keep one shared decision.json schema for both ADR and TDR records.
+thread:
+  - by: agent
+    at: "2026-12-21T10:18:00Z"
+    text: >-
+      ADR and TDR documents share one decision schema and use different kind
+      values and identifier prefixes. Is one shared schema correct, or does a
+      TDR need extra technical fields such as affected components?
+  - by: human
+    at: "2026-12-21T23:05:00Z"
+    text: >-
+      Confirmed: keep one shared decision.json schema for ADR and TDR records.
+resolution:
+  action: none
+  ref: REV-ADR-001
