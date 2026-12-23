@@ -865,14 +865,18 @@ func TestRulesListAndDetailEndpoints(t *testing.T) {
 				return nil, domain.Wrap(domain.ErrRuleNotFound, "RULE_NOT_FOUND", "rule "+id+" does not exist")
 			}
 			return &domain.RuleDetail{
-				ID:           "MDL-ID-001",
-				Domain:       "model",
-				Title:        "Stable IDs",
-				Status:       "validated",
-				Rev:          2,
-				Fresh:        true,
-				Statement:    "Each rule has a stable identifier.",
-				Terms:        []domain.Term{{Term: "Rule ID", Definition: "Stable rule identifier.", Not: []string{"File name"}}},
+				ID:        "MDL-ID-001",
+				Domain:    "model",
+				Title:     "Stable IDs",
+				Status:    "validated",
+				Rev:       2,
+				Fresh:     true,
+				Statement: "Each rule has a stable identifier.",
+				Terms:     []domain.Term{{Term: "Rule ID", Definition: "Stable rule identifier.", Not: []string{"File name"}}},
+				Invariants: []domain.Invariant{
+					{ID: "MDL-ID-001.I1", Text: "IDs are unique.", Verify: []string{"property"}},
+					{ID: "MDL-ID-001.I2", Text: "IDs are stable."},
+				},
 				Links:        []domain.Link{{Type: "relates_to", Target: "MDL-HASH-001"}},
 				Comments:     []domain.Comment{{ID: "CMT-0001", Target: "MDL-ID-001", Author: "human", Text: "Looks good", Status: "open"}},
 				Verification: &domain.VerificationDocument{ID: "MDL-ID-001", Kind: "rule", Status: "validated", OK: true},
@@ -905,6 +909,17 @@ func TestRulesListAndDetailEndpoints(t *testing.T) {
 	if detail.ID != "MDL-ID-001" || len(detail.Terms) != 1 || detail.Terms[0].Definition != "Stable rule identifier." ||
 		len(detail.Links) != 1 || len(detail.Comments) != 1 || detail.Verification == nil || !detail.Verification.OK {
 		t.Fatalf("detail = %+v", detail)
+	}
+	if len(detail.Invariants) != 2 || len(detail.Invariants[0].Verify) != 1 || detail.Invariants[0].Verify[0] != "property" || len(detail.Invariants[1].Verify) != 0 {
+		t.Fatalf("detail.Invariants = %+v, want I1 with [property] and I2 without verify", detail.Invariants)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("decode raw rule detail: %v", err)
+	}
+	rawInvs := raw["invariants"].([]any)
+	if _, hasVerify := rawInvs[1].(map[string]any)["verify"]; hasVerify {
+		t.Fatalf("invariant without verify must omit verify key in JSON, got %v", rawInvs[1])
 	}
 }
 

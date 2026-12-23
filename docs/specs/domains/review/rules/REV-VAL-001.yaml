@@ -2,8 +2,8 @@ id: REV-VAL-001
 domain: review
 title: Agent permissions and CI protect human validation
 status: validated
-rev: 4
-validated_hash: b48e6329
+rev: 5
+validated_hash: 066568d5
 glossary_hash: f1a13a21
 traceable: false
 statement: Human validation needs protection from agent changes. Agent permission settings deny `tropis validate`, `tropis reject`, `tropis serve` and substantive inbox closure (`REV-INB-003`). Web mutations require a terminal Bearer token by default, even on loopback. CI parses specification YAML and requires human code owner approval on the current head commit for changes to validation fields or guardrails. Without a separate account for the agent, local denials and tokens are guardrails only.
@@ -16,9 +16,11 @@ invariants:
   - id: REV-VAL-001.I2
     text: All Web mutation endpoints require a terminal Bearer token by default, even on loopback, unless started with `--no-token`. File save rejects direct edits to mechanical or audit fields.
   - id: REV-VAL-001.I3
-    text: CI parses YAML documents between base and head commits and reads CODEOWNERS from the base branch. Changes to `validated_hash`, `glossary_hash`, validated or accepted status, or guardrails require an approval on the head commit from a distinct human code owner.
+    text: CI parses YAML documents between base and head commits and reads CODEOWNERS from the base branch. Guarded paths default to `.github/`, `.tropis.yaml` and the schema directory, with optional extra guarded paths. When distinct human approval is enforced, changes to `validated_hash`, `glossary_hash`, validated or accepted status, or guarded paths require an approval on the head commit from a distinct human code owner.
   - id: REV-VAL-001.I4
     text: The CI guard needs a separate account or identity for the agent. Without a separate account, permission denials and the local review token are guardrails and not a guarantee.
+  - id: REV-VAL-001.I5
+    text: CI reports source files whose diff changes only verification tag hashes without code or test edits as suspect acks.
 scenarios:
   - id: REV-VAL-001.S1
     given: An agent has the installed skill and the deny permission settings.
@@ -40,6 +42,10 @@ scenarios:
     given: A human starts tropis serve on loopback and an agent sends POST /api/rules/ID/validate with curl.
     when: The request has no valid terminal review token.
     then: The server returns HTTP 401 and makes no file change.
+  - id: REV-VAL-001.S6
+    given: A pull request changes only a verification tag hash in a source file without code or test edits.
+    when: The CI guard inspects the diff.
+    then: The CI guard reports that file in suspect_acks.
 errors:
   - id: REV-VAL-001.E1
     when: A change to validated_hash, glossary_hash or a validated status has no human code owner approval.

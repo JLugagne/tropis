@@ -115,7 +115,9 @@ func convertRule(rule *modeldomain.Rule, ref *modeldomain.Referential) domain.Ru
 	}
 	invariants := make([]domain.Invariant, 0, len(data.Invariants))
 	for _, inv := range data.Invariants {
-		invariants = append(invariants, domain.Invariant{ID: inv.ID, Text: inv.Text})
+		invariants = append(invariants, domain.Invariant{
+			ID: inv.ID, Text: inv.Text, Verify: append([]string(nil), inv.Verify...),
+		})
 	}
 	scenarios := make([]domain.Scenario, 0, len(data.Scenarios))
 	for _, sc := range data.Scenarios {

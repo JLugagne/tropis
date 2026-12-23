@@ -17,8 +17,9 @@ const (
 
 // Invariant is a property that must always hold for a rule.
 type Invariant struct {
-	ID   string
-	Text string
+	ID     string
+	Text   string
+	Verify []string
 }
 
 // Scenario is a given-when-then behavior of a rule.

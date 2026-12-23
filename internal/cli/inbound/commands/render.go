@@ -30,7 +30,7 @@ func descriptionToDTO(d *domain.Description) descriptionDTO {
 		out.Terms = append(out.Terms, termDTO{Term: t.Term, Definition: t.Definition, Not: stringsOrEmpty(t.Not)})
 	}
 	for _, i := range d.Invariants {
-		out.Invariants = append(out.Invariants, invariantDTO{ID: i.ID, Text: i.Text})
+		out.Invariants = append(out.Invariants, invariantDTO{ID: i.ID, Text: i.Text, Verify: i.Verify})
 	}
 	for _, s := range d.Scenarios {
 		out.Scenarios = append(out.Scenarios, scenarioDTO{
@@ -297,7 +297,11 @@ func renderDescription(d *domain.Description) string {
 		if len(d.Invariants) > 0 {
 			b.WriteString("\n## Invariants\n\n")
 			for _, inv := range d.Invariants {
-				fmt.Fprintf(&b, "- `%s` %s\n", inv.ID, inv.Text)
+				if len(inv.Verify) > 0 {
+					fmt.Fprintf(&b, "- `%s` %s (verify: %s)\n", inv.ID, inv.Text, strings.Join(inv.Verify, ", "))
+				} else {
+					fmt.Fprintf(&b, "- `%s` %s\n", inv.ID, inv.Text)
+				}
 			}
 		}
 		if len(d.Scenarios) > 0 {

@@ -105,25 +105,29 @@ jobs:
           go-version-file: base/go.mod
           cache-dependency-path: base/go.sum
 
-      - name: Detect changes to human validation fields or guardrails
+      - name: Detect changes to human validation fields, guardrails, or suspect acks
         id: detect
         working-directory: base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GOWORK: "off"
+          GUARD_PATHS: "cmd/ci-guard/,cmd/tropis/,internal/model/,internal/traceability/,internal/review/,internal/pkg/schema/,internal/pkg/yamlutil/,internal/pkg/atomicfile/,internal/cli/,internal/web/,pkg/,go.mod,go.sum,go.work,go.work.sum,Makefile,.golangci.yml,.go-arch-lint.yml,main.go"
         run: |
           set -euo pipefail
-          RESULT=$(go run ./cmd/ci-guard --repo "$GITHUB_WORKSPACE" --base "$BASE_SHA" --head "$HEAD_SHA")
+          RESULT=$(go run ./cmd/ci-guard --repo "$GITHUB_WORKSPACE" --base "$BASE_SHA" --head "$HEAD_SHA" --guard-paths "$GUARD_PATHS")
           echo "$RESULT"
           NEEDS_OWNER=$(node -e "const r = JSON.parse(process.argv[1]); console.log(r.needs_owner ? 'true' : 'false');" "$RESULT")
           echo "needs_owner=$NEEDS_OWNER" >> "$GITHUB_OUTPUT"
+          node -e "const r = JSON.parse(process.argv[1]); for (const f of (r.suspect_acks || [])) console.log('::warning file=' + f + '::Suspect hash-only tag ack without code or test edits in ' + f);" "$RESULT"
 
-      - name: Require human CODEOWNER approval on current head commit
+      - name: Enforce distinct human CODEOWNER approval when configured
         if: steps.detect.outputs.needs_owner == 'true'
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REQUIRE_DISTINCT_OWNER: ${{ vars.TROPIS_REQUIRE_DISTINCT_OWNER || 'false' }}
+          AGENT_ACCOUNTS: ${{ vars.TROPIS_AGENT_ACCOUNTS || '' }}
         with:
           script: |
             const { execFileSync } = require('child_process');
@@ -135,6 +139,20 @@ jobs:
             const author = (pr.user && pr.user.login ? pr.user.login : '').toLowerCase();
             const headSha = pr.head.sha;
             const baseSha = process.env.BASE_SHA;
+            const requireDistinct = (process.env.REQUIRE_DISTINCT_OWNER || '').toLowerCase() === 'true';
+            const agentAccounts = new Set(
+              (process.env.AGENT_ACCOUNTS || '')
+                .split(',')
+                .map(s => s.trim().toLowerCase())
+                .filter(Boolean)
+            );
+            const enforced = requireDistinct || agentAccounts.has(author);
+            if (!enforced) {
+              core.notice(
+                `REV-VAL-001: PR modifies validation fields or guardrails. Distinct CODEOWNER approval is not enforced for solo/non-agent author "${author}" (set repository variable TROPIS_REQUIRE_DISTINCT_OWNER=true or TROPIS_AGENT_ACCOUNTS to enforce).`
+              );
+              return;
+            }
 
             // Read .github/CODEOWNERS strictly from the trusted base branch.
             let codeownersText = '';

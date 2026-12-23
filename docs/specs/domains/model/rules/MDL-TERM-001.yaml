@@ -2,8 +2,8 @@ id: MDL-TERM-001
 domain: model
 title: Each term in a rule is in the glossary of its domain
 status: validated
-rev: 2
-validated_hash: 73e11a3a
+rev: 3
+validated_hash: 8af896c2
 glossary_hash: 38d63b16
 statement: Each term in the terms list of a rule must be in the glossary of the rule domain. Each term has one definition in that domain. A term can also give explicit exclusions.
 terms:
@@ -15,6 +15,10 @@ invariants:
     text: Each term in a rule terms list is in the glossary of the rule domain.
   - id: MDL-TERM-001.I2
     text: A glossary term has one definition in a domain.
+  - id: MDL-TERM-001.I3
+    text: When a rule text uses a glossary term of its domain outside its terms list, check emits an UNDECLARED_TERM warning.
+  - id: MDL-TERM-001.I4
+    text: When a rule lists a domain glossary term in terms without that term in its text, check emits an UNUSED_TERM warning.
 scenarios:
   - id: MDL-TERM-001.S1
     given: The sharing glossary defines Member.
@@ -28,6 +32,14 @@ scenarios:
     given: A domain glossary defines a term two times.
     when: check runs.
     then: check fails and names the duplicate term.
+  - id: MDL-TERM-001.S4
+    given: The domain glossary defines Member and a rule mentions Member in its statement without Member in terms.
+    when: check runs.
+    then: check passes and reports an UNDECLARED_TERM warning that names the rule and Member.
+  - id: MDL-TERM-001.S5
+    given: The domain glossary defines Member and a rule lists Member in terms without Member in its text.
+    when: check runs.
+    then: check passes and reports an UNUSED_TERM warning that names the rule and Member.
 errors:
   - id: MDL-TERM-001.E1
     when: A rule lists a term that is not in its domain glossary.

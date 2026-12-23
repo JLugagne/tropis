@@ -475,3 +475,136 @@ func TestIntegrationAckFixesStaleTagAndVerifyPasses(t *testing.T) {
 		t.Fatalf("verify after ack exit = %d, want 0; stdout=%s stderr=%s", code, stdout, stderr)
 	}
 }
+
+// @integration(TRC-COV-002.S6#12fb0980)
+func TestIntegrationVerifyInvariantWithVerifyProperty(t *testing.T) {
+	root := t.TempDir()
+
+	writeRepoFile(t, root, ".tropis.yaml", `root: docs/specs
+tags:
+  - implements
+  - test
+  - integration
+  - property
+defaults:
+  verify:
+    - test
+    - integration
+  verify_mode: any
+  rule_implementation: true
+scan:
+  exclude:
+    - .git
+    - node_modules
+    - vendor
+    - docs/specs
+`)
+	writeRepoFile(t, root, "docs/specs/domains/demo/domain.yaml", `domain: demo
+prefix: DMO
+title: Demo domain
+description: Minimal domain for invariant verify integration test.
+`)
+	writeRepoFile(t, root, "docs/specs/domains/demo/glossary.yaml", `domain: demo
+terms:
+  - term: Widget
+    definition: A demo object.
+`)
+	writeRepoFile(t, root, "docs/specs/domains/demo/rules/DMO-EX-001.yaml", `id: DMO-EX-001
+domain: demo
+title: Demo rule with invariant verify
+status: validated
+rev: 1
+statement: Every widget action checks permissions.
+invariants:
+  - id: DMO-EX-001.I1
+    text: A widget action requires permission.
+    verify:
+      - property
+scenarios:
+  - id: DMO-EX-001.S1
+    given: A caller has permission.
+    when: The caller runs the action.
+    then: The action succeeds.
+errors:
+  - id: DMO-EX-001.E1
+    when: The caller has no permission.
+    response: The action returns forbidden.
+    verify:
+      - integration
+`)
+
+	m, err := model.New(model.Deps{RepoRoot: root})
+	if err != nil {
+		t.Fatalf("model.New: %v", err)
+	}
+	tr, err := traceability.New(traceability.Deps{RepoRoot: root, Model: m.Queries()})
+	if err != nil {
+		t.Fatalf("traceability.New: %v", err)
+	}
+
+	rHash, units := ruleHashes(t, m, "DMO-EX-001")
+	if units["I1"] == "" {
+		t.Fatalf("expected unit hash for I1, got units=%v", units)
+	}
+
+	writeRepoFile(t, root, "src/widget.go",
+		"package widget\n\n"+
+			"// "+"@implements(DMO-EX-001#"+rHash+")\n"+
+			"func Run() {}\n")
+	writeRepoFile(t, root, "src/widget_test.go",
+		"package widget\n\n"+
+			"// "+"@test(DMO-EX-001.S1#"+units["S1"]+")\n"+
+			"func TestS1() {}\n\n"+
+			"// "+"@integration(DMO-EX-001.E1#"+units["E1"]+")\n"+
+			"func TestE1() {}\n")
+
+	before, err := tr.Verify(context.Background())
+	if err != nil {
+		t.Fatalf("Verify without property tag: %v", err)
+	}
+	if before.OK || before.MissingCount != 1 {
+		t.Fatalf("expected Verify to fail with 1 MISSING row, got OK=%v MissingCount=%d report=%+v", before.OK, before.MissingCount, before)
+	}
+	foundMissing := false
+	for _, doc := range before.Documents {
+		if doc.ID != "DMO-EX-001" {
+			continue
+		}
+		for _, row := range doc.Rows {
+			if row.Unit == "I1" && row.Kind == "property" && row.Status == domain.StatusMissing && row.Required {
+				foundMissing = true
+			}
+		}
+	}
+	if !foundMissing {
+		t.Fatalf("expected required MISSING row for I1 property, got %+v", before.Documents)
+	}
+
+	writeRepoFile(t, root, "src/widget_prop_test.go",
+		"package widget\n\n"+
+			"// "+"@property(DMO-EX-001.I1#"+units["I1"]+")\n"+
+			"func TestI1Property() {}\n")
+
+	after, err := tr.Verify(context.Background())
+	if err != nil {
+		t.Fatalf("Verify with fresh property tag: %v", err)
+	}
+	if !after.OK || after.MissingCount != 0 || len(after.Issues) != 0 {
+		t.Fatalf("expected Verify to pass with fresh @property tag, got %+v", after)
+	}
+	foundOK := false
+	for _, doc := range after.Documents {
+		if doc.ID != "DMO-EX-001" {
+			continue
+		}
+		for _, row := range doc.Rows {
+			if row.Unit == "I1" && row.Kind == "property" && row.Status == domain.StatusOK && row.Required &&
+				len(row.Locations) == 1 && row.Locations[0].File == "src/widget_prop_test.go" && row.Locations[0].Line == 3 {
+				foundOK = true
+			}
+		}
+	}
+	if !foundOK {
+		t.Fatalf("expected ok row for I1 property at src/widget_prop_test.go:3, got %+v", after.Documents)
+	}
+}

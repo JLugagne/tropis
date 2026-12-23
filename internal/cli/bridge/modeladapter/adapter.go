@@ -127,7 +127,9 @@ func (a *adapter) Describe(ctx context.Context, id string) (*clidom.Description,
 		out.Statement = r.Statement()
 		out.Interaction = r.Interaction()
 		for _, inv := range r.Invariants() {
-			out.Invariants = append(out.Invariants, clidom.Invariant{ID: inv.ID, Text: inv.Text})
+			out.Invariants = append(out.Invariants, clidom.Invariant{
+				ID: inv.ID, Text: inv.Text, Verify: append([]string(nil), inv.Verify...),
+			})
 		}
 		for _, s := range r.Scenarios() {
 			out.Scenarios = append(out.Scenarios, clidom.Scenario{

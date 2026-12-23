@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/JLugagne/tropis/internal/model/domain"
 	"github.com/JLugagne/tropis/internal/model/domain/repositories/tropisrepo"
@@ -19,7 +21,7 @@ type pathOverride struct {
 }
 
 // Check validates the referential structure and returns every finding.
-// @implements(MDL-DOM-001#c9f659c3, MDL-TERM-001#73e11a3a)
+// @implements(MDL-DOM-001#c9f659c3, MDL-TERM-001#8af896c2)
 func (a *App) Check(ctx context.Context) (*domain.CheckReport, error) {
 	return a.check(ctx, nil)
 }
@@ -147,11 +149,146 @@ func (a *App) check(ctx context.Context, override *pathOverride) (*domain.CheckR
 		}
 		return findings[i].Message < findings[j].Message
 	})
+	warnings := validationWarnings(ref)
+	warnings = append(warnings, glossaryTermWarnings(ref)...)
 	return &domain.CheckReport{
 		OK:       len(findings) == 0,
 		Findings: findings,
-		Warnings: validationWarnings(ref),
+		Warnings: warnings,
 	}, nil
+}
+
+func glossaryTermWarnings(ref *domain.Referential) []domain.Finding {
+	var out []domain.Finding
+	for _, r := range ref.Rules {
+		if r.Status() == domain.RuleDeprecated {
+			continue
+		}
+		g, ok := ref.Glossaries[r.Domain()]
+		if !ok || len(g.Terms) == 0 {
+			continue
+		}
+		known := make(map[string]bool, len(g.Terms))
+		for _, t := range g.Terms {
+			if strings.TrimSpace(t.Term) != "" {
+				known[t.Term] = true
+			}
+		}
+		declared := make(map[string]bool, len(r.Terms()))
+		for _, t := range r.Terms() {
+			declared[t] = true
+		}
+		text := ruleNormativeText(r)
+		file := ref.Files[string(r.ID())]
+
+		var missing []string
+		for _, t := range g.Terms {
+			if declared[t.Term] || strings.TrimSpace(t.Term) == "" {
+				continue
+			}
+			if containsWholeTerm(text, t.Term) {
+				missing = append(missing, t.Term)
+			}
+		}
+		sort.Strings(missing)
+		for _, term := range missing {
+			out = append(out, domain.Finding{
+				File:    file,
+				Field:   "terms",
+				Code:    "UNDECLARED_TERM",
+				Message: fmt.Sprintf("rule %s uses glossary term %q without listing it in terms", r.ID(), term),
+			})
+		}
+
+		var unused []string
+		for _, term := range r.Terms() {
+			if !known[term] {
+				continue
+			}
+			if !containsWholeTerm(text, term) {
+				unused = append(unused, term)
+			}
+		}
+		sort.Strings(unused)
+		for _, term := range unused {
+			out = append(out, domain.Finding{
+				File:    file,
+				Field:   "terms",
+				Code:    "UNUSED_TERM",
+				Message: fmt.Sprintf("rule %s lists glossary term %q in terms without using it in the rule text", r.ID(), term),
+			})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].File != out[j].File {
+			return out[i].File < out[j].File
+		}
+		if out[i].Code != out[j].Code {
+			return out[i].Code < out[j].Code
+		}
+		return out[i].Message < out[j].Message
+	})
+	return out
+}
+
+func ruleNormativeText(r *domain.Rule) string {
+	var b strings.Builder
+	b.WriteString(r.Statement())
+	for _, inv := range r.Invariants() {
+		b.WriteByte('\n')
+		b.WriteString(inv.Text)
+	}
+	for _, sc := range r.Scenarios() {
+		b.WriteByte('\n')
+		b.WriteString(sc.Given)
+		b.WriteByte('\n')
+		b.WriteString(sc.When)
+		b.WriteByte('\n')
+		b.WriteString(sc.Then)
+	}
+	for _, ec := range r.Errors() {
+		b.WriteByte('\n')
+		b.WriteString(ec.When)
+		b.WriteByte('\n')
+		b.WriteString(ec.Response)
+	}
+	return b.String()
+}
+
+func containsWholeTerm(text, term string) bool {
+	needle := strings.ToLower(strings.TrimSpace(term))
+	if needle == "" {
+		return false
+	}
+	haystack := strings.ToLower(text)
+	offset := 0
+	for offset <= len(haystack)-len(needle) {
+		idx := strings.Index(haystack[offset:], needle)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(needle)
+		leftOK := true
+		if start > 0 {
+			r, _ := utf8.DecodeLastRuneInString(haystack[:start])
+			leftOK = !isTermWordRune(r)
+		}
+		rightOK := true
+		if end < len(haystack) {
+			r, _ := utf8.DecodeRuneInString(haystack[end:])
+			rightOK = !isTermWordRune(r)
+		}
+		if leftOK && rightOK {
+			return true
+		}
+		offset = start + 1
+	}
+	return false
+}
+
+func isTermWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
 }
 
 func validationWarnings(ref *domain.Referential) []domain.Finding {
@@ -364,6 +501,7 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 		for _, inv := range rule.Invariants() {
 			checkUnitID(add, path, id, inv.ID)
 			checkDuplicateUnit(inv.ID)
+			checkVerifyKinds(add, cfg, path, inv.ID, inv.Verify)
 		}
 		for _, sc := range rule.Scenarios() {
 			checkUnitID(add, path, id, sc.ID)

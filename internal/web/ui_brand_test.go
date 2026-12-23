@@ -246,3 +246,40 @@ func TestUIThemeInvalidStoredValueFallsBackToAuto(t *testing.T) {
 		assert(button.textContent.includes('Theme: auto'), 'invalid stored theme shows auto on theme control');
 	`)
 }
+
+func TestStylesheetTermTooltipReadableInAutoDarkMode(t *testing.T) {
+	sub, err := fs.Sub(assetsFS, "assets")
+	if err != nil {
+		t.Fatalf("fs.Sub(assets): %v", err)
+	}
+	cssBytes, err := fs.ReadFile(sub, "styles.css")
+	if err != nil {
+		t.Fatalf("read styles.css: %v", err)
+	}
+	css := string(cssBytes)
+
+	// Extract the .term-tooltip rule block.
+	tooltipBlockRe := regexp.MustCompile(`(?s)\.term-tooltip\s*\{[^}]*\}`)
+	tooltipBlock := tooltipBlockRe.FindString(css)
+	if tooltipBlock == "" {
+		t.Fatal("missing .term-tooltip CSS rule")
+	}
+
+	// In auto dark mode (@media prefers-color-scheme: dark), --brand-hull flips to #f8fafc.
+	// .term-tooltip uses light text (#f8fafc), so its background must never resolve to var(--brand-hull)
+	// without an explicit prefers-color-scheme: dark override.
+	if strings.Contains(tooltipBlock, "var(--brand-hull)") {
+		re := regexp.MustCompile(`(?s)@media\s*\(prefers-color-scheme:\s*dark\)\s*\{[^}]*\.term-tooltip\b`)
+		if !re.MatchString(css) {
+			t.Fatal(".term-tooltip uses var(--brand-hull) (white in auto dark mode) without a prefers-color-scheme: dark background override")
+		}
+	}
+	if !strings.Contains(tooltipBlock, "var(--tooltip-bg)") {
+		t.Fatalf("expected .term-tooltip to use var(--tooltip-bg), got:\n%s", tooltipBlock)
+	}
+	mediaRe := regexp.MustCompile(`(?s)@media\s*\(prefers-color-scheme:\s*dark\)\s*\{.*?--tooltip-bg:\s*#1a2942`)
+	darkRe := regexp.MustCompile(`(?s):root\[data-theme="dark"\]\s*\{[^}]*--tooltip-bg:\s*#1a2942`)
+	if !mediaRe.MatchString(css) || !darkRe.MatchString(css) {
+		t.Fatal("--tooltip-bg must be set to a dark surface in both prefers-color-scheme: dark and [data-theme=dark]")
+	}
+}

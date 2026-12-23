@@ -70,6 +70,14 @@ func TestRuleHashChangesWithNormativeContent(t *testing.T) {
 	if domain.HashRule(domain.ReconstituteRule(d)) == base {
 		t.Fatal("depends_on change did not change the hash")
 	}
+
+	d = r.Data()
+	d.Invariants = []domain.Invariant{{ID: "MDL-HASH-001.I1", Text: "Always holds."}}
+	invBase := domain.HashRule(domain.ReconstituteRule(d))
+	d.Invariants = []domain.Invariant{{ID: "MDL-HASH-001.I1", Text: "Always holds.", Verify: []string{"property"}}}
+	if domain.HashRule(domain.ReconstituteRule(d)) == invBase {
+		t.Fatal("invariant verify change did not change the hash")
+	}
 }
 
 // @test(MDL-HASH-001.S4#fa16be89)

@@ -201,7 +201,12 @@ func cloneInvariants(in []Invariant) []Invariant {
 	if in == nil {
 		return nil
 	}
-	return append([]Invariant(nil), in...)
+	out := make([]Invariant, len(in))
+	for i, inv := range in {
+		inv.Verify = cloneStrings(inv.Verify)
+		out[i] = inv
+	}
+	return out
 }
 
 func cloneScenarios(in []Scenario) []Scenario {

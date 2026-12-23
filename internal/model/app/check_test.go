@@ -127,3 +127,218 @@ resolution:
 		t.Errorf("valid file:src/code.go target/ref must not fail check, got %+v", rep.Findings)
 	}
 }
+
+// @test(MDL-TERM-001.S4#5b2cf998)
+func TestCheckWarnsOnUndeclaredGlossaryTermsAndValidatesInvariantVerify(t *testing.T) {
+	dir := t.TempDir()
+	copyFile := func(src, dst string) {
+		t.Helper()
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatalf("read %s: %v", src, err)
+		}
+		full := filepath.Join(dir, filepath.FromSlash(dst))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, name := range []string{"config", "domain", "glossary", "rule", "ingress", "decision", "inbox", "comment"} {
+		copyFile(filepath.Join("../../../docs/specs/schema", name+".json"), "docs/specs/schema/"+name+".json")
+	}
+	write(".tropis.yaml", "root: docs/specs\ntags:\n  - implements\n  - test\n  - property\ndefaults:\n  verify:\n    - test\n  verify_mode: any\n  rule_implementation: true\nscan:\n  exclude:\n    - docs/specs\n")
+	write("docs/specs/domains/sharing/domain.yaml", "domain: sharing\nprefix: SHR\ntitle: Sharing\ndescription: Sharing domain.\n")
+	write("docs/specs/domains/sharing/glossary.yaml", `domain: sharing
+terms:
+  - term: Member
+    definition: A user in a shared workspace.
+  - term: Workspace
+    definition: A shared container.
+  - term: Key
+    definition: An access credential.
+`)
+	write("docs/specs/domains/sharing/rules/SHR-ACL-001.yaml", `id: SHR-ACL-001
+domain: sharing
+title: Member access rule
+status: draft
+rev: 1
+statement: A Member must belong to a Workspace. Remember the monkey rule.
+terms:
+  - Workspace
+invariants:
+  - id: SHR-ACL-001.I1
+    text: A Member keeps read access.
+    verify:
+      - property
+`)
+	write("docs/specs/domains/sharing/rules/SHR-ACL-002.yaml", `id: SHR-ACL-002
+domain: sharing
+title: Unknown invariant verify kind
+status: draft
+rev: 1
+statement: No glossary words here.
+invariants:
+  - id: SHR-ACL-002.I1
+    text: Holds always.
+    verify:
+      - fuzz
+`)
+
+	repo := yamlrepo.New(dir)
+	a := app.New(app.Deps{Repo: repo})
+	rep, err := a.Check(context.Background())
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+
+	// SHR-ACL-002.I1 declares undeclared verify kind "fuzz".
+	foundVerifyErr := false
+	for _, f := range rep.Findings {
+		if f.Code == "VERIFY_KIND" && f.Field == "verify" {
+			foundVerifyErr = true
+		}
+	}
+	if !foundVerifyErr {
+		t.Errorf("expected VERIFY_KIND finding for invariant verify kind 'fuzz', got findings=%+v", rep.Findings)
+	}
+
+	// SHR-ACL-001 uses Member without listing it in terms; Workspace is listed;
+	// "Remember" and "monkey" must NOT match "Member" or "Key".
+	foundMemberWarn := false
+	for _, w := range rep.Warnings {
+		if w.Code != "UNDECLARED_TERM" {
+			continue
+		}
+		if w.File == "docs/specs/domains/sharing/rules/SHR-ACL-001.yaml" && w.Field == "terms" {
+			if containsSubstr(w.Message, "Member") {
+				foundMemberWarn = true
+			}
+			if containsSubstr(w.Message, "Workspace") {
+				t.Errorf("declared term Workspace must not trigger UNDECLARED_TERM warning: %+v", w)
+			}
+			if containsSubstr(w.Message, "Key") {
+				t.Errorf("substring match 'monkey' must not trigger UNDECLARED_TERM for Key: %+v", w)
+			}
+		}
+	}
+	if !foundMemberWarn {
+		t.Errorf("expected UNDECLARED_TERM warning for Member on SHR-ACL-001, got warnings=%+v", rep.Warnings)
+	}
+}
+
+func containsSubstr(s, sub string) bool {
+	return len(sub) == 0 || (len(s) >= len(sub) && indexOf(s, sub) >= 0)
+}
+
+func indexOf(s, sub string) int {
+	for i := 0; i <= len(s)-len(sub); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}
+
+// @test(MDL-TERM-001.S5#602f7ce5)
+func TestCheckWarnsOnUnusedGlossaryTerms(t *testing.T) {
+	dir := t.TempDir()
+	copyFile := func(src, dst string) {
+		t.Helper()
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatalf("read %s: %v", src, err)
+		}
+		full := filepath.Join(dir, filepath.FromSlash(dst))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, name := range []string{"config", "domain", "glossary", "rule", "ingress", "decision", "inbox", "comment"} {
+		copyFile(filepath.Join("../../../docs/specs/schema", name+".json"), "docs/specs/schema/"+name+".json")
+	}
+	write(".tropis.yaml", "root: docs/specs\ntags:\n  - implements\n  - test\ndefaults:\n  verify:\n    - test\n  verify_mode: any\n  rule_implementation: true\nscan:\n  exclude:\n    - docs/specs\n")
+	write("docs/specs/domains/sharing/domain.yaml", "domain: sharing\nprefix: SHR\ntitle: Sharing\ndescription: Sharing domain.\n")
+	write("docs/specs/domains/sharing/glossary.yaml", `domain: sharing
+terms:
+  - term: Member
+    definition: A user in a shared workspace.
+  - term: Workspace
+    definition: A shared container.
+`)
+	// SHR-ACL-001 lists Member (unused) and Workspace (used).
+	write("docs/specs/domains/sharing/rules/SHR-ACL-001.yaml", `id: SHR-ACL-001
+domain: sharing
+title: Workspace rule
+status: draft
+rev: 1
+statement: A Workspace must have a name.
+terms:
+  - Member
+  - Workspace
+`)
+	// SHR-ACL-002 lists Ghost (not in glossary -> UNKNOWN_TERM finding, not UNUSED_TERM warning).
+	write("docs/specs/domains/sharing/rules/SHR-ACL-002.yaml", `id: SHR-ACL-002
+domain: sharing
+title: Unknown term rule
+status: draft
+rev: 1
+statement: Plain rule.
+terms:
+  - Ghost
+`)
+
+	repo := yamlrepo.New(dir)
+	a := app.New(app.Deps{Repo: repo})
+	rep, err := a.Check(context.Background())
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+
+	foundUnusedMember := false
+	for _, w := range rep.Warnings {
+		if w.Code != "UNUSED_TERM" {
+			continue
+		}
+		if w.File == "docs/specs/domains/sharing/rules/SHR-ACL-001.yaml" && w.Field == "terms" {
+			if containsSubstr(w.Message, "Member") {
+				foundUnusedMember = true
+			}
+			if containsSubstr(w.Message, "Workspace") {
+				t.Errorf("used term Workspace must not trigger UNUSED_TERM: %+v", w)
+			}
+		}
+		if w.File == "docs/specs/domains/sharing/rules/SHR-ACL-002.yaml" && containsSubstr(w.Message, "Ghost") {
+			t.Errorf("unknown term Ghost must not trigger UNUSED_TERM warning: %+v", w)
+		}
+	}
+	if !foundUnusedMember {
+		t.Errorf("expected UNUSED_TERM warning for Member on SHR-ACL-001, got warnings=%+v", rep.Warnings)
+	}
+}

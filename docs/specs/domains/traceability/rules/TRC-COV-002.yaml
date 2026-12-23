@@ -2,10 +2,10 @@ id: TRC-COV-002
 domain: traceability
 title: Scenarios and errors need the verification kinds that they declare
 status: validated
-rev: 2
-validated_hash: 76bc1949
+rev: 3
+validated_hash: ed104e86
 glossary_hash: e07da34c
-statement: 'A scenario or error case with a verify list needs one fresh tag for each listed kind. The tags must target the unit identifier. Without a verify list, the configured default kinds apply with the configured match mode, unless the rule sets `traceable: false`.'
+statement: 'A unit with a verify list needs one fresh tag for each listed kind. The tags must target the unit identifier. Without a verify list, the configured default kinds apply to scenarios and error cases with the configured match mode, unless the rule sets `traceable: false`.'
 terms:
   - Verification unit
   - Verification tag
@@ -19,7 +19,7 @@ invariants:
   - id: TRC-COV-002.I3
     text: A verification tag for the parent document never satisfies the coverage of one of its units.
   - id: TRC-COV-002.I4
-    text: Verification tags on invariants are optional for coverage. When an invariant tag or a draft rule tag has a hash, verify checks its freshness.
+    text: Verification tags on invariants without a verify list are optional for coverage. An invariant with a verify list needs one fresh tag for each listed kind. When an invariant tag or a draft rule tag has a hash, verify checks its freshness.
 scenarios:
   - id: TRC-COV-002.S1
     given: A scenario declares verify as test and e2e.
@@ -41,6 +41,10 @@ scenarios:
     given: 'A validated rule sets `traceable: false` and its scenarios have no verify list and no tags.'
     when: verify runs.
     then: verify reports no MISSING unit coverage for that rule.
+  - id: TRC-COV-002.S6
+    given: An invariant declares verify as property.
+    when: No property tag targets the invariant.
+    then: The coverage is MISSING for property.
 errors:
   - id: TRC-COV-002.E1
     when: A unit has no tag for a required verification kind.

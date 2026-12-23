@@ -79,10 +79,14 @@ func RuleCanonical(r *Rule) any {
 	if len(r.invariants) > 0 {
 		arr := make([]any, 0, len(r.invariants))
 		for _, inv := range r.invariants {
-			arr = append(arr, map[string]any{
+			entry := map[string]any{
 				"id":   inv.ID,
 				"text": NormalizeText(inv.Text),
-			})
+			}
+			if len(inv.Verify) > 0 {
+				entry["verify"] = normalizeStringList(inv.Verify)
+			}
+			arr = append(arr, entry)
 		}
 		m["invariants"] = arr
 	}

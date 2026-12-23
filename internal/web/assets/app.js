@@ -1063,7 +1063,118 @@
     return '<a class="mono location-link" href="' + esc(route) + '">' + esc(label) + '</a>';
   }
 
-  // @implements(WEB-QUEUE-001#57954ee3)
+  // @implements(WEB-QUEUE-001#a585c029)
+  function makeQueue(kind, label, list) {
+    var src = Array.isArray(list) ? list : [];
+    var ids = [];
+    var items = [];
+    src.forEach(function (entry) {
+      if (!entry) return;
+      if (typeof entry === 'string') {
+        ids.push(entry);
+        items.push({ id: entry, title: '', status: '', fresh: false });
+        return;
+      }
+      if (!entry.id) return;
+      ids.push(entry.id);
+      items.push({
+        id: entry.id,
+        title: entry.title || '',
+        status: entry.status || '',
+        fresh: Boolean(entry.fresh)
+      });
+    });
+    return { kind: kind, label: label || '', ids: ids, items: items };
+  }
+
+  function updateQueueItemStatus(kind, doc) {
+    if (!doc || !doc.id || !state.queue || state.queue.kind !== kind || !Array.isArray(state.queue.items)) return;
+    for (var i = 0; i < state.queue.items.length; i += 1) {
+      if (state.queue.items[i].id === doc.id) {
+        if (doc.title) state.queue.items[i].title = doc.title;
+        if (doc.status) state.queue.items[i].status = doc.status;
+        if (doc.fresh !== undefined) state.queue.items[i].fresh = Boolean(doc.fresh);
+        break;
+      }
+    }
+  }
+
+  function tocDotClass(kind, item) {
+    var status = item && item.status ? String(item.status) : '';
+    if (kind === 'rule') {
+      if (status === 'validated') return item.fresh ? 'toc-dot--ok' : 'toc-dot--warn';
+      if (status === 'draft') return 'toc-dot--draft';
+      return 'toc-dot--muted';
+    }
+    if (kind === 'decision') {
+      if (status === 'accepted') return item.fresh ? 'toc-dot--ok' : 'toc-dot--warn';
+      if (status === 'proposed' || status === 'draft') return 'toc-dot--draft';
+      return 'toc-dot--muted';
+    }
+    if (kind === 'inbox') {
+      if (status === 'resolved') return 'toc-dot--ok';
+      if (status === 'open') return 'toc-dot--warn';
+      if (status === 'answered') return 'toc-dot--draft';
+      return 'toc-dot--muted';
+    }
+    return 'toc-dot--muted';
+  }
+
+  function queueTocCardHtml(kind, currentId, fallbackLabel, fallbackList) {
+    var items = null;
+    var label = '';
+    var badge = '';
+    var q = queueNeighbors(kind, currentId);
+    if (q && state.queue) {
+      items = Array.isArray(state.queue.items) && state.queue.items.length === state.queue.ids.length
+        ? state.queue.items
+        : state.queue.ids.map(function (id) { return { id: id, title: '', status: '', fresh: false }; });
+      label = state.queue.label || (kind === 'rule' ? 'Rules' : (kind === 'decision' ? 'Decisions' : 'Inbox'));
+      badge = String(q.index + 1) + ' / ' + String(q.total);
+    } else if (Array.isArray(fallbackList) && fallbackList.length > 0) {
+      items = fallbackList.map(function (entry) {
+        return {
+          id: entry.id,
+          title: entry.title || '',
+          status: entry.status || '',
+          fresh: Boolean(entry.fresh)
+        };
+      });
+      label = fallbackLabel || 'Rules';
+      badge = String(items.length);
+    }
+    if (!items || !items.length) return '';
+
+    var linksHtml = items.map(function (item) {
+      var isCurrent = item.id === currentId;
+      var href = queueRouteFor(kind, item.id);
+      return '<a class="toc-item' + (isCurrent ? ' is-current' : '') + '" href="' + esc(href) + '"' +
+        ' data-toc-id="' + esc(item.id) + '"' +
+        (isCurrent ? ' aria-current="page"' : '') + '>' +
+          '<span class="toc-item-head">' +
+            '<span class="toc-dot ' + tocDotClass(kind, item) + '" aria-hidden="true"></span>' +
+            '<span class="toc-id">' + esc(item.id) + '</span>' +
+          '</span>' +
+          (item.title ? '<span class="toc-title">' + esc(item.title) + '</span>' : '') +
+        '</a>';
+    }).join('');
+
+    return '<section class="rail-card rail-toc" aria-label="Table of contents">' +
+      '<div class="rail-toc-header">' +
+        '<h3 title="' + esc(label) + '">' + esc(label) + '</h3>' +
+        '<span class="badge badge-neutral mono">' + esc(badge) + '</span>' +
+      '</div>' +
+      '<nav class="rail-toc-list" aria-label="' + esc(label) + '">' + linksHtml + '</nav>' +
+    '</section>';
+  }
+
+  function scrollCurrentTocItem() {
+    var active = app.querySelector('.rail-toc .toc-item.is-current');
+    if (active && typeof active.scrollIntoView === 'function') {
+      try { active.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+    }
+  }
+
   function queueNeighbors(kind, currentId) {
     if (!state.queue || state.queue.kind !== kind || !Array.isArray(state.queue.ids)) return null;
     var idx = state.queue.ids.indexOf(currentId);
@@ -3008,7 +3119,7 @@
     var startRulesBtn = document.getElementById('start-rule-queue');
     if (startRulesBtn) {
       startRulesBtn.addEventListener('click', function () {
-        state.queue = { kind: 'rule', ids: reviewableRules.map(function (r) { return r.id; }) };
+        state.queue = makeQueue('rule', 'Review queue', reviewableRules);
         window.location.hash = '#/rules/' + encodeURIComponent(reviewableRules[0].id);
       });
     }
@@ -3016,14 +3127,14 @@
     var startDecBtn = document.getElementById('start-decision-queue');
     if (startDecBtn) {
       startDecBtn.addEventListener('click', function () {
-        state.queue = { kind: 'decision', ids: proposedDecisions.map(function (d) { return d.id; }) };
+        state.queue = makeQueue('decision', 'Review decisions', proposedDecisions);
         window.location.hash = '#/decisions/' + encodeURIComponent(proposedDecisions[0].id);
       });
     }
 
     Array.prototype.forEach.call(app.querySelectorAll('[data-start-rule]'), function (a) {
       a.addEventListener('click', function () {
-        state.queue = { kind: 'rule', ids: reviewableRules.map(function (r) { return r.id; }) };
+        state.queue = makeQueue('rule', 'Review queue', reviewableRules);
       });
     });
   }
@@ -3117,7 +3228,8 @@
 
       Array.prototype.forEach.call(results.querySelectorAll('[data-rule-id]'), function (a) {
         a.addEventListener('click', function () {
-          state.queue = { kind: 'rule', ids: items.map(function (r) { return r.id; }) };
+          var label = current.domain ? ('Domain: ' + current.domain) : 'Rules';
+          state.queue = makeQueue('rule', label, items);
         });
       });
     }
@@ -3185,7 +3297,8 @@
     document.getElementById('rules-start-review').addEventListener('click', function () {
       var items = filteredRules();
       if (!items.length) return;
-      state.queue = { kind: 'rule', ids: items.map(function (r) { return r.id; }) };
+      var label = current.domain ? ('Domain: ' + current.domain) : 'Rules';
+      state.queue = makeQueue('rule', label, items);
       window.location.hash = '#/rules/' + encodeURIComponent(items[0].id);
     });
   }
@@ -3347,6 +3460,8 @@
             '</div>' +
           '</section>' +
 
+          '<div id="rule-toc-slot">' + queueTocCardHtml('rule', rule.id) + '</div>' +
+
           '<section class="rail-card">' +
             '<h3>Metadata &amp; hashes</h3>' +
             '<dl class="kv">' +
@@ -3366,6 +3481,23 @@
     bindReviewDiffControls();
     setupCommentsPanel(rule.id, null);
     bindRuleReviewActions(rule, q);
+    scrollCurrentTocItem();
+
+    if (!q && rule.domain) {
+      api('/api/domains/' + encodeURIComponent(rule.domain)).then(function (dom) {
+        if (!isCurrent(seq) || !dom || !Array.isArray(dom.rules) || !dom.rules.length) return;
+        var slot = document.getElementById('rule-toc-slot');
+        if (!slot) return;
+        var domLabel = 'Domain: ' + rule.domain;
+        slot.innerHTML = queueTocCardHtml('rule', rule.id, domLabel, dom.rules);
+        scrollCurrentTocItem();
+        Array.prototype.forEach.call(slot.querySelectorAll('[data-toc-id]'), function (a) {
+          a.addEventListener('click', function () {
+            state.queue = makeQueue('rule', domLabel, dom.rules);
+          });
+        });
+      }).catch(function () {});
+    }
 
     document.getElementById('rule-edit-yaml').addEventListener('click', function () { openYamlForDocument(rule.id); });
     document.getElementById('rule-open-inbox').addEventListener('click', function () { openNewInboxModal(rule.id); });
@@ -3451,6 +3583,7 @@
           return api('/api/rules/' + encodeURIComponent(rule.id) + '/validate', { method: 'POST', body: {}, token: token });
         });
         if (outcome.cancelled) { setBusy(false); return; }
+        if (outcome.value) updateQueueItemStatus('rule', outcome.value);
         showToast('Rule ' + rule.id + ' validated.', 'success');
         refreshNavCounts();
         if (advance && queueInfo && queueInfo.next) {
@@ -3489,6 +3622,7 @@
             });
           });
           if (outcome.cancelled) { setBusy(false); return; }
+          if (outcome.value) updateQueueItemStatus('rule', outcome.value);
           showToast('Rule ' + rule.id + ' rejected.', 'success');
           refreshNavCounts();
           await reloadView({ preserveScroll: true });
@@ -3673,7 +3807,7 @@
       if (!resultsEl) return;
       Array.prototype.forEach.call(resultsEl.querySelectorAll('[data-inbox-id]'), function (a) {
         a.addEventListener('click', function () {
-          state.queue = { kind: 'inbox', ids: (list || []).map(function (i) { return i.id; }) };
+          state.queue = makeQueue('inbox', 'Inbox', list || []);
         });
       });
     }
@@ -3841,6 +3975,8 @@
             '</form>' +
           '</section>' +
 
+          queueTocCardHtml('inbox', item.id) +
+
           '<section class="rail-card">' +
             '<h3>Targets</h3>' +
             (targets.length ? linkListHtml(targets) : '<p class="empty-state">No targets.</p>') +
@@ -3863,6 +3999,7 @@
     bindRefreshButtons();
     setupCommentsPanel(item.id, commentsResult.ok ? null : commentsResult.error);
     bindInboxActions(item, closed);
+    scrollCurrentTocItem();
     document.getElementById('inb-edit-yaml').addEventListener('click', function () { openYamlForDocument(item.id); });
   }
 
@@ -4038,7 +4175,7 @@
 
       Array.prototype.forEach.call(el.querySelectorAll('[data-dec-id]'), function (a) {
         a.addEventListener('click', function () {
-          state.queue = { kind: 'decision', ids: items.map(function (d) { return d.id; }) };
+          state.queue = makeQueue('decision', 'Decisions', items);
         });
       });
     }
@@ -4156,6 +4293,8 @@
             '</div>' +
           '</section>' +
 
+          queueTocCardHtml('decision', dec.id) +
+
           '<section class="rail-card">' +
             '<h3>Metadata &amp; hashes</h3>' +
             '<dl class="kv">' +
@@ -4175,6 +4314,7 @@
     bindReviewDiffControls();
     setupCommentsPanel(dec.id, null);
     bindDecisionReviewActions(dec, q);
+    scrollCurrentTocItem();
     document.getElementById('dec-edit-yaml').addEventListener('click', function () { openYamlForDocument(dec.id); });
     document.getElementById('dec-open-inbox').addEventListener('click', function () { openNewInboxModal(dec.id); });
   }
@@ -4206,6 +4346,7 @@
           return api('/api/decisions/' + encodeURIComponent(dec.id) + '/accept', { method: 'POST', body: {}, token: token });
         });
         if (outcome.cancelled) { setBusy(false); return; }
+        if (outcome.value) updateQueueItemStatus('decision', outcome.value);
         showToast('Decision ' + dec.id + ' accepted.', 'success');
         refreshNavCounts();
         if (advance && queueInfo && queueInfo.next) {
@@ -4976,7 +5117,7 @@
 
     Array.prototype.forEach.call(app.querySelectorAll('[data-dom-rule]'), function (a) {
       a.addEventListener('click', function () {
-        state.queue = { kind: 'rule', ids: rules.map(function (r) { return r.id; }) };
+        state.queue = makeQueue('rule', 'Domain: ' + detail.domain, rules);
       });
     });
   }

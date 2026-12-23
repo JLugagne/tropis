@@ -179,6 +179,103 @@ func TestCheckValidatedRuleMissingGlossaryHashExitsOne(t *testing.T) {
 	}
 }
 
+// @integration(MDL-TERM-001.S4#5b2cf998, MDL-TERM-001.S5#602f7ce5)
+func TestCheckGlossaryTermWarningsJSONAndMarkdown(t *testing.T) {
+	r := newMiniRepo(t)
+	r.writeRel(t, "docs/specs/domains/sharing/glossary.yaml", `domain: sharing
+terms:
+  - term: Share
+    definition: A permission grant that lets a recipient read a document.
+    not: [Public link]
+  - term: Recipient
+    definition: A user who receives access through a share.
+  - term: AuditLog
+    definition: A record of sharing changes.
+`)
+	// Rule mentions Recipient in its text without listing it in terms (UNDECLARED_TERM),
+	// and lists AuditLog in terms without mentioning it in its text (UNUSED_TERM).
+	r.writeRel(t, "docs/specs/domains/sharing/rules/SHR-ACL-001.yaml", `id: SHR-ACL-001
+domain: sharing
+title: Only the owner creates a share
+status: draft
+rev: 1
+statement: Only the document owner creates a share for a recipient.
+terms:
+  - Share
+  - AuditLog
+invariants:
+  - id: SHR-ACL-001.I1
+    text: A share always has one owner and one recipient.
+scenarios:
+  - id: SHR-ACL-001.S1
+    given: A document owned by Alice.
+    when: Alice creates a share for Bob.
+    then: Bob can read the document.
+errors:
+  - id: SHR-ACL-001.E1
+    when: The caller is not the document owner.
+    response: The system returns a permission error.
+`)
+
+	// JSON output: check succeeds (exit 0) and exposes both warnings.
+	code, out, errw := r.run("check", "--format", "json")
+	if code != 0 {
+		t.Fatalf("check --format json exit = %d, want 0 (out=%s stderr=%s)", code, out, errw)
+	}
+	var rep struct {
+		OK       bool `json:"ok"`
+		Findings []struct {
+			Code string `json:"code"`
+		} `json:"findings"`
+		Warnings []struct {
+			File    string `json:"file"`
+			Field   string `json:"field"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("invalid json: %v (%s)", err, out)
+	}
+	if !rep.OK || len(rep.Findings) != 0 {
+		t.Fatalf("expected ok=true with no findings, got %s", out)
+	}
+	var foundUndeclared, foundUnused bool
+	for _, w := range rep.Warnings {
+		if w.Code == "UNDECLARED_TERM" && w.Field == "terms" &&
+			strings.Contains(w.File, "SHR-ACL-001.yaml") &&
+			strings.Contains(w.Message, "SHR-ACL-001") && strings.Contains(w.Message, "Recipient") {
+			foundUndeclared = true
+		}
+		if w.Code == "UNUSED_TERM" && w.Field == "terms" &&
+			strings.Contains(w.File, "SHR-ACL-001.yaml") &&
+			strings.Contains(w.Message, "SHR-ACL-001") && strings.Contains(w.Message, "AuditLog") {
+			foundUnused = true
+		}
+	}
+	if !foundUndeclared || !foundUnused {
+		t.Fatalf("expected UNDECLARED_TERM (Recipient) and UNUSED_TERM (AuditLog) in warnings, got %+v", rep.Warnings)
+	}
+
+	// Markdown output: check succeeds (exit 0) and renders both warnings under ## Warnings.
+	code, mdOut, errw := r.run("check", "--format", "md")
+	if code != 0 {
+		t.Fatalf("check --format md exit = %d, want 0 (out=%s stderr=%s)", code, mdOut, errw)
+	}
+	for _, want := range []string{
+		"## Warnings",
+		"UNDECLARED_TERM",
+		"Recipient",
+		"UNUSED_TERM",
+		"AuditLog",
+		"SHR-ACL-001.yaml",
+	} {
+		if !strings.Contains(mdOut, want) {
+			t.Fatalf("check --format md output missing %q:\n%s", want, mdOut)
+		}
+	}
+}
+
 // --- CLI-DESC-001 ---
 
 // @integration(CLI-DESC-001.S4#8d46438e)

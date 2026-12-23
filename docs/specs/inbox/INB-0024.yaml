@@ -1,0 +1,19 @@
+id: INB-0024
+kind: change_request
+target:
+  - WEB-QUEUE-001
+status: resolved
+blocking: false
+opened_by: agent
+assigned_to: human
+title: Reopen WEB-QUEUE-001 for review
+thread:
+  - by: agent
+    at: "2026-12-23T22:56:44Z"
+    text: The current semantic hash differs from the recorded hash.
+  - by: human
+    at: "2026-12-23T22:59:27Z"
+    text: Rule validated.
+resolution:
+  action: rule_updated
+  ref: WEB-QUEUE-001

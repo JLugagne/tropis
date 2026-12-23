@@ -62,6 +62,7 @@ func (a *Adapter) Snapshot(ctx context.Context) (*modelport.Snapshot, error) {
 				Suffix:      suffix,
 				Kind:        "invariant",
 				Description: inv.Text,
+				Verify:      append([]string(nil), inv.Verify...),
 				Hash:        unitHashes[suffix],
 			})
 		}

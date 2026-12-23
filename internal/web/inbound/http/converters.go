@@ -46,7 +46,10 @@ func toInvariants(in []domain.Invariant) []v1.Invariant {
 	}
 	out := make([]v1.Invariant, 0, len(in))
 	for _, inv := range in {
-		out = append(out, v1.Invariant{ID: inv.ID, Text: inv.Text})
+		out = append(out, v1.Invariant{
+			ID: inv.ID, Text: inv.Text,
+			Verify: append([]string(nil), inv.Verify...),
+		})
 	}
 	return out
 }

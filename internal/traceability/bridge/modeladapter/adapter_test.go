@@ -60,7 +60,7 @@ func TestSnapshotTranslatesReferentialAndHashes(t *testing.T) {
 		Rev:        3,
 		Traceable:  true,
 		Statement:  "A reader cannot modify a document.",
-		Invariants: []modeldomain.Invariant{{ID: "SHR-ACL-012.I1", Text: "Reader implies no write."}},
+		Invariants: []modeldomain.Invariant{{ID: "SHR-ACL-012.I1", Text: "Reader implies no write.", Verify: []string{"property"}}},
 		Scenarios: []modeldomain.Scenario{{
 			ID: "SHR-ACL-012.S1", Given: "A reader", When: "writes", Then: "it fails", Verify: []string{"test"},
 		}},
@@ -101,7 +101,7 @@ func TestSnapshotTranslatesReferentialAndHashes(t *testing.T) {
 	if len(rv.Units) != 2 {
 		t.Fatalf("units = %+v", rv.Units)
 	}
-	if rv.Units[0].ID != "SHR-ACL-012.I1" || rv.Units[0].Suffix != "I1" || rv.Units[0].Kind != "invariant" || rv.Units[0].Description != "Reader implies no write." {
+	if rv.Units[0].ID != "SHR-ACL-012.I1" || rv.Units[0].Suffix != "I1" || rv.Units[0].Kind != "invariant" || rv.Units[0].Description != "Reader implies no write." || len(rv.Units[0].Verify) != 1 || rv.Units[0].Verify[0] != "property" {
 		t.Fatalf("invariant view = %+v", rv.Units[0])
 	}
 	if rv.Units[1].ID != "SHR-ACL-012.S1" || rv.Units[1].Suffix != "S1" || rv.Units[1].Kind != "scenario" || rv.Units[1].Description != "Given A reader; when writes; then it fails" || len(rv.Units[1].Verify) != 1 {

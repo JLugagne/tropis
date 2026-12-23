@@ -30,8 +30,9 @@ type ruleYAML struct {
 }
 
 type invariantYAML struct {
-	ID   string `yaml:"id"`
-	Text string `yaml:"text"`
+	ID     string   `yaml:"id"`
+	Text   string   `yaml:"text"`
+	Verify []string `yaml:"verify,omitempty"`
 }
 
 type scenarioYAML struct {
@@ -172,7 +173,7 @@ func decodeRule(data []byte) (*domain.Rule, error) {
 	}
 	invariants := make([]domain.Invariant, len(y.Invariants))
 	for i, inv := range y.Invariants {
-		invariants[i] = domain.Invariant{ID: inv.ID, Text: inv.Text}
+		invariants[i] = domain.Invariant{ID: inv.ID, Text: inv.Text, Verify: inv.Verify}
 	}
 	scenarios := make([]domain.Scenario, len(y.Scenarios))
 	for i, sc := range y.Scenarios {
@@ -409,7 +410,7 @@ func encodeRule(r *domain.Rule) ([]byte, error) {
 		Interaction:   d.Interaction,
 	}
 	for _, inv := range d.Invariants {
-		y.Invariants = append(y.Invariants, invariantYAML{ID: inv.ID, Text: inv.Text})
+		y.Invariants = append(y.Invariants, invariantYAML{ID: inv.ID, Text: inv.Text, Verify: inv.Verify})
 	}
 	for _, sc := range d.Scenarios {
 		y.Scenarios = append(y.Scenarios, scenarioYAML{ID: sc.ID, Given: sc.Given, When: sc.When, Then: sc.Then, Verify: sc.Verify})

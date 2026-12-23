@@ -2,8 +2,8 @@ id: WEB-QUEUE-001
 domain: web
 title: The Web UI provides a sequential review queue for rules and decision records
 status: validated
-rev: 2
-validated_hash: 57954ee3
+rev: 3
+validated_hash: a585c029
 glossary_hash: 51dcf00a
 statement: The Web UI defines a review queue for items that need human review. A human can start a rule queue from the overview, rules list, or domain view. The human can start a decision queue from the overview or decision list. A queue bar shows the current position with Prev and Next controls. A review action that advances on the last item opens a completion screen. The queue holds the selected rules, decision records, or inbox items.
 terms:
@@ -29,6 +29,8 @@ invariants:
     text: The completion screen shows the count of queue items with links to each item. It provides links to the overview, the rule or decision list view, and the open inbox.
   - id: WEB-QUEUE-001.I8
     text: The queue lives in browser memory only. A page reload clears the active queue. A rejection reloads the current item and keeps the queue active.
+  - id: WEB-QUEUE-001.I9
+    text: When a queue is active on a detail view, the side rail shows a scrollable table of contents with links to each queue item and marks the current item. On a rule detail view without an active queue, the side rail loads the domain rules table of contents.
 scenarios:
   - id: WEB-QUEUE-001.S1
     given: The overview has a draft rule and a changed validated rule.
@@ -64,6 +66,10 @@ scenarios:
     given: A rule queue with the last item on the screen.
     when: The human confirms Reject with a reason.
     then: The API rejects the rule. The item reloads as draft and the queue stays active.
+  - id: WEB-QUEUE-001.S8
+    given: A domain has three rules and the human opens the first rule from the domain view.
+    when: The human selects the third rule in the table of contents.
+    then: The view opens the third rule at 3 / 3 and marks it as the current table of contents item.
 errors:
   - id: WEB-QUEUE-001.E1
     when: The server refuses a validate or accept action in a queue.

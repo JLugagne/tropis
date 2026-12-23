@@ -14,21 +14,24 @@ import (
 	"os/exec"
 	"path"
 	"reflect"
+	"regexp"
 	"strings"
 
 	"github.com/JLugagne/tropis/internal/pkg/yamlutil"
 )
 
 type guardResult struct {
-	NeedsOwner bool     `json:"needs_owner"`
-	Reasons    []string `json:"reasons"`
+	NeedsOwner  bool     `json:"needs_owner"`
+	Reasons     []string `json:"reasons"`
+	SuspectAcks []string `json:"suspect_acks"`
 }
 
 func main() {
-	var repoDir, baseSHA, headSHA string
+	var repoDir, baseSHA, headSHA, guardPathsRaw string
 	flag.StringVar(&repoDir, "repo", ".", "path to git repository")
 	flag.StringVar(&baseSHA, "base", "", "base commit SHA")
 	flag.StringVar(&headSHA, "head", "", "head commit SHA")
+	flag.StringVar(&guardPathsRaw, "guard-paths", "", "comma-separated extra files or directory prefixes (ending with /) to guard")
 	flag.Parse()
 
 	if strings.TrimSpace(baseSHA) == "" || strings.TrimSpace(headSHA) == "" {
@@ -36,7 +39,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	res, err := evaluateDiff(repoDir, baseSHA, headSHA)
+	res, err := evaluateDiff(repoDir, baseSHA, headSHA, splitCSV(guardPathsRaw))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ci-guard: %v\n", err)
 		os.Exit(1)
@@ -48,23 +51,54 @@ func main() {
 	}
 }
 
-func evaluateDiff(repoDir, baseSHA, headSHA string) (guardResult, error) {
+func splitCSV(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func evaluateDiff(repoDir, baseSHA, headSHA string, extraGuardPaths []string) (guardResult, error) {
 	changed, err := gitChangedFiles(repoDir, baseSHA, headSHA)
 	if err != nil {
 		return guardResult{}, err
 	}
 
 	roots := collectTropisRoots(repoDir, baseSHA, headSHA)
-	res := guardResult{Reasons: []string{}}
+	res := guardResult{
+		Reasons:     []string{},
+		SuspectAcks: []string{},
+	}
 
 	for _, rel := range changed {
 		clean := normalizeRepoPath(rel)
-		if isGuardedInfraPath(clean, roots) {
+		if isGuardedInfraPath(clean, roots, extraGuardPaths) {
 			res.NeedsOwner = true
 			res.Reasons = append(res.Reasons, "modified guardrail file "+clean)
 			continue
 		}
-		if !isUnderAnyRoot(clean, roots) || !isYAMLFile(clean) {
+		if !isUnderAnyRoot(clean, roots) {
+			baseRaw, baseExists, err := gitShowFile(repoDir, baseSHA, clean)
+			if err != nil {
+				return guardResult{}, err
+			}
+			headRaw, headExists, err := gitShowFile(repoDir, headSHA, clean)
+			if err != nil {
+				return guardResult{}, err
+			}
+			if baseExists && headExists && isHashOnlyAckChange(baseRaw, headRaw) {
+				res.SuspectAcks = append(res.SuspectAcks, clean)
+			}
+			continue
+		}
+		if !isYAMLFile(clean) {
 			continue
 		}
 		baseRaw, baseExists, err := gitShowFile(repoDir, baseSHA, clean)
@@ -178,7 +212,7 @@ func collectTropisRoots(repoDir, baseSHA, headSHA string) []string {
 	return roots
 }
 
-func isGuardedInfraPath(clean string, roots []string) bool {
+func isGuardedInfraPath(clean string, roots, extra []string) bool {
 	clean = normalizeRepoPath(clean)
 	if clean == "" || clean == "." {
 		return false
@@ -186,36 +220,12 @@ func isGuardedInfraPath(clean string, roots []string) bool {
 
 	switch clean {
 	case ".tropis.yaml",
-		".claude/settings.json",
-		"go.mod",
-		"go.sum",
-		"go.work",
-		"go.work.sum",
-		"Makefile",
-		".golangci.yml",
-		".go-arch-lint.yml",
-		"main.go":
+		".claude/settings.json":
 		return true
 	}
 
-	guardedPrefixes := []string{
-		".github/",
-		"cmd/ci-guard/",
-		"cmd/tropis/",
-		"internal/model/",
-		"internal/traceability/",
-		"internal/review/",
-		"internal/pkg/schema/",
-		"internal/pkg/yamlutil/",
-		"internal/pkg/atomicfile/",
-		"internal/cli/",
-		"internal/web/",
-		"pkg/",
-	}
-	for _, prefix := range guardedPrefixes {
-		if strings.HasPrefix(clean, prefix) {
-			return true
-		}
+	if strings.HasPrefix(clean, ".github/") {
+		return true
 	}
 
 	for _, root := range roots {
@@ -224,7 +234,80 @@ func isGuardedInfraPath(clean string, roots []string) bool {
 			return true
 		}
 	}
+
+	for _, raw := range extra {
+		trimmed := strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/")
+		if trimmed == "" {
+			continue
+		}
+		isPrefix := strings.HasSuffix(trimmed, "/")
+		norm := normalizeRepoPath(trimmed)
+		if norm == "" || norm == "." {
+			continue
+		}
+		if isPrefix {
+			if strings.HasPrefix(clean, norm+"/") {
+				return true
+			}
+		} else if clean == norm {
+			return true
+		}
+	}
 	return false
+}
+
+var (
+	ackCommentPrefixes = []string{"//", "#", "--", "/*", "*", ";"}
+	ackTagCallRe       = regexp.MustCompile(`@[a-z][a-z0-9_-]*\([^)]*\)`)
+	ackHashRe          = regexp.MustCompile(`#[0-9a-f]{8}\b`)
+)
+
+func isCommentLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	for _, p := range ackCommentPrefixes {
+		if strings.HasPrefix(trimmed, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func maskTagHashes(line string) (string, bool) {
+	found := false
+	masked := ackTagCallRe.ReplaceAllStringFunc(line, func(call string) string {
+		if ackHashRe.MatchString(call) {
+			found = true
+			return ackHashRe.ReplaceAllString(call, "#00000000")
+		}
+		return call
+	})
+	return masked, found
+}
+
+// isHashOnlyAckChange reports whether every changed line between baseRaw and
+// headRaw is a comment line that only rewrites verification tag hashes.
+func isHashOnlyAckChange(baseRaw, headRaw []byte) bool {
+	baseLines := strings.Split(strings.ReplaceAll(string(baseRaw), "\r\n", "\n"), "\n")
+	headLines := strings.Split(strings.ReplaceAll(string(headRaw), "\r\n", "\n"), "\n")
+	if len(baseLines) != len(headLines) {
+		return false
+	}
+	changed := 0
+	for i := range baseLines {
+		if baseLines[i] == headLines[i] {
+			continue
+		}
+		changed++
+		if !isCommentLine(baseLines[i]) || !isCommentLine(headLines[i]) {
+			return false
+		}
+		baseMasked, baseHasHash := maskTagHashes(baseLines[i])
+		headMasked, headHasHash := maskTagHashes(headLines[i])
+		if !baseHasHash || !headHasHash || baseMasked != headMasked {
+			return false
+		}
+	}
+	return changed > 0
 }
 
 func normalizeRepoPath(p string) string {

@@ -936,3 +936,51 @@ func TestVerifyRuleTagDoesNotSatisfyErrorUnitVerify(t *testing.T) {
 		t.Fatalf("E1 integration row = %+v", intRow)
 	}
 }
+
+// @test(TRC-COV-002.S6#12fb0980)
+func TestVerifyInvariantExplicitVerifyListRequiresFreshTag(t *testing.T) {
+	cfg := baseConfig()
+	cfg.Tags = append(cfg.Tags, "property")
+
+	invWithVerify := modelport.UnitView{
+		ID:     "SHR-ACL-012.I1",
+		Suffix: "I1",
+		Kind:   "invariant",
+		Verify: []string{"property"},
+		Hash:   i1Hash,
+	}
+	invOptional := invariant("I2", "aabbccdd")
+
+	snap := &modelport.Snapshot{
+		Config: cfg,
+		Rules:  []modelport.RuleView{rule(invWithVerify, invOptional)},
+	}
+
+	// Without property tag on I1: must fail with MISSING for I1 property, while I2 stays optional.
+	missingReport := verifyApp(t, snap, []domain.Tag{
+		tag("implements", "SHR-ACL-012", ruleHash, 1),
+	}, nil)
+	if missingReport.OK {
+		t.Fatal("report must fail when invariant with explicit verify lacks required tag")
+	}
+	i1Row := findRow(missingReport, "SHR-ACL-012", "I1", "property")
+	if i1Row == nil || i1Row.Status != domain.StatusMissing || !i1Row.Required {
+		t.Fatalf("I1 property row = %+v", i1Row)
+	}
+	if i2Row := findRow(missingReport, "SHR-ACL-012", "I2", "property"); i2Row != nil {
+		t.Fatalf("optional invariant I2 must not produce a row, got %+v", i2Row)
+	}
+
+	// With fresh property tag on I1: must pass.
+	okReport := verifyApp(t, snap, []domain.Tag{
+		tag("implements", "SHR-ACL-012", ruleHash, 1),
+		tag("property", "SHR-ACL-012.I1", i1Hash, 10),
+	}, nil)
+	if !okReport.OK {
+		t.Fatalf("expected OK report when invariant property tag is fresh, issues=%+v docs=%+v", okReport.Issues, okReport.Documents)
+	}
+	i1OK := findRow(okReport, "SHR-ACL-012", "I1", "property")
+	if i1OK == nil || i1OK.Status != domain.StatusOK || !i1OK.Required {
+		t.Fatalf("I1 property OK row = %+v", i1OK)
+	}
+}

@@ -471,3 +471,82 @@ func TestUIQueueFilterWithNoMatchDisablesReview(t *testing.T) {
 		assert(env.calls.filter(c => c.url.indexOf('/api/rules/') === 0).length === 0, 'no rule detail fetched');
 	`)
 }
+
+// @test(WEB-QUEUE-001.S8#eb1bf0ed)
+func TestUIQueueDomainTableOfContentsNavigatesDirectly(t *testing.T) {
+	runAppJSBehavior(t, `
+		bootUI('#/domains/cli', {
+			'GET /api/overview': () => jsonRes({ domains: 1, rules: { total: 3, validated: 2, draft: 1 }, inbox: {}, decisions: {}, comments: {}, verification: { ok: true } }),
+			'GET /api/domains/cli': () => jsonRes({
+				domain: 'cli', prefix: 'CLI', title: 'CLI', description: 'CLI domain.',
+				depends_on: [], depended_by: [], glossary: [], ingresses: [],
+				rules: [
+					{ id: 'CLI-AA-001', domain: 'cli', title: 'First CLI rule', status: 'validated', rev: 1, fresh: true },
+					{ id: 'CLI-BB-001', domain: 'cli', title: 'Second CLI rule', status: 'draft', rev: 1, fresh: false },
+					{ id: 'CLI-CC-001', domain: 'cli', title: 'Third CLI rule', status: 'validated', rev: 2, fresh: false }
+				]
+			}),
+			'GET /api/rules/CLI-AA-001': () => jsonRes({
+				id: 'CLI-AA-001', domain: 'cli', title: 'First CLI rule', status: 'validated', rev: 1, fresh: true,
+				semantic_hash: 'aaaa1111', validated_hash: 'aaaa1111', statement: 'First statement.',
+				invariants: [], scenarios: [], errors: [], links: [], terms: [], comments: [], blocking: []
+			}),
+			'GET /api/rules/CLI-CC-001': () => jsonRes({
+				id: 'CLI-CC-001', domain: 'cli', title: 'Third CLI rule', status: 'validated', rev: 2, fresh: false,
+				semantic_hash: 'cccc3333', validated_hash: 'cccc0000', statement: 'Third statement.',
+				invariants: [], scenarios: [], errors: [], links: [], terms: [], comments: [], blocking: []
+			})
+		});
+		await flush(20);
+
+		const firstLink = document.querySelector('[data-dom-rule="CLI-AA-001"]');
+		assert(firstLink, 'domain view renders first rule link');
+		firstLink.click();
+		window.location.hash = firstLink.getAttribute('href');
+		await flush(20);
+
+		const toc = document.querySelector('.rail-toc');
+		assert(toc, 'side rail renders a queue table of contents');
+		const items = toc.querySelectorAll('.toc-item');
+		assert(items.length === 3, 'TOC lists all 3 domain rules, got ' + items.length);
+		assert(items[0].getAttribute('aria-current') === 'page', 'first rule is marked current in TOC');
+		assert(items[2].getAttribute('href') === '#/rules/CLI-CC-001', 'third TOC item links directly to CLI-CC-001');
+
+		window.location.hash = items[2].getAttribute('href');
+		await flush(20);
+
+		assert(window.location.hash === '#/rules/CLI-CC-001', 'navigated directly to third rule');
+		assert(document.querySelector('.queue-pos').textContent === '3 / 3', 'queue position updated to 3 / 3');
+		const currentToc = document.querySelector('.rail-toc .toc-item[aria-current="page"]');
+		assert(currentToc && currentToc.getAttribute('data-toc-id') === 'CLI-CC-001', 'third rule is marked current in TOC');
+	`)
+}
+
+func TestUIRuleDirectLoadShowsDomainTableOfContents(t *testing.T) {
+	runAppJSBehavior(t, `
+		bootUI('#/rules/CLI-BB-001', {
+			'GET /api/overview': () => jsonRes({ domains: 1, rules: { total: 2, validated: 2 }, inbox: {}, decisions: {}, comments: {}, verification: { ok: true } }),
+			'GET /api/rules/CLI-BB-001': () => jsonRes({
+				id: 'CLI-BB-001', domain: 'cli', title: 'Second CLI rule', status: 'validated', rev: 1, fresh: true,
+				semantic_hash: 'bbbb2222', validated_hash: 'bbbb2222', statement: 'Second statement.',
+				invariants: [], scenarios: [], errors: [], links: [], terms: [], comments: [], blocking: []
+			}),
+			'GET /api/domains/cli': () => jsonRes({
+				domain: 'cli', prefix: 'CLI', title: 'CLI', description: 'CLI domain.',
+				depends_on: [], depended_by: [], glossary: [], ingresses: [],
+				rules: [
+					{ id: 'CLI-AA-001', domain: 'cli', title: 'First CLI rule', status: 'validated', rev: 1, fresh: true },
+					{ id: 'CLI-BB-001', domain: 'cli', title: 'Second CLI rule', status: 'validated', rev: 1, fresh: true }
+				]
+			})
+		});
+		await flush(25);
+
+		const toc = document.querySelector('.rail-toc');
+		assert(toc, 'direct rule view loads domain TOC in side rail');
+		const items = toc.querySelectorAll('.toc-item');
+		assert(items.length === 2, 'domain TOC lists both rules of domain cli');
+		const currentToc = toc.querySelector('.toc-item[aria-current="page"]');
+		assert(currentToc && currentToc.getAttribute('data-toc-id') === 'CLI-BB-001', 'current rule is highlighted in domain TOC');
+	`)
+}

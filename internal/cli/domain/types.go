@@ -22,8 +22,9 @@ type Link struct {
 }
 
 type Invariant struct {
-	ID   string
-	Text string
+	ID     string
+	Text   string
+	Verify []string
 }
 
 type Scenario struct {

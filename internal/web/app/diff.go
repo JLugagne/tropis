@@ -20,8 +20,9 @@ type ruleDiffDoc struct {
 	Interaction   string `yaml:"interaction"`
 	Terms         []string
 	Invariants    []struct {
-		ID   string `yaml:"id"`
-		Text string `yaml:"text"`
+		ID     string   `yaml:"id"`
+		Text   string   `yaml:"text"`
+		Verify []string `yaml:"verify"`
 	} `yaml:"invariants"`
 	Scenarios []struct {
 		ID     string   `yaml:"id"`
@@ -134,21 +135,25 @@ func (a *App) computeRuleReviewDiff(ctx context.Context, cfg domain.Config, r do
 	}
 
 	// Invariants
-	baseInv := make(map[string]string, len(baseDoc.Invariants))
+	type invItem struct {
+		text   string
+		verify string
+	}
+	baseInv := make(map[string]invItem, len(baseDoc.Invariants))
 	for _, inv := range baseDoc.Invariants {
-		baseInv[inv.ID] = inv.Text
+		baseInv[inv.ID] = invItem{inv.Text, strings.Join(inv.Verify, ",")}
 	}
 	curInv := make(map[string]bool, len(r.Invariants))
 	for _, inv := range r.Invariants {
 		curInv[inv.ID] = true
-		oldText, existed := baseInv[inv.ID]
+		old, existed := baseInv[inv.ID]
 		if !existed {
 			diff.Units = append(diff.Units, domain.UnitDiff{
 				ID: inv.ID, Kind: "invariant", Status: "added", AfterText: inv.Text,
 			})
-		} else if normText(oldText) != normText(inv.Text) {
+		} else if normText(old.text) != normText(inv.Text) || old.verify != strings.Join(inv.Verify, ",") {
 			diff.Units = append(diff.Units, domain.UnitDiff{
-				ID: inv.ID, Kind: "invariant", Status: "modified", BeforeText: oldText, AfterText: inv.Text,
+				ID: inv.ID, Kind: "invariant", Status: "modified", BeforeText: old.text, AfterText: inv.Text,
 			})
 		}
 	}

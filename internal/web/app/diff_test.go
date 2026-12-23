@@ -305,3 +305,91 @@ statement: New draft statement.
 		t.Fatalf("expected baseline commit fresh222 (skipping stale validated commit), got %+v", detail.ReviewDiff)
 	}
 }
+
+func TestGetRuleReviewDiffDetectsInvariantVerifyChange(t *testing.T) {
+	ctx := context.Background()
+	oldValidatedYAML := `id: CLI-RDY-001
+domain: cli
+title: Ready command
+status: validated
+rev: 2
+validated_hash: oldhash1
+statement: The ready command reports readiness.
+invariants:
+  - id: CLI-RDY-001.I1
+    text: Unchanged invariant without verify.
+  - id: CLI-RDY-001.I2
+    text: Invariant whose verify changes.
+    verify:
+      - test
+`
+	currentDraftYAML := `id: CLI-RDY-001
+domain: cli
+title: Ready command
+status: draft
+rev: 2
+statement: The ready command reports readiness.
+invariants:
+  - id: CLI-RDY-001.I1
+    text: Unchanged invariant without verify.
+  - id: CLI-RDY-001.I2
+    text: Invariant whose verify changes.
+    verify:
+      - property
+`
+	model := &modelporttest.MockModel{
+		SnapshotFn: func(ctx context.Context) (*domain.Snapshot, error) {
+			return &domain.Snapshot{
+				Config: domain.Config{Root: "docs/specs"},
+				Rules: []domain.RuleView{{
+					ID:           "CLI-RDY-001",
+					Domain:       "cli",
+					Title:        "Ready command",
+					Status:       "draft",
+					Rev:          2,
+					SemanticHash: "newhash2",
+					Statement:    "The ready command reports readiness.",
+					Invariants: []domain.Invariant{
+						{ID: "CLI-RDY-001.I1", Text: "Unchanged invariant without verify."},
+						{ID: "CLI-RDY-001.I2", Text: "Invariant whose verify changes.", Verify: []string{"property"}},
+					},
+				}},
+			}, nil
+		},
+	}
+	review := &reviewporttest.MockReview{
+		ListCommentsFn: func(ctx context.Context, filter domain.CommentFilter) ([]domain.Comment, error) { return nil, nil },
+		ListInboxFn:    func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) { return nil, nil },
+	}
+	trace := &traceporttest.MockVerify{
+		VerifyFn: func(ctx context.Context) (*domain.VerificationReport, error) {
+			return &domain.VerificationReport{}, nil
+		},
+	}
+	files := &filestoretest.MockFileStore{
+		ReadHistoryFn: func(ctx context.Context, relPath string, limit int) ([]domain.FileRevision, error) {
+			return []domain.FileRevision{
+				{Commit: "base123", At: "2026-12-22T12:00:00Z", Content: oldValidatedYAML},
+			}, nil
+		},
+		ReadFn: func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error) {
+			return &domain.FileContent{Path: relPath, Content: currentDraftYAML, ETag: "e1", Editable: true}, nil
+		},
+	}
+
+	a := newApp(model, review, trace, files)
+	detail, err := a.GetRule(ctx, "CLI-RDY-001")
+	if err != nil {
+		t.Fatalf("GetRule: %v", err)
+	}
+	if detail.ReviewDiff == nil {
+		t.Fatal("expected ReviewDiff when invariant verify changes, got nil")
+	}
+	if len(detail.ReviewDiff.Units) != 1 {
+		t.Fatalf("diff.Units = %+v, want 1 modified invariant unit", detail.ReviewDiff.Units)
+	}
+	u := detail.ReviewDiff.Units[0]
+	if u.ID != "CLI-RDY-001.I2" || u.Kind != "invariant" || u.Status != "modified" {
+		t.Fatalf("unit diff = %+v, want modified invariant CLI-RDY-001.I2", u)
+	}
+}

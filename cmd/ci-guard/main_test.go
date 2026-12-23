@@ -87,7 +87,7 @@ func TestEvaluateDiffDetectsYAMLVariantsForValidationFields(t *testing.T) {
 			runGit("commit", "-q", "-m", tc.name)
 			head := runGit("rev-parse", "HEAD")
 
-			res, err := evaluateDiff(repo, base, head)
+			res, err := evaluateDiff(repo, base, head, nil)
 			if err != nil {
 				t.Fatalf("evaluateDiff: %v", err)
 			}
@@ -109,7 +109,7 @@ func TestEvaluateDiffAllowsDraftEditAndReopenWithoutOwner(t *testing.T) {
 	runGit("commit", "-q", "-m", "draft updates")
 	head := runGit("rev-parse", "HEAD")
 
-	res, err := evaluateDiff(repo, base, head)
+	res, err := evaluateDiff(repo, base, head, nil)
 	if err != nil {
 		t.Fatalf("evaluateDiff: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestEvaluateDiffAllowsDraftEditAndReopenWithoutOwner(t *testing.T) {
 	}
 }
 
-func TestEvaluateDiffGuardsConfigWorkflowsSchemasAndGuardTool(t *testing.T) {
+func TestEvaluateDiffGuardsDefaultConfigWorkflowsAndSchemas(t *testing.T) {
 	files := []struct {
 		path    string
 		content string
@@ -128,7 +128,6 @@ func TestEvaluateDiffGuardsConfigWorkflowsSchemasAndGuardTool(t *testing.T) {
 		{".github/workflows/other.yml", "name: Other\n"},
 		{".claude/settings.json", "{}\n"},
 		{"docs/specs/schema/rule.json", "{}\n"},
-		{"cmd/ci-guard/main.go", "package main\n"},
 	}
 
 	for _, f := range files {
@@ -141,7 +140,7 @@ func TestEvaluateDiffGuardsConfigWorkflowsSchemasAndGuardTool(t *testing.T) {
 			runGit("commit", "-q", "-m", "modify "+f.path)
 			head := runGit("rev-parse", "HEAD")
 
-			res, err := evaluateDiff(repo, base, head)
+			res, err := evaluateDiff(repo, base, head, nil)
 			if err != nil {
 				t.Fatalf("evaluateDiff: %v", err)
 			}
@@ -152,50 +151,49 @@ func TestEvaluateDiffGuardsConfigWorkflowsSchemasAndGuardTool(t *testing.T) {
 	}
 }
 
-func TestEvaluateDiffGuardsValidationImplementationAndBuildInputs(t *testing.T) {
-	files := []struct {
-		path    string
-		content string
-	}{
-		{"internal/pkg/yamlutil/yamlutil.go", "package yamlutil\n"},
-		{"internal/model/domain/hash.go", "package domain\n"},
-		{"internal/model/app/check.go", "package app\n"},
-		{"internal/model/outbound/yamlrepo/repo.go", "package yamlrepo\n"},
-		{"internal/pkg/schema/schema.go", "package schema\n"},
-		{"internal/cli/assets/schema/rule.json", "{}\n"},
-		{"internal/cli/outbound/osfs/osfs.go", "package osfs\n"},
-		{"internal/pkg/atomicfile/atomicfile.go", "package atomicfile\n"},
-		{"internal/traceability/app/verify.go", "package app\n"},
-		{"internal/review/app/sync.go", "package app\n"},
-		{"internal/web/inbound/http/server.go", "package http\n"},
-		{"pkg/web/http/v1/types.go", "package v1\n"},
-		{"main.go", "package main\n"},
-		{"cmd/tropis/root.go", "package tropis\n"},
-		{"go.mod", "module example.com/tropis\n"},
-		{"go.sum", ""},
-		{"go.work", "go 1.27\n"},
-		{"go.work.sum", ""},
-		{"Makefile", "build:\n"},
-		{".golangci.yml", "version: \"2\"\n"},
-		{".go-arch-lint.yml", "version: 3\n"},
+func TestEvaluateDiffGuardsConfiguredExtraPathsOnlyWhenSpecified(t *testing.T) {
+	extra := []string{
+		"cmd/ci-guard/",
+		"internal/model/",
+		"go.mod",
+		"Makefile",
 	}
 
-	for _, f := range files {
-		t.Run(f.path, func(t *testing.T) {
+	t.Run("not guarded by default in external repos", func(t *testing.T) {
+		repo, runGit := initTestRepo(t)
+		base := runGit("rev-parse", "HEAD")
+
+		writeRepoFile(t, repo, "internal/model/domain/hash.go", "package domain\n")
+		writeRepoFile(t, repo, "go.mod", "module example.com/app\n")
+		runGit("add", ".")
+		runGit("commit", "-q", "-m", "normal code change")
+		head := runGit("rev-parse", "HEAD")
+
+		res, err := evaluateDiff(repo, base, head, nil)
+		if err != nil {
+			t.Fatalf("evaluateDiff: %v", err)
+		}
+		if res.NeedsOwner {
+			t.Fatalf("expected NeedsOwner=false without extra guard paths, got true: %v", res.Reasons)
+		}
+	})
+
+	for _, path := range []string{"cmd/ci-guard/main.go", "internal/model/domain/hash.go", "go.mod", "Makefile"} {
+		t.Run("guarded via extra paths: "+path, func(t *testing.T) {
 			repo, runGit := initTestRepo(t)
 			base := runGit("rev-parse", "HEAD")
 
-			writeRepoFile(t, repo, f.path, f.content)
+			writeRepoFile(t, repo, path, "changed\n")
 			runGit("add", ".")
-			runGit("commit", "-q", "-m", "modify "+f.path)
+			runGit("commit", "-q", "-m", "modify "+path)
 			head := runGit("rev-parse", "HEAD")
 
-			res, err := evaluateDiff(repo, base, head)
+			res, err := evaluateDiff(repo, base, head, extra)
 			if err != nil {
 				t.Fatalf("evaluateDiff: %v", err)
 			}
 			if !res.NeedsOwner {
-				t.Fatalf("expected NeedsOwner=true when %s changes", f.path)
+				t.Fatalf("expected NeedsOwner=true when configured guard path %s changes", path)
 			}
 		})
 	}
@@ -203,6 +201,7 @@ func TestEvaluateDiffGuardsValidationImplementationAndBuildInputs(t *testing.T) 
 
 func TestIsGuardedInfraPathNormalizationAndPrefixes(t *testing.T) {
 	roots := []string{"docs/specs"}
+	extra := []string{"internal/pkg/yamlutil/", "internal/model/", "go.mod", "Makefile"}
 	cases := []struct {
 		name string
 		path string
@@ -226,13 +225,13 @@ func TestIsGuardedInfraPathNormalizationAndPrefixes(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := isGuardedInfraPath(tc.path, roots); got != tc.want {
+			if got := isGuardedInfraPath(tc.path, roots, extra); got != tc.want {
 				t.Fatalf("isGuardedInfraPath(%q) = %v, want %v", tc.path, got, tc.want)
 			}
 		})
 	}
 
-	if !isGuardedInfraPath("specs/custom/schema/rule.json", []string{"specs/custom"}) {
+	if !isGuardedInfraPath("specs/custom/schema/rule.json", []string{"specs/custom"}, nil) {
 		t.Fatal("expected schema under custom tropis root to be guarded")
 	}
 }
@@ -250,7 +249,7 @@ func TestEvaluateDiffRespectsCustomRootInConfig(t *testing.T) {
 	runGit("commit", "-q", "-m", "validate in custom root")
 	head := runGit("rev-parse", "HEAD")
 
-	res, err := evaluateDiff(repo, base, head)
+	res, err := evaluateDiff(repo, base, head, nil)
 	if err != nil {
 		t.Fatalf("evaluateDiff: %v", err)
 	}
@@ -259,10 +258,36 @@ func TestEvaluateDiffRespectsCustomRootInConfig(t *testing.T) {
 	}
 }
 
+// @test(REV-VAL-001.S6#709d734f)
+func TestEvaluateDiffDetectsSuspectAcksWithoutCodeChange(t *testing.T) {
+	repo, runGit := initTestRepo(t)
+	writeRepoFile(t, repo, "src/service.go", "package src\n\n// @implements(SHR-ACL-001#11111111)\nfunc Do() int { return 1 }\n")
+	writeRepoFile(t, repo, "src/service_test.go", "package src\n\n// @test(SHR-ACL-001.S1#22222222)\nfunc TestDo() { _ = Do() }\n")
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "add source files")
+	base := runGit("rev-parse", "HEAD")
+
+	// service.go: ONLY the tag hash changed -> suspect ack.
+	writeRepoFile(t, repo, "src/service.go", "package src\n\n// @implements(SHR-ACL-001#aaaaaaaa)\nfunc Do() int { return 1 }\n")
+	// service_test.go: tag hash changed AND test code changed -> NOT suspect.
+	writeRepoFile(t, repo, "src/service_test.go", "package src\n\n// @test(SHR-ACL-001.S1#bbbbbbbb)\nfunc TestDo() { if Do() != 1 { panic(\"bad\") } }\n")
+	runGit("add", ".")
+	runGit("commit", "-q", "-m", "ack hashes")
+	head := runGit("rev-parse", "HEAD")
+
+	res, err := evaluateDiff(repo, base, head, nil)
+	if err != nil {
+		t.Fatalf("evaluateDiff: %v", err)
+	}
+	if len(res.SuspectAcks) != 1 || res.SuspectAcks[0] != "src/service.go" {
+		t.Fatalf("SuspectAcks = %v, want [src/service.go]", res.SuspectAcks)
+	}
+}
+
 func TestEvaluateDiffFailsOnInvalidCommitRef(t *testing.T) {
 	repo, runGit := initTestRepo(t)
 	base := runGit("rev-parse", "HEAD")
-	if _, err := evaluateDiff(repo, base, "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"); err == nil {
+	if _, err := evaluateDiff(repo, base, "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef", nil); err == nil {
 		t.Fatal("expected error for missing commit SHA, got nil")
 	}
 }

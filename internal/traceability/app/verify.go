@@ -119,7 +119,7 @@ func (i *tagIndex) hasTags(doc string) bool {
 }
 
 // Verify checks tags against the current referential and returns a report.
-// @implements(TRC-COV-001#fb965151, TRC-COV-002#76bc1949, TRC-ORPHAN-001#42d00cae, TRC-REPORT-001#7755462e, TRC-STALE-001#47fe1473)
+// @implements(TRC-COV-001#fb965151, TRC-COV-002#ed104e86, TRC-ORPHAN-001#42d00cae, TRC-REPORT-001#7755462e, TRC-STALE-001#47fe1473)
 func (a *App) Verify(ctx context.Context) (*domain.Report, error) {
 	snap, err := a.model.Snapshot(ctx)
 	if err != nil {
@@ -509,6 +509,9 @@ func verifyUnit(d *docInfo, u *unitInfo, idx *tagIndex, cfg modelport.Config) ([
 	}
 
 	if u.kind == "invariant" {
+		if len(u.verify) > 0 {
+			return allModeRows(d, u, idx, u.verify)
+		}
 		return optionalUnitRows(d, u, idx)
 	}
 

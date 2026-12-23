@@ -203,7 +203,7 @@ func TestGetRuleDetail(t *testing.T) {
 				ID: "X-A-001", Domain: "a", Title: "Rule", Status: "validated", Rev: 3,
 				ValidatedHash: "h1", GlossaryHash: "g1", SemanticHash: "h1", CurrentGlossaryHash: "g1",
 				Statement: "Statement.", Terms: []domain.Term{{Term: "Rule", Definition: "Def"}},
-				Invariants: []domain.Invariant{{ID: "X-A-001.I1", Text: "Inv"}},
+				Invariants: []domain.Invariant{{ID: "X-A-001.I1", Text: "Inv", Verify: []string{"property"}}},
 				UnitHashes: map[string]string{"I1": "u1"},
 			}}}, nil
 		},
@@ -231,6 +231,9 @@ func TestGetRuleDetail(t *testing.T) {
 	}
 	if !detail.Fresh || detail.Statement != "Statement." || len(detail.Terms) != 1 || detail.UnitHashes["I1"] != "u1" {
 		t.Errorf("detail = %+v", detail)
+	}
+	if len(detail.Invariants) != 1 || len(detail.Invariants[0].Verify) != 1 || detail.Invariants[0].Verify[0] != "property" {
+		t.Errorf("invariants = %+v, want Verify [property]", detail.Invariants)
 	}
 	if detail.Verification == nil || detail.Verification.ID != "X-A-001" {
 		t.Errorf("verification = %+v", detail.Verification)

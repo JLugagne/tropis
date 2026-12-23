@@ -19,8 +19,9 @@ type Link struct {
 
 // Invariant is one invariant of a rule.
 type Invariant struct {
-	ID   string
-	Text string
+	ID     string
+	Text   string
+	Verify []string
 }
 
 // Scenario is one given-when-then scenario of a rule.

@@ -1,0 +1,19 @@
+id: INB-0021
+kind: change_request
+target:
+  - MDL-TERM-001
+status: resolved
+blocking: false
+opened_by: agent
+assigned_to: human
+title: Reopen MDL-TERM-001 for review
+thread:
+  - by: agent
+    at: "2026-12-23T22:29:37Z"
+    text: The current semantic hash differs from the recorded hash.
+  - by: human
+    at: "2026-12-23T22:47:20Z"
+    text: Rule validated.
+resolution:
+  action: rule_updated
+  ref: MDL-TERM-001

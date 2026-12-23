@@ -627,3 +627,104 @@ func TestDiagnosticsConfigAbsentOrInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestDiagnosticsPropertyTagOnInvariant(t *testing.T) {
+	root := t.TempDir()
+	cfg := strings.Replace(defaultConfigYAML(), "  - contract\n", "  - contract\n  - property\n", 1)
+	writeRepoFile(t, root, ".tropis.yaml", cfg)
+	writeRepoFile(t, root, "docs/specs/domains/demo/domain.yaml", demoDomainYAML)
+	writeRepoFile(t, root, "docs/specs/domains/demo/glossary.yaml", demoGlossaryYAML)
+	ruleYAML := strings.Replace(demoRuleYAML,
+		"  - id: DMO-EX-001.I1\n    text: A demo value always exists.\n",
+		"  - id: DMO-EX-001.I1\n    text: A demo value always exists.\n    verify:\n      - property\n",
+		1,
+	)
+	writeRepoFile(t, root, "docs/specs/domains/demo/rules/DMO-EX-001.yaml", ruleYAML)
+
+	m, err := model.New(model.Deps{RepoRoot: root})
+	if err != nil {
+		t.Fatalf("model.New: %v", err)
+	}
+	hv, err := m.Queries().Hashes(context.Background(), demoRuleID)
+	if err != nil {
+		t.Fatalf("Hashes(%s): %v", demoRuleID, err)
+	}
+	invHash := hv.Units["I1"]
+	if invHash == "" {
+		t.Fatalf("expected unit hash for I1, got %v", hv.Units)
+	}
+	mod, err := lsp.New(lsp.Deps{Model: m.Queries()})
+	if err != nil {
+		t.Fatalf("lsp.New: %v", err)
+	}
+	s := startSession(t, mod)
+	s.request(1, "initialize", map[string]any{
+		"rootUri":      fileURI(root),
+		"capabilities": map[string]any{},
+	})
+	resp := s.readMessage()
+	if string(resp.ID) != "1" || resp.Error != nil {
+		t.Fatalf("initialize response = %+v", resp)
+	}
+	s.notify("initialized", nil)
+
+	uri := fileURI(filepath.Join(root, "src", "inv_prop_test.go"))
+
+	// Fresh @property tag on invariant produces no diagnostics.
+	freshLine := "// @property(" + demoRuleID + ".I1#" + invHash + ")"
+	pub := openDocument(s, uri, "package prop\n"+freshLine+"\n")
+	if len(pub.Diagnostics) != 0 {
+		t.Fatalf("fresh @property diagnostics = %+v, want none", pub.Diagnostics)
+	}
+
+	// Stale @property tag on invariant produces a Warning naming old and current hashes.
+	old := staleHash(invHash)
+	staleLine := "// @property(" + demoRuleID + ".I1#" + old + ")"
+	pub = changeDocument(s, uri, "package prop\n"+staleLine+"\n", 2)
+	if len(pub.Diagnostics) != 1 {
+		t.Fatalf("stale @property diagnostics = %+v, want 1", pub.Diagnostics)
+	}
+	d := pub.Diagnostics[0]
+	if d.Severity != lspdom.SeverityWarning || d.Code != "stale" {
+		t.Fatalf("stale diagnostic = %+v, want Warning with code stale", d)
+	}
+	for _, want := range []string{demoRuleID + ".I1", old, invHash} {
+		if !strings.Contains(d.Message, want) {
+			t.Fatalf("stale message %q missing %q", d.Message, want)
+		}
+	}
+	staleTarget := demoRuleID + ".I1#" + old
+	staleStart := positionAt(t, staleLine, staleTarget)
+	wantStaleRange := lspdom.Range{
+		Start: lspdom.Position{Line: 1, Character: staleStart},
+		End:   lspdom.Position{Line: 1, Character: staleStart + len(staleTarget)},
+	}
+	if d.Range != wantStaleRange {
+		t.Fatalf("stale range = %+v, want %+v", d.Range, wantStaleRange)
+	}
+
+	// Unpinned @property tag on invariant produces a Hint.
+	unpinnedLine := "// @property(" + demoRuleID + ".I1)"
+	pub = changeDocument(s, uri, "package prop\n"+unpinnedLine+"\n", 3)
+	if len(pub.Diagnostics) != 1 {
+		t.Fatalf("unpinned @property diagnostics = %+v, want 1", pub.Diagnostics)
+	}
+	d = pub.Diagnostics[0]
+	if d.Severity != lspdom.SeverityHint || d.Code != "unpinned" {
+		t.Fatalf("unpinned diagnostic = %+v, want Hint with code unpinned", d)
+	}
+	if !strings.Contains(strings.ToLower(d.Message), "add a tag hash") {
+		t.Fatalf("unpinned message = %q, want instruction to add a tag hash", d.Message)
+	}
+	unpinnedTarget := demoRuleID + ".I1"
+	unpinnedStart := positionAt(t, unpinnedLine, unpinnedTarget)
+	wantUnpinnedRange := lspdom.Range{
+		Start: lspdom.Position{Line: 1, Character: unpinnedStart},
+		End:   lspdom.Position{Line: 1, Character: unpinnedStart + len(unpinnedTarget)},
+	}
+	if d.Range != wantUnpinnedRange {
+		t.Fatalf("unpinned range = %+v, want %+v", d.Range, wantUnpinnedRange)
+	}
+
+	s.exit(0)
+}

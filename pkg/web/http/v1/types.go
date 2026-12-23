@@ -14,8 +14,9 @@ type Link struct {
 }
 
 type Invariant struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID     string   `json:"id"`
+	Text   string   `json:"text"`
+	Verify []string `json:"verify,omitempty"`
 }
 
 type Scenario struct {
