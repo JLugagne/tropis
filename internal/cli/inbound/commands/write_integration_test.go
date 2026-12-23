@@ -77,6 +77,32 @@ func TestWriteCommandsOnRepositoryCopy(t *testing.T) {
 	}
 	ruleID := created.ID
 
+	// new rule --status extracted
+	code, out, errw = run("new", "rule", "--domain", "model", "--area", "EXT", "--title", "Extracted legacy rule", "--status", "extracted")
+	if code != 0 {
+		t.Fatalf("new rule --status extracted exit=%d stderr=%s", code, errw)
+	}
+	var extCreated struct {
+		ID   string `json:"id"`
+		Path string `json:"path"`
+	}
+	if err := json.Unmarshal([]byte(out), &extCreated); err != nil {
+		t.Fatalf("new extracted rule output: %v (%s)", err, out)
+	}
+	extData, err := os.ReadFile(filepath.Join(root, extCreated.Path))
+	if err != nil {
+		t.Fatalf("read extracted rule: %v", err)
+	}
+	if !strings.Contains(string(extData), "status: extracted") {
+		t.Fatalf("expected status: extracted in created file, got:\n%s", string(extData))
+	}
+
+	// new rule --status validated must be rejected
+	code, _, _ = run("new", "rule", "--domain", "model", "--area", "EXT", "--title", "Forbidden rule", "--status", "validated")
+	if code == 0 {
+		t.Fatalf("expected non-zero exit when creating rule with --status validated")
+	}
+
 	code, out, errw = run("new", "decision", "--kind", "adr", "--title", "Test decision")
 	if code != 0 {
 		t.Fatalf("new decision exit=%d stderr=%s", code, errw)

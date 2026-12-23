@@ -12,6 +12,7 @@ func ValidAuthor(raw string) bool { return raw == AuthorHuman || raw == AuthorAg
 // Rule status values.
 const (
 	RuleStatusDraft      = "draft"
+	RuleStatusExtracted  = "extracted"
 	RuleStatusValidated  = "validated"
 	RuleStatusDeprecated = "deprecated"
 )

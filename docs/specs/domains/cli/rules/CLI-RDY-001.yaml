@@ -2,17 +2,17 @@ id: CLI-RDY-001
 domain: cli
 title: The ready command reports tropis readiness for one rule or the repository
 status: validated
-rev: 3
-validated_hash: 5aefcf9a
+rev: 4
+validated_hash: 7d805af8
 glossary_hash: 5b49257f
-statement: The ready command reports whether the referential is clear for implementation. It runs check first and requires zero check errors. With an identifier, `ready <id>` checks the named rule and each rule that it reaches through `depends_on` links. Without an identifier, `ready` checks each non-deprecated rule in the repository. `ready` does not run the verification report. The `verify` command reports code and test coverage separately.
+statement: The ready command reports whether the referential is clear for implementation. It runs check first and requires zero check errors. With an identifier, `ready <id>` checks the named rule and each rule that it reaches through `depends_on` links. Without an identifier, `ready` checks each non-deprecated and non-extracted rule in the repository. `ready` does not run the verification report. The `verify` command reports code and test coverage separately.
 terms:
   - Subcommand
   - Human gate
   - Exit code
 invariants:
   - id: CLI-RDY-001.I1
-    text: '`ready <id>` checks the named rule and each rule that it reaches through `depends_on` links, with cycle detection so each rule is visited once. `ready` with no identifier checks each non-deprecated rule in the repository.'
+    text: '`ready <id>` checks the named rule and each rule that it reaches through `depends_on` links, with cycle detection so each rule is visited once. `ready` with no identifier checks each rule whose status is not deprecated and not extracted.'
   - id: CLI-RDY-001.I2
     text: Each rule in scope has status validated, a validated_hash equal to its current semantic hash and a glossary_hash equal to its current glossary hash.
   - id: CLI-RDY-001.I3
@@ -52,6 +52,10 @@ scenarios:
     given: A specification document has a schema or link error that fails check.
     when: tropis ready runs.
     then: The report lists the check error as a reason and exits 1.
+  - id: CLI-RDY-001.S8
+    given: A repository contains a validated rule and an extracted rule with no dependency between them.
+    when: tropis ready runs without an identifier, and then runs with the extracted rule identifier.
+    then: Repository ready exits 0 and targeted ready exits 1 because the extracted rule is not validated.
 errors:
   - id: CLI-RDY-001.E1
     when: The configuration is absent or unreadable.

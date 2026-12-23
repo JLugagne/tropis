@@ -62,6 +62,9 @@ are mechanical fields. Only the CLI or the web API writes them.
   `file:<repository-relative-path>`.
 - Record architecture and technical decisions as `ADR-*` and `TDR-*` files in
   `docs/specs/decisions/` with status `proposed` until a human accepts them.
+- When you extract specifications from existing code, create rules with
+  `tropis new rule --status extracted`. An `extracted` rule stays outside
+  mandatory coverage until a human validates it or rejects it to `draft`.
 
 ## Normative text: ASD-STE100
 

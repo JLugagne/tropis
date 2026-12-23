@@ -2,9 +2,9 @@ id: MDL-VAL-001
 domain: model
 title: Human validation writes mechanical fields only through the CLI
 status: validated
-rev: 2
+rev: 3
 validated_hash: "10788e10"
-glossary_hash: 767fb070
+glossary_hash: 3234c481
 statement: A human performs human validation with the CLI or the Web UI. These tools write status, validated_hash, glossary_hash and rev from the current semantic and glossary hashes. No caller, agent or human supplies a hash by hand.
 terms:
   - Human validation

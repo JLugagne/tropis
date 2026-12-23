@@ -45,6 +45,7 @@ func TestOverviewCounts(t *testing.T) {
 					{ID: "X-A-001", Status: "validated"},
 					{ID: "X-A-002", Status: "draft"},
 					{ID: "X-A-003", Status: "deprecated"},
+					{ID: "X-A-004", Status: "extracted"},
 				},
 				Ingresses: []domain.IngressView{{ID: "X-IN-001"}, {ID: "X-IN-002"}},
 			}, nil
@@ -99,7 +100,7 @@ func TestOverviewCounts(t *testing.T) {
 	if overview.Domains != 2 {
 		t.Errorf("Domains = %d, want 2", overview.Domains)
 	}
-	if overview.Rules != (domain.RuleCounts{Total: 3, Validated: 1, Draft: 1, Deprecated: 1}) {
+	if overview.Rules != (domain.RuleCounts{Total: 4, Validated: 1, Draft: 1, Extracted: 1, Deprecated: 1}) {
 		t.Errorf("Rules = %+v", overview.Rules)
 	}
 	if overview.Ingress != 2 {

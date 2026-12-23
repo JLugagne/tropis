@@ -599,3 +599,66 @@ func TestUIFreshValidatedItemsHideHumanReviewCardAndKeepReopen(t *testing.T) {
 		assert(document.getElementById('decision-reject-button'), 'fresh accepted decision keeps Reopen/Reject button');
 	`)
 }
+
+func TestUIExtractedRuleBadgeFilterAndReviewCard(t *testing.T) {
+	runAppJSBehavior(t, `
+		bootUI('#/rules', {
+			'GET /api/overview': () => jsonRes({
+				domains: 1,
+				rules: { total: 3, validated: 1, draft: 1, extracted: 1 },
+				inbox: {}, decisions: {}, comments: {}, verification: { ok: true }
+			}),
+			'GET /api/domains': () => jsonRes([
+				{ domain: 'legacy', prefix: 'LEG', title: 'Legacy', rules_total: 3, rules_validated: 1, rules_draft: 1, rules_extracted: 1, glossary_count: 1, ingress_count: 0 }
+			]),
+			'GET /api/inbox': () => jsonRes([]),
+			'GET /api/decisions': () => jsonRes([]),
+			'GET /api/rules': () => jsonRes([
+				{ id: 'LEG-AA-001', domain: 'legacy', title: 'Draft rule', status: 'draft', rev: 1, fresh: false },
+				{ id: 'LEG-BB-001', domain: 'legacy', title: 'Extracted legacy rule', status: 'extracted', rev: 1, fresh: false },
+				{ id: 'LEG-CC-001', domain: 'legacy', title: 'Validated rule', status: 'validated', rev: 2, fresh: true }
+			]),
+			'GET /api/rules/LEG-BB-001': () => jsonRes({
+				id: 'LEG-BB-001', domain: 'legacy', title: 'Extracted legacy rule', status: 'extracted', rev: 1, fresh: false,
+				semantic_hash: 'eeee1111', statement: 'Observed legacy behavior.',
+				invariants: [], scenarios: [], errors: [], links: [], terms: [], comments: [], blocking: []
+			}),
+			'GET /api/domains/legacy': () => jsonRes({
+				domain: 'legacy', prefix: 'LEG', title: 'Legacy', description: 'Legacy domain.',
+				depends_on: [], depended_by: [], glossary: [], ingresses: [],
+				rules: [
+					{ id: 'LEG-AA-001', domain: 'legacy', title: 'Draft rule', status: 'draft', rev: 1, fresh: false },
+					{ id: 'LEG-BB-001', domain: 'legacy', title: 'Extracted legacy rule', status: 'extracted', rev: 1, fresh: false },
+					{ id: 'LEG-CC-001', domain: 'legacy', title: 'Validated rule', status: 'validated', rev: 2, fresh: true }
+				]
+			})
+		}, { reviewAuth: 'none' });
+		await flush(25);
+
+		// Rules list has a dedicated Extracted tab and counts extracted in To review.
+		const extTab = document.querySelector('[data-status="extracted"]');
+		assert(extTab && extTab.textContent.includes('Extracted'), 'Extracted status tab is present');
+		const reviewTab = document.querySelector('[data-status="review"]');
+		assert(reviewTab && reviewTab.textContent.includes('2'), 'To review includes both draft and extracted rules');
+		assert(document.querySelector('.badge-extracted'), 'extracted badge is rendered in rules list');
+
+		extTab.click();
+		await flush(10);
+		assert(document.querySelector('#rules-results caption').textContent.includes('1 of 3'), 'Extracted tab filters down to 1 rule');
+
+		// Open the extracted rule detail view: shows extracted badge, Human review card, and extracted TOC dot.
+		window.location.hash = '#/rules/LEG-BB-001';
+		await flush(25);
+		assert(document.querySelector('.badge-extracted'), 'extracted badge is shown on detail view');
+		assert(document.querySelector('.rail-card--review'), 'extracted rule shows Human review card');
+		assert(document.getElementById('rule-validate-button'), 'extracted rule allows Validate');
+		assert(document.getElementById('rule-reject-button'), 'extracted rule allows Reject');
+		assert(document.querySelector('.rail-toc .toc-dot--extracted'), 'extracted rule has dedicated TOC dot class');
+
+		// Overview includes extracted rules in Start review queue (2).
+		window.location.hash = '#/overview';
+		await flush(25);
+		const start = document.getElementById('start-rule-queue');
+		assert(start && start.textContent.includes('Start review queue (2)'), 'Overview review queue includes draft + extracted rules');
+	`)
+}

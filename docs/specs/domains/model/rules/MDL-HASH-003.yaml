@@ -2,9 +2,9 @@ id: MDL-HASH-003
 domain: model
 title: A stale validated hash reopens a rule for review
 status: validated
-rev: 2
+rev: 3
 validated_hash: 053fa1b5
-glossary_hash: ce0d8588
+glossary_hash: aeb35f2a
 statement: A rule is valid only while validated_hash equals its semantic hash and glossary_hash equals its current glossary hash. After a normative change to a validated rule, `PUT /api/files` or `tropis sync` sets the status to draft and opens a change_request inbox item. Human validation writes the new validated_hash and glossary_hash and increments rev only after a hash change.
 terms:
   - Semantic hash

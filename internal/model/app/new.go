@@ -12,7 +12,7 @@ import (
 
 var areaRe = regexp.MustCompile(`^[A-Z]{2,}$`)
 
-// NewRule creates a draft rule skeleton with the next free identifier.
+// NewRule creates a draft or extracted rule skeleton with the next free identifier.
 func (a *App) NewRule(ctx context.Context, in domain.NewRuleInput) (*domain.CreatedDocument, error) {
 	ref, err := a.Load(ctx)
 	if err != nil {
@@ -32,6 +32,13 @@ func (a *App) NewRule(ctx context.Context, in domain.NewRuleInput) (*domain.Crea
 	if in.Title == "" {
 		return nil, domain.Wrap(domain.ErrValidation, "MISSING_TITLE", "title is required")
 	}
+	status := in.Status
+	if status == "" {
+		status = domain.RuleDraft
+	}
+	if status != domain.RuleDraft && status != domain.RuleExtracted {
+		return nil, domain.Wrap(domain.ErrValidation, "INVALID_STATUS", fmt.Sprintf("initial status %q must be draft or extracted", in.Status))
+	}
 	prefix := dom.Prefix + "-" + area + "-"
 	highest := 0
 	for _, r := range ref.Rules {
@@ -49,7 +56,7 @@ func (a *App) NewRule(ctx context.Context, in domain.NewRuleInput) (*domain.Crea
 		return nil, domain.Wrap(domain.ErrConflict, "ID_EXHAUSTED", "no free identifier in area "+area)
 	}
 	id := domain.RuleID(fmt.Sprintf("%s%03d", prefix, next))
-	rule, err := domain.NewRule(id, in.Domain, in.Title, "To be written.", a.now())
+	rule, err := domain.NewRuleWithStatus(id, in.Domain, in.Title, "To be written.", status, a.now())
 	if err != nil {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/model/app"
+	"github.com/JLugagne/tropis/internal/model/domain"
 	"github.com/JLugagne/tropis/internal/model/outbound/yamlrepo"
 )
 
@@ -340,5 +341,95 @@ terms:
 	}
 	if !foundUnusedMember {
 		t.Errorf("expected UNUSED_TERM warning for Member on SHR-ACL-001, got warnings=%+v", rep.Warnings)
+	}
+}
+
+// @test(MDL-STAT-001.S4#71df0da5)
+func TestNewRuleAndCheckSupportExtractedStatus(t *testing.T) {
+	dir := t.TempDir()
+	copyFile := func(src, dst string) {
+		t.Helper()
+		data, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatalf("read %s: %v", src, err)
+		}
+		full := filepath.Join(dir, filepath.FromSlash(dst))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, name := range []string{"config", "domain", "glossary", "rule", "ingress", "decision", "inbox", "comment"} {
+		copyFile(filepath.Join("../../../docs/specs/schema", name+".json"), "docs/specs/schema/"+name+".json")
+	}
+	write(".tropis.yaml", "root: docs/specs\ntags:\n  - implements\n  - test\ndefaults:\n  verify:\n    - test\n  verify_mode: any\n  rule_implementation: true\nscan:\n  exclude:\n    - docs/specs\n")
+	write("docs/specs/domains/legacy/domain.yaml", "domain: legacy\nprefix: LEG\ntitle: Legacy\ndescription: Legacy domain.\n")
+	write("docs/specs/domains/legacy/glossary.yaml", "domain: legacy\nterms:\n  - term: Session\n    definition: A user session.\n")
+
+	repo := yamlrepo.New(dir)
+	a := app.New(app.Deps{Repo: repo})
+	ctx := context.Background()
+
+	// Creating an extracted rule succeeds with status extracted and rev 1.
+	created, err := a.NewRule(ctx, domain.NewRuleInput{
+		Domain: "legacy",
+		Area:   "AUTH",
+		Title:  "Existing login behavior",
+		Status: domain.RuleExtracted,
+	})
+	if err != nil {
+		t.Fatalf("NewRule(extracted): %v", err)
+	}
+	ref, err := a.Load(ctx)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	r := ref.RuleByID(created.ID)
+	if r == nil {
+		t.Fatalf("created rule %s not found", created.ID)
+	}
+	if r.Status() != domain.RuleExtracted || r.Rev() != 1 {
+		t.Fatalf("got status=%q rev=%d, want extracted rev=1", r.Status(), r.Rev())
+	}
+
+	// Creating a rule directly as validated must fail.
+	if _, err := a.NewRule(ctx, domain.NewRuleInput{
+		Domain: "legacy",
+		Area:   "AUTH",
+		Title:  "Invalid direct validated rule",
+		Status: domain.RuleValidated,
+	}); err == nil {
+		t.Fatalf("expected error when creating rule with status validated")
+	}
+
+	// Check passes and warns about extracted rule count.
+	rep, err := a.Check(ctx)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if !rep.OK {
+		t.Fatalf("expected check OK for extracted rule, got findings=%+v", rep.Findings)
+	}
+	foundExtractedWarn := false
+	for _, w := range rep.Warnings {
+		if containsSubstr(w.Message, "1 extracted") {
+			foundExtractedWarn = true
+		}
+	}
+	if !foundExtractedWarn {
+		t.Fatalf("expected validation warning mentioning '1 extracted', got warnings=%+v", rep.Warnings)
 	}
 }

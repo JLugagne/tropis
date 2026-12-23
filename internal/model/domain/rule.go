@@ -3,11 +3,12 @@ package domain
 import "time"
 
 // RuleStatus is the review state of a rule.
-// @implements(MDL-STAT-001#b5fb9a31, MDL-HASH-003#053fa1b5)
+// @implements(MDL-STAT-001#bad10385, MDL-HASH-003#053fa1b5)
 type RuleStatus string
 
 const (
 	RuleDraft      RuleStatus = "draft"
+	RuleExtracted  RuleStatus = "extracted"
 	RuleValidated  RuleStatus = "validated"
 	RuleDeprecated RuleStatus = "deprecated"
 )
@@ -53,6 +54,11 @@ type Rule struct {
 
 // NewRule creates a draft rule with rev 1 and traceable defaulting to true.
 func NewRule(id RuleID, domainName, title, statement string, now time.Time) (*Rule, error) {
+	return NewRuleWithStatus(id, domainName, title, statement, RuleDraft, now)
+}
+
+// NewRuleWithStatus creates a draft or extracted rule with rev 1 and traceable defaulting to true.
+func NewRuleWithStatus(id RuleID, domainName, title, statement string, status RuleStatus, now time.Time) (*Rule, error) {
 	if _, err := ParseRuleID(string(id)); err != nil {
 		return nil, err
 	}
@@ -62,11 +68,17 @@ func NewRule(id RuleID, domainName, title, statement string, now time.Time) (*Ru
 	if title == "" || statement == "" {
 		return nil, Wrap(ErrValidation, "INVALID_RULE", "title and statement must not be empty")
 	}
+	if status == "" {
+		status = RuleDraft
+	}
+	if status != RuleDraft && status != RuleExtracted {
+		return nil, Wrap(ErrValidation, "INVALID_STATUS", "initial rule status must be draft or extracted")
+	}
 	return &Rule{
 		id:        id,
 		domain:    domainName,
 		title:     title,
-		status:    RuleDraft,
+		status:    status,
 		rev:       1,
 		traceable: true,
 		statement: statement,

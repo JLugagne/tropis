@@ -19,7 +19,7 @@
       "minLength": 1
     },
     "status": {
-      "enum": ["draft", "validated", "deprecated"]
+      "enum": ["draft", "extracted", "validated", "deprecated"]
     },
     "rev": {
       "type": "integer",

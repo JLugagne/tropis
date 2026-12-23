@@ -54,7 +54,7 @@ terms:
       current semantic hash and glossary hash of a document as authoritative.
   - term: Rule status
     definition: >-
-      The review state of a rule: draft, validated or deprecated.
+      The review state of a rule: draft, extracted, validated or deprecated.
   - term: Link
     definition: >-
       A typed reference from one document to another document. The types are

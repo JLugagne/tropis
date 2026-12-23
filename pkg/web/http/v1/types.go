@@ -285,6 +285,7 @@ type RuleCounts struct {
 	Total      int `json:"total"`
 	Validated  int `json:"validated"`
 	Draft      int `json:"draft"`
+	Extracted  int `json:"extracted,omitempty"`
 	Deprecated int `json:"deprecated"`
 }
 
@@ -427,6 +428,7 @@ type DomainSummary struct {
 	RulesTotal      int      `json:"rules_total"`
 	RulesValidated  int      `json:"rules_validated"`
 	RulesDraft      int      `json:"rules_draft"`
+	RulesExtracted  int      `json:"rules_extracted,omitempty"`
 	RulesDeprecated int      `json:"rules_deprecated"`
 	IngressCount    int      `json:"ingress_count"`
 }

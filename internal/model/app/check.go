@@ -292,7 +292,7 @@ func isTermWordRune(r rune) bool {
 }
 
 func validationWarnings(ref *domain.Referential) []domain.Finding {
-	active, draft, validated := 0, 0, 0
+	active, draft, extracted, validated := 0, 0, 0, 0
 	for _, r := range ref.Rules {
 		if r.Status() == domain.RuleDeprecated {
 			continue
@@ -301,20 +301,29 @@ func validationWarnings(ref *domain.Referential) []domain.Finding {
 		switch r.Status() {
 		case domain.RuleDraft:
 			draft++
+		case domain.RuleExtracted:
+			extracted++
 		case domain.RuleValidated:
 			validated++
 		}
 	}
-	if draft == 0 {
+	unvalidated := draft + extracted
+	if unvalidated == 0 {
 		return nil
 	}
 	code := "DRAFT_RULES"
 	if validated == 0 {
 		code = "NO_VALIDATED_RULES"
+	} else if draft == 0 && extracted > 0 {
+		code = "EXTRACTED_RULES"
+	}
+	msg := fmt.Sprintf("%d of %d active rules are not validated (%d draft, %d validated); run tropis ready before implementation", unvalidated, active, draft, validated)
+	if extracted > 0 {
+		msg = fmt.Sprintf("%d of %d active rules are not validated (%d draft, %d extracted, %d validated); run tropis ready before implementation", unvalidated, active, draft, extracted, validated)
 	}
 	return []domain.Finding{{
 		Code:    code,
-		Message: fmt.Sprintf("%d of %d active rules are not validated (%d draft, %d validated); run tropis ready before implementation", draft, active, draft, validated),
+		Message: msg,
 	}}
 }
 

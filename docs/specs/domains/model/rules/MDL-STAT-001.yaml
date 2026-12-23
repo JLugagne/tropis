@@ -2,10 +2,10 @@ id: MDL-STAT-001
 domain: model
 title: Rule status follows the human review life cycle
 status: validated
-rev: 2
-validated_hash: b5fb9a31
-glossary_hash: 9520109e
-statement: 'A rule has one status: draft, validated or deprecated. A human review is necessary for the validated status. After normative content changes, a validated rule is no longer valid.'
+rev: 3
+validated_hash: bad10385
+glossary_hash: 8cb2d544
+statement: 'A rule has one status: draft, extracted, validated or deprecated. A human review is necessary for the validated status. After normative content changes, a validated rule is no longer valid.'
 terms:
   - Rule
   - Rule status
@@ -14,7 +14,7 @@ terms:
   - Semantic hash
 invariants:
   - id: MDL-STAT-001.I1
-    text: Rule status is draft, validated or deprecated.
+    text: Rule status is draft, extracted, validated or deprecated.
   - id: MDL-STAT-001.I2
     text: Only a human validation changes a rule to validated.
   - id: MDL-STAT-001.I3
@@ -32,6 +32,10 @@ scenarios:
     given: A validated rule has a normative content change through the Web UI file save or tropis sync.
     when: The tool saves the change.
     then: The status becomes draft. The tool opens a change_request inbox item.
+  - id: MDL-STAT-001.S4
+    given: An agent extracts a rule from existing code.
+    when: The agent creates the rule with status extracted.
+    then: The status is extracted and rev is 1. Human validation moves it to validated, and rejection moves it to draft.
 errors:
   - id: MDL-STAT-001.E1
     when: A rule has a status value that is not allowed.

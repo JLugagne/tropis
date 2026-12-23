@@ -974,6 +974,9 @@
       }
       return '<span class="badge badge-draft">draft</span>';
     }
+    if (status === 'extracted') {
+      return '<span class="badge badge-extracted" title="Extracted from existing code; awaiting human review">extracted</span>';
+    }
     if (status === 'deprecated') return '<span class="badge badge-deprecated">deprecated</span>';
     return '<span class="badge badge-neutral">' + esc(rule && rule.status || 'unknown') + '</span>';
   }
@@ -1105,6 +1108,7 @@
     var status = item && item.status ? String(item.status) : '';
     if (kind === 'rule') {
       if (status === 'validated') return item.fresh ? 'toc-dot--ok' : 'toc-dot--warn';
+      if (status === 'extracted') return 'toc-dot--extracted';
       if (status === 'draft') return 'toc-dot--draft';
       return 'toc-dot--muted';
     }
@@ -1649,9 +1653,10 @@
       attention: (inbox.open || 0) > 0,
       title: String(inbox.open || 0) + ' open, ' + String(inbox.answered || 0) + ' answered, ' + String(inbox.blocking || 0) + ' blocking'
     });
-    setNavBadge('nav-rules-count', rules.draft || 0, {
-      attention: (rules.draft || 0) > 0,
-      title: String(rules.draft || 0) + ' draft of ' + String(rules.total || 0) + ' rules'
+    var pendingRules = (rules.draft || 0) + (rules.extracted || 0);
+    setNavBadge('nav-rules-count', pendingRules, {
+      attention: pendingRules > 0,
+      title: String(rules.draft || 0) + ' draft, ' + String(rules.extracted || 0) + ' extracted of ' + String(rules.total || 0) + ' rules'
     });
     setNavBadge('nav-decisions-count', decisions.proposed || 0, {
       attention: (decisions.proposed || 0) > 0,
@@ -2591,7 +2596,7 @@
       } else {
         sub = (d.rules_validated || 0) + '/' + (d.rules_total || 0) + ' validated · ' + (d.ingress_count || 0) + ' ingress';
         if ((d.rules_total || 0) > 0 && (d.rules_validated || 0) === (d.rules_total || 0)) cls = 'ok';
-        else if ((d.rules_draft || 0) > 0) cls = 'warn';
+        else if ((d.rules_draft || 0) > 0 || (d.rules_extracted || 0) > 0) cls = 'warn';
       }
       var title = (d.prefix ? d.prefix + ' · ' : '') + d.domain;
       lines.push('  ' + nid + '["' + mLabel(title) + '\\n' + mLabel(sub) + '"]:::' + cls);
@@ -2987,7 +2992,7 @@
 
     var reviewableRules = allRules.filter(function (r) {
       var st = String(r.status || '').toLowerCase();
-      return st === 'draft' || (st === 'validated' && !r.fresh);
+      return st === 'draft' || st === 'extracted' || (st === 'validated' && !r.fresh);
     });
     var proposedDecisions = allDecisions.filter(function (d) {
       return String(d.status || '').toLowerCase() === 'proposed' || String(d.status || '').toLowerCase() === 'draft';
@@ -3052,7 +3057,7 @@
               '<div class="progress-bar" style="width:' + esc(pct) + '%"></div>' +
             '</div>' +
             '<div class="progress-label"><span><strong>' + esc(validatedRules) + '</strong> of ' + esc(totalRules) + ' rules validated</span>' +
-              '<span>' + esc(rules.draft || 0) + ' draft &middot; ' + esc(decisions.proposed || 0) + ' proposed decisions</span></div>' +
+              '<span>' + esc(rules.draft || 0) + ' draft' + ((rules.extracted || 0) > 0 ? ' &middot; ' + esc(rules.extracted) + ' extracted' : '') + ' &middot; ' + esc(decisions.proposed || 0) + ' proposed decisions</span></div>' +
           '</div>' +
           '<div>' + startReviewCta + '</div>' +
         '</section>' +
@@ -3063,10 +3068,10 @@
             '<p class="stat-value">' + esc(overview.domains || 0) + '</p>' +
             '<div class="stat-meta"><span>Ingress: <strong>' + esc(overview.ingress || 0) + '</strong></span><span>Architecture graph</span></div>' +
           '</a>' +
-          '<a class="stat-card" href="#/rules?status=draft">' +
+          '<a class="stat-card" href="#/rules?status=review">' +
             '<div class="stat-head"><span>Rules</span><span>&rarr;</span></div>' +
             '<p class="stat-value">' + esc(rules.total || 0) + '</p>' +
-            '<div class="stat-meta"><span>Validated: <strong>' + esc(rules.validated || 0) + '</strong></span><span>Draft: <strong>' + esc(rules.draft || 0) + '</strong></span></div>' +
+            '<div class="stat-meta"><span>Validated: <strong>' + esc(rules.validated || 0) + '</strong></span><span>Draft: <strong>' + esc(rules.draft || 0) + '</strong>' + ((rules.extracted || 0) > 0 ? ' &middot; Ext: <strong>' + esc(rules.extracted) + '</strong>' : '') + '</span></div>' +
           '</a>' +
           '<a class="stat-card' + ((inbox.blocking || 0) > 0 ? ' stat-card--alert' : '') + '" href="#/inbox?status=open">' +
             '<div class="stat-head"><span>Inbox</span><span>&rarr;</span></div>' +
@@ -3158,15 +3163,18 @@
     var current = {
       filter: route.query.get('filter') || '',
       domain: domains.indexOf(route.query.get('domain') || '') !== -1 ? (route.query.get('domain') || '') : '',
-      status: ['','review','draft','validated','changed','deprecated'].indexOf((route.query.get('status') || '').toLowerCase()) !== -1
+      status: ['','review','draft','extracted','validated','changed','deprecated'].indexOf((route.query.get('status') || '').toLowerCase()) !== -1
         ? (route.query.get('status') || '').toLowerCase() : ''
     };
 
-    var counts = { all: list.length, review: 0, draft: 0, validated: 0, changed: 0, deprecated: 0 };
+    var counts = { all: list.length, review: 0, draft: 0, extracted: 0, validated: 0, changed: 0, deprecated: 0 };
     list.forEach(function (r) {
       var st = String(r.status || '').toLowerCase();
       if (st === 'draft') {
         counts.draft += 1;
+        counts.review += 1;
+      } else if (st === 'extracted') {
+        counts.extracted += 1;
         counts.review += 1;
       } else if (st === 'deprecated') {
         counts.deprecated += 1;
@@ -3185,7 +3193,7 @@
         if (current.domain && rule.domain !== current.domain) return false;
         var st = String(rule.status || '').toLowerCase();
         if (current.status === 'review') {
-          if (!(st === 'draft' || (st === 'validated' && !rule.fresh))) return false;
+          if (!(st === 'draft' || st === 'extracted' || (st === 'validated' && !rule.fresh))) return false;
         } else if (current.status === 'changed') {
           if (st !== 'validated' || rule.fresh) return false;
         } else if (current.status && st !== current.status) {
@@ -3240,6 +3248,7 @@
       { key: '', label: 'All', count: counts.all },
       { key: 'review', label: 'To review', count: counts.review },
       { key: 'draft', label: 'Draft', count: counts.draft },
+      { key: 'extracted', label: 'Extracted', count: counts.extracted },
       { key: 'validated', label: 'Validated', count: counts.validated },
       { key: 'changed', label: 'Changed', count: counts.changed },
       { key: 'deprecated', label: 'Deprecated', count: counts.deprecated }
@@ -4875,7 +4884,7 @@
             '</div>' +
             depsHtml + usedByHtml +
             '<div class="domain-metrics">' +
-              '<span><strong>' + esc(total) + '</strong> rules (' + esc(d.rules_draft || 0) + ' draft)</span>' +
+              '<span><strong>' + esc(total) + '</strong> rules (' + esc(d.rules_draft || 0) + ' draft' + ((d.rules_extracted || 0) > 0 ? ', ' + esc(d.rules_extracted) + ' extracted' : '') + ')</span>' +
               '<span><strong>' + esc(d.glossary_count || 0) + '</strong> terms</span>' +
               '<span><strong>' + esc(d.ingress_count || 0) + '</strong> ingress</span>' +
               '<a href="' + esc(href) + '" style="margin-left:auto; font-weight:600">Inspect &rarr;</a>' +

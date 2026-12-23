@@ -74,7 +74,7 @@ func (r *runner) checkCmd() *cobra.Command {
 	return cmd
 }
 
-// @implements(CLI-RDY-001#5aefcf9a, CLI-IN-004#3225c50c)
+// @implements(CLI-RDY-001#7d805af8, CLI-IN-004#3225c50c)
 func (r *runner) readyCmd() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
@@ -268,7 +268,7 @@ func (r *runner) newCmd() *cobra.Command {
 }
 
 func (r *runner) newRuleCmd() *cobra.Command {
-	var domainName, area, title string
+	var domainName, area, title, status string
 	cmd := &cobra.Command{
 		Use:   "rule",
 		Short: "Create a new rule skeleton",
@@ -284,7 +284,7 @@ func (r *runner) newRuleCmd() *cobra.Command {
 				area = "GEN"
 			}
 			created, err := r.c.NewRule(cmd.Context(), domain.NewRuleInput{
-				Domain: domainName, Area: area, Title: title,
+				Domain: domainName, Area: area, Title: title, Status: status,
 			})
 			if err != nil {
 				return err
@@ -295,6 +295,7 @@ func (r *runner) newRuleCmd() *cobra.Command {
 	cmd.Flags().StringVar(&domainName, "domain", "", "domain name")
 	cmd.Flags().StringVar(&area, "area", "GEN", "rule area code")
 	cmd.Flags().StringVar(&title, "title", "", "rule title")
+	cmd.Flags().StringVar(&status, "status", "draft", "initial status: draft or extracted")
 	return cmd
 }
 

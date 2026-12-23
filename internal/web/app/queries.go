@@ -120,6 +120,8 @@ func (a *App) Overview(ctx context.Context) (*domain.Overview, error) {
 			out.Rules.Validated++
 		case "draft":
 			out.Rules.Draft++
+		case "extracted":
+			out.Rules.Extracted++
 		case "deprecated":
 			out.Rules.Deprecated++
 		}
@@ -488,6 +490,8 @@ func (a *App) ListDomains(ctx context.Context) ([]domain.DomainSummary, error) {
 				s.RulesValidated++
 			case "draft":
 				s.RulesDraft++
+			case "extracted":
+				s.RulesExtracted++
 			case "deprecated":
 				s.RulesDeprecated++
 			}

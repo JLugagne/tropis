@@ -216,7 +216,9 @@ func (a *adapter) DocumentKind(ctx context.Context, id string) (string, error) {
 }
 
 func (a *adapter) NewRule(ctx context.Context, in clidom.NewRuleInput) (*clidom.Created, error) {
-	c, err := a.commands.NewRule(ctx, modeldom.NewRuleInput{Domain: in.Domain, Area: in.Area, Title: in.Title})
+	c, err := a.commands.NewRule(ctx, modeldom.NewRuleInput{
+		Domain: in.Domain, Area: in.Area, Title: in.Title, Status: modeldom.RuleStatus(in.Status),
+	})
 	if err != nil {
 		return nil, mapErr(err)
 	}

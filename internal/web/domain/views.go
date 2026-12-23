@@ -151,6 +151,7 @@ type DomainSummary struct {
 	RulesTotal      int
 	RulesValidated  int
 	RulesDraft      int
+	RulesExtracted  int
 	RulesDeprecated int
 	IngressCount    int
 }
@@ -514,6 +515,7 @@ type RuleCounts struct {
 	Total      int
 	Validated  int
 	Draft      int
+	Extracted  int
 	Deprecated int
 }
 

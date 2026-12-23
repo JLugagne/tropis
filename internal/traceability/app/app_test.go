@@ -499,6 +499,51 @@ func TestVerifyDraftRuleStaleTagNoMissing(t *testing.T) {
 	}
 }
 
+// @test(TRC-COV-001.S8#700e1d91)
+func TestVerifyExtractedRuleOptionalCoverageAndStaleCheck(t *testing.T) {
+	r := rule(scenario("S1", s1Hash))
+	r.Status = "extracted"
+	snap := &modelport.Snapshot{Config: baseConfig(), Rules: []modelport.RuleView{r}}
+
+	// Without any tags, extracted rule passes with zero MISSING rows.
+	noTags := verifyApp(t, snap, nil, nil)
+	if !noTags.OK {
+		t.Fatalf("extracted rule without tags must pass verify, docs=%+v issues=%+v", noTags.Documents, noTags.Issues)
+	}
+	if noTags.MissingCount != 0 {
+		t.Fatalf("MissingCount = %d, want 0", noTags.MissingCount)
+	}
+
+	// With a stale unit tag, verify fails with a stale issue and zero MISSING rows.
+	staleTags := []domain.Tag{tag("test", "SHR-ACL-012.S1", "00000000", 5)}
+	staleRep := verifyApp(t, snap, staleTags, nil)
+	if staleRep.OK {
+		t.Fatal("verify must fail for stale tag on extracted rule")
+	}
+	if staleRep.MissingCount != 0 {
+		t.Fatalf("MissingCount = %d, want 0", staleRep.MissingCount)
+	}
+	if staleRep.StaleCount != 1 {
+		t.Fatalf("StaleCount = %d, want 1", staleRep.StaleCount)
+	}
+	if issue := findIssue(staleRep, "stale", "SHR-ACL-012", "S1"); issue == nil || issue.Line != 5 {
+		t.Fatalf("expected stale issue on S1 line 5, got %+v", staleRep.Issues)
+	}
+
+	// With fresh tags, verify passes and includes the rule document.
+	freshTags := []domain.Tag{
+		tag("implements", "SHR-ACL-012", ruleHash, 1),
+		tag("test", "SHR-ACL-012.S1", s1Hash, 2),
+	}
+	freshRep := verifyApp(t, snap, freshTags, nil)
+	if !freshRep.OK {
+		t.Fatalf("extracted rule with fresh tags must pass verify, docs=%+v issues=%+v", freshRep.Documents, freshRep.Issues)
+	}
+	if freshRep.MissingCount != 0 || freshRep.StaleCount != 0 {
+		t.Fatalf("expected 0 missing/stale, got missing=%d stale=%d", freshRep.MissingCount, freshRep.StaleCount)
+	}
+}
+
 func TestVerifyTagsWithoutHashSatisfyCoverage(t *testing.T) {
 	snap := &modelport.Snapshot{
 		Config: baseConfig(),

@@ -28,7 +28,7 @@ func (a *App) Ready(ctx context.Context, id string) (*domain.ReadyReport, error)
 	} else {
 		report.Scope = "repository"
 		for _, rule := range ref.Rules {
-			if rule.Status == domain.RuleStatusDeprecated {
+			if rule.Status == domain.RuleStatusDeprecated || rule.Status == domain.RuleStatusExtracted {
 				continue
 			}
 			scopeIDs = append(scopeIDs, rule.ID)

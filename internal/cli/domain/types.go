@@ -347,6 +347,7 @@ type NewRuleInput struct {
 	Domain string
 	Area   string
 	Title  string
+	Status string
 }
 
 type NewIngressInput struct {

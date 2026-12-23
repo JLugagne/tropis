@@ -429,6 +429,7 @@ func toOverview(o *domain.Overview) v1.Overview {
 			Total:      o.Rules.Total,
 			Validated:  o.Rules.Validated,
 			Draft:      o.Rules.Draft,
+			Extracted:  o.Rules.Extracted,
 			Deprecated: o.Rules.Deprecated,
 		},
 		Ingress: o.Ingress,
@@ -479,6 +480,7 @@ func toDomainSummaries(in []domain.DomainSummary) []v1.DomainSummary {
 			RulesTotal:      d.RulesTotal,
 			RulesValidated:  d.RulesValidated,
 			RulesDraft:      d.RulesDraft,
+			RulesExtracted:  d.RulesExtracted,
 			RulesDeprecated: d.RulesDeprecated,
 			IngressCount:    d.IngressCount,
 		})

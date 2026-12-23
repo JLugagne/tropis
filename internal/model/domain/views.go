@@ -58,6 +58,7 @@ type NewRuleInput struct {
 	Domain string
 	Area   string
 	Title  string
+	Status RuleStatus
 }
 
 // NewIngressInput holds the arguments of the new ingress use case.

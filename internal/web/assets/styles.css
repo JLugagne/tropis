@@ -31,6 +31,8 @@
   --warning-soft: #fef3c7;
   --draft: #334e68;
   --draft-soft: #e6eef6;
+  --extracted: #6d28d9;
+  --extracted-soft: #ede9fe;
   --unknown: #b45309;
   --unknown-soft: #ffedd5;
   --code-bg: #0b1320;
@@ -77,6 +79,8 @@
     --warning-soft: rgba(180, 83, 9, 0.26);
     --draft: #9db8d2;
     --draft-soft: #18273c;
+    --extracted: #c4b5fd;
+    --extracted-soft: rgba(109, 40, 217, 0.28);
     --unknown: #fdba74;
     --unknown-soft: rgba(180, 83, 9, 0.26);
     --code-bg: #060b13;
@@ -118,6 +122,8 @@
   --warning-soft: rgba(180, 83, 9, 0.26);
   --draft: #9db8d2;
   --draft-soft: #18273c;
+  --extracted: #c4b5fd;
+  --extracted-soft: rgba(109, 40, 217, 0.28);
   --unknown: #fdba74;
   --unknown-soft: rgba(180, 83, 9, 0.26);
   --code-bg: #060b13;
@@ -699,6 +705,7 @@ code, pre, .mono {
 .toc-dot--ok { background: var(--success); }
 .toc-dot--warn { background: var(--warning); }
 .toc-dot--draft { background: var(--draft); }
+.toc-dot--extracted { background: var(--extracted); }
 .toc-dot--muted { background: var(--muted); }
 
 .toc-id {
@@ -1048,6 +1055,11 @@ code, pre, .mono {
 .badge-open {
   background: var(--draft-soft);
   color: var(--draft);
+}
+
+.badge-extracted {
+  background: var(--extracted-soft);
+  color: var(--extracted);
 }
 
 .badge-blocking,

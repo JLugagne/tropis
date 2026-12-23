@@ -30,7 +30,7 @@ type RuleView struct {
 	Kind      string // "rule"
 	Domain    string
 	Title     string
-	Status    string // "draft", "validated" or "deprecated"
+	Status    string // "draft", "extracted", "validated" or "deprecated"
 	Rev       int
 	Traceable bool
 	Hash      string

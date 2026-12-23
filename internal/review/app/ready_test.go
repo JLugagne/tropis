@@ -365,3 +365,81 @@ func TestReadyRuleScopeIgnoresNonRuleDependsOnTargets(t *testing.T) {
 		t.Fatalf("expected ready=true when depends_on references valid ADR/ingress, got %+v", rep)
 	}
 }
+
+// @test(CLI-RDY-001.S8#687052dd)
+func TestReadySkipsExtractedGloballyButBlocksTargetedAndDependency(t *testing.T) {
+	ref := &domain.Referential{
+		Rules: []*domain.RuleState{
+			rule("REV-A-001", domain.RuleStatusValidated, "sa", "ga", "sa", "ga"),
+			rule("REV-B-002", domain.RuleStatusExtracted, "", "", "sb", "gb"),
+			rule("REV-C-003", domain.RuleStatusValidated, "sc", "gc", "sc", "gc", "REV-B-002"),
+		},
+	}
+	h := newHarness(t, ref)
+	ctx := context.Background()
+
+	// Repository-wide ready skips extracted rules.
+	repoRep, err := h.app.Ready(ctx, "")
+	if err != nil {
+		t.Fatalf("ready repo: %v", err)
+	}
+	if !repoRep.Ready {
+		t.Fatalf("expected repository ready=true when only extracted rule is unvalidated, got reasons: %+v", repoRep.Reasons)
+	}
+	for _, id := range repoRep.Rules {
+		if id == "REV-B-002" {
+			t.Fatalf("repository scope must exclude extracted rule REV-B-002, got %v", repoRep.Rules)
+		}
+	}
+
+	// Targeted ready on an extracted rule fails with not_validated.
+	extRep, err := h.app.Ready(ctx, "REV-B-002")
+	if err != nil {
+		t.Fatalf("ready extracted rule: %v", err)
+	}
+	if extRep.Ready {
+		t.Fatalf("expected ready=false when targeting extracted rule REV-B-002")
+	}
+	if !hasReason(extRep.Reasons, "not_validated", "REV-B-002") {
+		t.Fatalf("expected not_validated for REV-B-002, got %+v", extRep.Reasons)
+	}
+
+	// Targeted ready on a validated rule depending on an extracted rule fails with not_validated on the dependency.
+	depRep, err := h.app.Ready(ctx, "REV-C-003")
+	if err != nil {
+		t.Fatalf("ready dependent rule: %v", err)
+	}
+	if depRep.Ready {
+		t.Fatalf("expected ready=false when dependency REV-B-002 is extracted")
+	}
+	if !hasReason(depRep.Reasons, "not_validated", "REV-B-002") {
+		t.Fatalf("expected not_validated for dependency REV-B-002, got %+v", depRep.Reasons)
+	}
+
+	// Human transitions on an extracted rule: Validate -> validated; Reject -> draft with open comment.
+	valRes, err := h.app.ValidateRule(ctx, "REV-B-002")
+	if err != nil {
+		t.Fatalf("ValidateRule on extracted: %v", err)
+	}
+	if valRes.Status != domain.RuleStatusValidated || valRes.ValidatedHash != "sb" || valRes.GlossaryHash != "gb" {
+		t.Fatalf("unexpected ValidateRule result on extracted rule: %+v", valRes)
+	}
+
+	// Reset to extracted and test Reject -> draft.
+	ref2 := &domain.Referential{
+		Rules: []*domain.RuleState{
+			rule("REV-B-002", domain.RuleStatusExtracted, "", "", "sb", "gb"),
+		},
+	}
+	h2 := newHarness(t, ref2)
+	rejRes, err := h2.app.RejectRule(ctx, "REV-B-002", "Legacy behavior is buggy.")
+	if err != nil {
+		t.Fatalf("RejectRule on extracted: %v", err)
+	}
+	if rejRes.Status != domain.RuleStatusDraft || rejRes.ValidatedHash != "" || rejRes.GlossaryHash != "" {
+		t.Fatalf("unexpected RejectRule result on extracted rule: %+v", rejRes)
+	}
+	if len(h2.commentSaves) != 1 || h2.commentSaves[0].Status != domain.CommentStatusOpen {
+		t.Fatalf("expected open comment after rejecting extracted rule, got %+v", h2.commentSaves)
+	}
+}
