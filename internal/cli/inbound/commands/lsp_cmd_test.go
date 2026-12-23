@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/cli"
@@ -92,5 +94,46 @@ func TestLSPCommandRunsStdioServer(t *testing.T) {
 	code = run(bytes.NewBuffer(nil), &out, &errw, "lsp", "extra")
 	if code != 2 {
 		t.Fatalf("tropis lsp extra exit = %d, want 2; stderr=%s", code, errw.String())
+	}
+}
+
+func TestLSPCommandWritesCPUAndMemoryProfiles(t *testing.T) {
+	root := t.TempDir()
+	run := newLSPCLI(t, root)
+	cpuPath := filepath.Join(root, "cpu.prof")
+	memPath := filepath.Join(root, "mem.prof")
+	in := bytes.NewBufferString(frameJSON(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}`) +
+		frameJSON(`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}`) +
+		frameJSON(`{"jsonrpc":"2.0","method":"exit"}`))
+	var out, errw bytes.Buffer
+	code := run(in, &out, &errw, "lsp", "--cpuprof", cpuPath, "--memprof", memPath)
+	if code != 0 {
+		t.Fatalf("tropis lsp --cpuprof/--memprof exit = %d, stderr=%s", code, errw.String())
+	}
+	for name, path := range map[string]string{"cpu": cpuPath, "memory": memPath} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s profile: %v", name, err)
+		}
+		if len(data) < 2 || data[0] != 0x1f || data[1] != 0x8b {
+			t.Fatalf("%s profile is not a gzip pprof file: %x", name, data[:min(len(data), 8)])
+		}
+	}
+}
+
+func TestLSPCommandRejectsInvalidProfilePath(t *testing.T) {
+	root := t.TempDir()
+	run := newLSPCLI(t, root)
+	badPath := filepath.Join(root, "missing", "cpu.prof")
+	var out, errw bytes.Buffer
+	code := run(bytes.NewBuffer(nil), &out, &errw, "lsp", "--cpuprof", badPath)
+	if code != 1 {
+		t.Fatalf("tropis lsp invalid --cpuprof exit = %d, want 1; stderr=%s", code, errw.String())
+	}
+	if !bytes.Contains(errw.Bytes(), []byte("cpu profile")) {
+		t.Fatalf("tropis lsp invalid --cpuprof stderr = %q, want profile error", errw.String())
+	}
+	if out.Len() != 0 {
+		t.Fatalf("tropis lsp invalid --cpuprof stdout = %q, want empty", out.String())
 	}
 }
