@@ -422,7 +422,7 @@ func TestContentTypeChecks(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-003.S1#af936279, WEB-SEC-003.E1#cf3ea9bd)
+// @test(WEB-SEC-003.S1#e3b71969, WEB-SEC-003.E1#cf3ea9bd)
 func TestReviewEndpointsRequireTokenOnLoopback(t *testing.T) {
 	app := &stubApp{
 		validateRuleFn: func(ctx context.Context, id string) (*domain.RuleDetail, error) {
@@ -531,17 +531,16 @@ func TestDefaultHandlerRejectsReviewWithEmptyToken(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-003.S2#3559ae5e)
+// @test(WEB-SEC-003.S2#a843ba7d)
 func TestLoopbackNoTokenAllowsReviewAndEnforcesHostAndOrigin(t *testing.T) {
 	app := &stubApp{
 		validateRuleFn: func(ctx context.Context, id string) (*domain.RuleDetail, error) {
 			return &domain.RuleDetail{ID: id, Status: "validated", Fresh: true, Statement: "S"}, nil
 		},
 	}
-	cfg := domain.SecurityConfig{
-		Addr:              "127.0.0.1:8080",
-		Loopback:          true,
-		DisableReviewAuth: true,
+	cfg, err := domain.ResolveSecurity("", "")
+	if err != nil {
+		t.Fatalf("ResolveSecurity default loopback: %v", err)
 	}
 	handler := webhttp.SetupRouter(app, testAssets(), cfg)
 
@@ -549,7 +548,7 @@ func TestLoopbackNoTokenAllowsReviewAndEnforcesHostAndOrigin(t *testing.T) {
 		"Content-Type": "application/json",
 	})
 	if rec.Code != http.StatusOK {
-		t.Fatalf("validate without token in --no-token mode status = %d, want 200: %s", rec.Code, rec.Body.String())
+		t.Fatalf("validate without token on default loopback status = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
 	if got := rec.Header().Get("X-Tropis-Review-Auth"); got != "none" {
 		t.Fatalf("X-Tropis-Review-Auth = %q, want none", got)
@@ -561,7 +560,7 @@ func TestLoopbackNoTokenAllowsReviewAndEnforcesHostAndOrigin(t *testing.T) {
 		"Origin":       "http://evil.example",
 	})
 	if rec.Code != http.StatusForbidden {
-		t.Fatalf("cross-origin in --no-token mode status = %d, want 403", rec.Code)
+		t.Fatalf("cross-origin on default loopback status = %d, want 403", rec.Code)
 	}
 
 	evilReq := httptest.NewRequest(http.MethodPost, "/api/rules/MDL-ID-001/validate", strings.NewReader("{}"))
@@ -570,21 +569,21 @@ func TestLoopbackNoTokenAllowsReviewAndEnforcesHostAndOrigin(t *testing.T) {
 	evilRec := httptest.NewRecorder()
 	handler.ServeHTTP(evilRec, evilReq)
 	if evilRec.Code != http.StatusForbidden {
-		t.Fatalf("invalid Host in --no-token mode status = %d, want 403", evilRec.Code)
+		t.Fatalf("invalid Host on default loopback status = %d, want 403", evilRec.Code)
 	}
 
 	rec = doRequest(t, handler, http.MethodPost, "/api/rules/MDL-ID-001/validate", "{}", map[string]string{
 		"Content-Type": "text/plain",
 	})
 	if rec.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("non-JSON in --no-token mode status = %d, want 415", rec.Code)
+		t.Fatalf("non-JSON on default loopback status = %d, want 415", rec.Code)
 	}
 
-	// Default loopback config exposes X-Tropis-Review-Auth: required.
-	defaultHandler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
-	rec = doRequest(t, defaultHandler, http.MethodGet, "/assets/styles.css", "", nil)
+	// Explicit --token loopback config exposes X-Tropis-Review-Auth: required.
+	tokenHandler := webhttp.SetupRouter(app, testAssets(), loopbackConfig("tok"))
+	rec = doRequest(t, tokenHandler, http.MethodGet, "/assets/styles.css", "", nil)
 	if got := rec.Header().Get("X-Tropis-Review-Auth"); got != "required" {
-		t.Fatalf("default X-Tropis-Review-Auth = %q, want required", got)
+		t.Fatalf("explicit token X-Tropis-Review-Auth = %q, want required", got)
 	}
 }
 
@@ -1222,7 +1221,7 @@ func TestVerifyAndReportEndpoints(t *testing.T) {
 	}
 }
 
-// @test(WEB-SRV-001.S1#5bf73c75, WEB-SRV-001.E1#a0187edf)
+// @test(WEB-SRV-001.S1#f84dd305, WEB-SRV-001.E1#a0187edf)
 func TestServeBindsAddressAndRejectsAddressInUse(t *testing.T) {
 	app := &stubApp{
 		listRulesFn: func(ctx context.Context) ([]domain.RuleSummary, error) {

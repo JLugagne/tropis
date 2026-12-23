@@ -2,8 +2,8 @@ id: WEB-RULE-001
 domain: web
 title: The rule view shows normative content, glossary terms, verification and review actions
 status: validated
-rev: 4
-validated_hash: 82bfae6a
+rev: 5
+validated_hash: 6580198c
 glossary_hash: db6e1d85
 statement: The Web UI lists rules by domain with filters. It shows each rule with its statement, invariants, scenarios, errors, links, interaction diagram and comments. When a reopened or changed rule has Git history, the view shows the diff against the last validated revision. The view shows glossary definitions on hover and the verification state. A human can validate or reject the rule from the view.
 terms:
@@ -16,7 +16,7 @@ invariants:
   - id: WEB-RULE-001.I2
     text: The view marks glossary terms in the content. A hover or keyboard focus shows a term tooltip with the definition and exclusions.
   - id: WEB-RULE-001.I3
-    text: Validate and reject controls need human confirmation. They send the terminal review token unless the loopback server runs with `--no-token`. A reject control needs a non-empty reason before it sends the request.
+    text: Validate and reject controls need human confirmation. They send the review token when the server requires authentication. A reject control needs a non-empty reason before it sends the request.
   - id: WEB-RULE-001.I4
     text: The status badge separates the states validated and fresh, validated and changed, draft reopened, draft and deprecated.
   - id: WEB-RULE-001.I5

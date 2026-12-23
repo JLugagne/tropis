@@ -10,7 +10,7 @@ import (
 
 // Serve listens on addr and serves handler until ctx is cancelled or the
 // server fails. OnReady is called after the listener succeeds.
-// @implements(WEB-SRV-001#f7ec2190)
+// @implements(WEB-SRV-001#e6d0292e)
 func Serve(ctx context.Context, handler http.Handler, addr, reviewToken string, onReady func(url, token string)) error {
 	var listenConfig net.ListenConfig
 	ln, err := listenConfig.Listen(ctx, "tcp", addr)

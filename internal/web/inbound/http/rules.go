@@ -20,7 +20,7 @@ func (s *server) handleListRules(w http.ResponseWriter, r *http.Request) {
 	httpjson.Respond(w, r, http.StatusOK, out)
 }
 
-// @implements(WEB-RULE-001#82bfae6a)
+// @implements(WEB-RULE-001#6580198c)
 func (s *server) handleGetRule(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {

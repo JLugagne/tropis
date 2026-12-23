@@ -2,8 +2,8 @@ id: WEB-SRV-001
 domain: web
 title: The serve command starts an embedded dynamic UI and JSON API over HTTP
 status: validated
-rev: 2
-validated_hash: f7ec2190
+rev: 3
+validated_hash: e6d0292e
 glossary_hash: 72dea525
 statement: The serve command starts a local HTTP server. The server binds to loopback by default. It serves a single-page UI and a JSON API from assets in the binary. It reads the repository from disk on demand.
 terms:
@@ -13,7 +13,7 @@ terms:
   - Mutation
 invariants:
   - id: WEB-SRV-001.I1
-    text: The server listens on the address in --addr and defaults to 127.0.0.1:8080. On loopback without `--token` and without `--no-token`, `serve` generates a random review token and prints it in the terminal. With `--no-token` on loopback, `serve` disables the review token. A non-loopback address requires `--token` and refuses `--no-token`.
+    text: The server listens on the address in --addr and defaults to 127.0.0.1:8080. On loopback without `--token`, `serve` starts without a review token. Passing `--token` enables Bearer token authentication on loopback mutations. A non-loopback address requires `--token` and refuses `--no-token`.
   - id: WEB-SRV-001.I2
     text: HTML, CSS, JavaScript, SVG and Mermaid diagram assets are in the binary. They need no build step and no CDN at runtime.
   - id: WEB-SRV-001.I3
@@ -22,7 +22,7 @@ scenarios:
   - id: WEB-SRV-001.S1
     given: A repository initialized with tropis init.
     when: A human runs tropis serve --addr 127.0.0.1:9090.
-    then: The server serves the UI and API on port 9090. The command prints the URL and the review token in the terminal.
+    then: The server serves the UI and API on port 9090 and prints the URL in the terminal.
   - id: WEB-SRV-001.S2
     given: An active local server.
     when: A human edits a rule YAML file with an external editor.

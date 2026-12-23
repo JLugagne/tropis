@@ -1,8 +1,6 @@
 package domain
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -40,8 +38,8 @@ type SecurityConfig struct {
 }
 
 // ResolveSecurity computes the security configuration for a listen address and
-// an optional token. It generates a random review token for loopback addresses
-// without a token and refuses a non-loopback address without a token.
+// an optional token. Loopback addresses run without a review token by default
+// unless a token is explicitly supplied; non-loopback addresses require a token.
 func ResolveSecurity(addr, token string) (SecurityConfig, error) {
 	return ResolveSecurityWithOptions(addr, token, false)
 }
@@ -66,19 +64,12 @@ func ResolveSecurityWithOptions(addr, token string, noToken bool) (SecurityConfi
 	if !loopback && token == "" {
 		return SecurityConfig{}, ErrTokenRequired
 	}
-	reviewToken := token
-	if loopback && !noToken && reviewToken == "" {
-		reviewToken, err = randomToken()
-		if err != nil {
-			return SecurityConfig{}, fmt.Errorf("web: generate review token: %w", err)
-		}
-	}
 	wildcard := isWildcardHost(host)
 	cfg := SecurityConfig{
 		Addr:              addr,
 		Loopback:          loopback,
-		ReviewToken:       reviewToken,
-		DisableReviewAuth: loopback && noToken,
+		ReviewToken:       token,
+		DisableReviewAuth: loopback && token == "",
 		RequireAllAuth:    !loopback,
 		Wildcard:          wildcard,
 	}
@@ -149,12 +140,4 @@ func hostnameOnly(raw string) string {
 		return raw[1 : len(raw)-1]
 	}
 	return raw
-}
-
-func randomToken() (string, error) {
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(buf), nil
 }

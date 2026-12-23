@@ -16,7 +16,7 @@ const defaultCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'uns
 
 // withSecurity applies security headers and checks in order: Host, Origin on
 // mutations, JSON Content-Type on API mutations and Bearer authentication.
-// @implements(WEB-SEC-002#41a69bf6, WEB-SEC-003#4ee6892b)
+// @implements(WEB-SEC-002#41a69bf6, WEB-SEC-003#a40ac94e)
 func withSecurity(next http.Handler, cfg domain.SecurityConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")

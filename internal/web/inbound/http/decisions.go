@@ -7,7 +7,7 @@ import (
 	v1 "github.com/JLugagne/tropis/pkg/web/http/v1"
 )
 
-// @implements(WEB-ADR-001#84aede7e)
+// @implements(WEB-ADR-001#826c142d)
 func (s *server) handleListDecisions(w http.ResponseWriter, r *http.Request) {
 	decisions, err := s.app.ListDecisions(r.Context())
 	if err != nil {

@@ -2,27 +2,27 @@ id: WEB-SEC-003
 domain: web
 title: Web server protects API access with terminal Bearer tokens
 status: validated
-rev: 2
-validated_hash: 4ee6892b
+rev: 3
+validated_hash: a40ac94e
 glossary_hash: bd5c49a0
-statement: The local server protects API mutations with a terminal Bearer token by default, even on loopback. Loopback `--no-token` disables the token. Outside loopback, `--token` is mandatory and protects all API requests.
+statement: The local server disables Bearer token authentication by default on loopback while keeping Host, Origin and JSON content type checks active. Passing `--token` enables Bearer token authentication on loopback mutations. Outside loopback, `--token` is mandatory and protects all API requests.
 terms:
   - Local server
   - Mutation
 invariants:
   - id: WEB-SEC-003.I1
-    text: On loopback without `--token` and without `--no-token`, `serve` generates a random session token and prints it only in the terminal. The server never embeds the token in HTML or JavaScript assets.
+    text: 'On loopback without `--token`, `serve` starts with no review token and sets `X-Tropis-Review-Auth: none`. With `--token`, `serve` protects loopback mutations with that Bearer token and never embeds the token in HTML or JavaScript assets.'
   - id: WEB-SEC-003.I2
-    text: 'On loopback, all mutation endpoints require a valid `Authorization: Bearer` header unless started with `--no-token`. With `--no-token`, Host, Origin and JSON content type checks stay active.'
+    text: 'On loopback without `--token`, Host, Origin and JSON content type checks stay active on mutations. With `--token`, all mutation endpoints also require a valid `Authorization: Bearer` header.'
   - id: WEB-SEC-003.I3
     text: Outside loopback, `--token` is mandatory and `--no-token` is refused. Every `/api/` request and every mutation require the Bearer token.
 scenarios:
   - id: WEB-SEC-003.S1
-    given: A loopback server started with no `--token` flag.
-    when: A client sends POST /api/rules/MDL-ID-001/validate without the terminal Bearer token.
+    given: A loopback server started with `--token secret`.
+    when: A client sends POST /api/rules/MDL-ID-001/validate without the Bearer token.
     then: The server returns HTTP 401 and makes no file change.
   - id: WEB-SEC-003.S2
-    given: A loopback server started with `--no-token`.
+    given: A loopback server started with no `--token` flag.
     when: A local client sends POST /api/rules/MDL-ID-001/validate with valid Host, JSON Content-Type and no Bearer token.
     then: The server accepts the review mutation and still rejects cross-origin or invalid Host requests with HTTP 403.
   - id: WEB-SEC-003.S3

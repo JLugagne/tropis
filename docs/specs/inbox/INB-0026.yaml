@@ -1,0 +1,19 @@
+id: INB-0026
+kind: change_request
+target:
+  - WEB-ADR-001
+status: resolved
+blocking: false
+opened_by: agent
+assigned_to: human
+title: Reopen WEB-ADR-001 for review
+thread:
+  - by: agent
+    at: "2026-12-23T23:04:56Z"
+    text: The current semantic hash differs from the recorded hash.
+  - by: human
+    at: "2026-12-23T23:06:31Z"
+    text: Rule validated.
+resolution:
+  action: rule_updated
+  ref: WEB-ADR-001

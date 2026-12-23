@@ -63,9 +63,10 @@ are mechanical fields. Only the CLI or the web API writes them.
   `tropis reject` or `tropis serve` and never mark a document validated or
   accepted.
 - Agent permission settings and the agent skill deny `validate`, `reject`,
-  `serve`, `inbox resolve` and `inbox wontfix`. All Web mutations require the
-  terminal token of `tropis serve` by default, even on loopback, unless started
-  with `--no-token` on loopback. CI needs a human code owner approval for
+  `serve`, `inbox resolve` and `inbox wontfix`. On loopback, `tropis serve` runs
+  without a token by default (Host, Origin and JSON checks remain active); pass
+  `--token <secret>` to enable Bearer authentication on loopback, and `--token`
+  is mandatory outside loopback. CI can require human code owner approval for
   changes to validation fields. The agent uses a separate account from the
   human.
 - A rejected or changed document returns to `draft`. Do not change its status

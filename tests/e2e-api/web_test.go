@@ -126,7 +126,8 @@ func setupWebEnv(t *testing.T) *webEnv {
 	done := make(chan error, 1)
 	go func() {
 		done <- webMod.Serve(ctx, webdomain.ServeInput{
-			Addr: "127.0.0.1:0",
+			Addr:  "127.0.0.1:0",
+			Token: "e2e-review-secret-token",
 			OnReady: func(baseURL, token string) {
 				readyCh <- readyInfo{url: baseURL, token: token}
 			},
@@ -264,8 +265,8 @@ func decodeAPIError(t *testing.T, step string, body []byte) apiError {
 // @e2e(WEB-RULE-001.S1#f0a5e60e, WEB-SEC-001.S1#52a84624)
 func TestWebServeEndToEnd(t *testing.T) {
 	env := setupWebEnv(t)
-	if len(env.token) != 64 {
-		t.Fatalf("generated review token length = %d, want 64", len(env.token))
+	if env.token != "e2e-review-secret-token" {
+		t.Fatalf("configured review token = %q, want e2e-review-secret-token", env.token)
 	}
 
 	// Static UI assets.
@@ -656,14 +657,13 @@ func TestWebServeNoTokenEndToEnd(t *testing.T) {
 		t.Fatal("Serve(127.0.0.1:0, Token + NoToken) succeeded, want error")
 	}
 
-	// Loopback with --no-token allows review mutations without a Bearer token.
+	// Default loopback (no --token, no --no-token) allows review mutations without a Bearer token.
 	ctx, cancel := context.WithCancel(context.Background())
 	ready := make(chan readyInfo, 1)
 	done := make(chan error, 1)
 	go func() {
 		done <- webMod.Serve(ctx, webdomain.ServeInput{
 			Addr:    "127.0.0.1:0",
-			NoToken: true,
 			OnReady: func(u, tok string) { ready <- readyInfo{url: u, token: tok} },
 		})
 	}()

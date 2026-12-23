@@ -2,14 +2,13 @@ package domain_test
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/web/domain"
 )
 
 // @test(WEB-SEC-002.S1#1e31075d)
-func TestResolveSecurityDefaultLoopbackGeneratesToken(t *testing.T) {
+func TestResolveSecurityDefaultLoopbackDisablesToken(t *testing.T) {
 	cfg, err := domain.ResolveSecurity("", "")
 	if err != nil {
 		t.Fatalf("ResolveSecurity: %v", err)
@@ -23,11 +22,11 @@ func TestResolveSecurityDefaultLoopbackGeneratesToken(t *testing.T) {
 	if cfg.RequireAllAuth {
 		t.Fatal("RequireAllAuth = true, want false on loopback")
 	}
-	if len(cfg.ReviewToken) != 64 {
-		t.Fatalf("ReviewToken length = %d, want 64 hex characters", len(cfg.ReviewToken))
+	if !cfg.DisableReviewAuth {
+		t.Fatal("DisableReviewAuth = false, want true on default loopback")
 	}
-	if strings.Trim(cfg.ReviewToken, "0123456789abcdef") != "" {
-		t.Fatalf("ReviewToken = %q, want lowercase hex", cfg.ReviewToken)
+	if cfg.ReviewToken != "" {
+		t.Fatalf("ReviewToken = %q, want empty on default loopback", cfg.ReviewToken)
 	}
 	for _, host := range []string{"localhost", "localhost:8080", "127.0.0.1:9090", "[::1]:8080", "127.0.0.2:1234"} {
 		if !cfg.AllowedHost(host) {

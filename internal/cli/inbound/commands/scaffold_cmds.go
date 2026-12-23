@@ -87,6 +87,6 @@ func (r *runner) serveCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&addr, "addr", "127.0.0.1:8080", "listen address")
 	cmd.Flags().StringVar(&token, "token", "", "review terminal token")
-	cmd.Flags().BoolVar(&noToken, "no-token", false, "disable review token authentication on loopback addresses")
+	cmd.Flags().BoolVar(&noToken, "no-token", false, "explicitly disable review token authentication on loopback (default)")
 	return cmd
 }

@@ -10,7 +10,7 @@
 
   var state = {
     token: '',
-    reviewAuthRequired: true,
+    reviewAuthRequired: false,
     theme: 'auto',
     seq: 0,
     dialogSeq: 0,
@@ -224,13 +224,15 @@
     var button = document.getElementById('token-button');
     if (!button) return;
     if (!state.reviewAuthRequired) {
+      button.hidden = true;
       button.classList.add('is-set');
       var noTokLabel = button.querySelector('.token-label');
-      if (noTokLabel) noTokLabel.textContent = 'No token (--no-token)';
+      if (noTokLabel) noTokLabel.textContent = 'No token';
       else button.textContent = 'Review token: disabled';
-      button.setAttribute('aria-label', 'Review token authentication is disabled (--no-token on loopback).');
+      button.setAttribute('aria-label', 'Review token authentication is disabled on loopback.');
       return;
     }
+    button.hidden = false;
     var hasToken = !!state.token;
     button.classList.toggle('is-set', hasToken);
     var label = button.querySelector('.token-label');
@@ -3439,7 +3441,7 @@
         '<aside class="detail-rail">' +
           '<section class="rail-card rail-card--review">' +
             '<h2>Human review</h2>' +
-            '<p class="small muted" style="margin-bottom:0.75rem">Validation seals the current semantic hash with your terminal review token.</p>' +
+            '<p class="small muted" style="margin-bottom:0.75rem">Validation seals the current semantic and glossary hashes.</p>' +
             '<div class="rail-actions">' +
               (q && q.next
                 ? '<button type="button" class="button button-brass button-block" id="rule-validate-next">Validate &amp; Next &rarr;</button>'
@@ -4272,7 +4274,7 @@
         '<aside class="detail-rail">' +
           '<section class="rail-card rail-card--review">' +
             '<h2>Human review</h2>' +
-            '<p class="small muted" style="margin-bottom:0.75rem">Accepting seals the semantic hash with your terminal review token.</p>' +
+            '<p class="small muted" style="margin-bottom:0.75rem">Accepting seals the current semantic hash.</p>' +
             '<div class="rail-actions">' +
               (q && q.next
                 ? '<button type="button" class="button button-brass button-block" id="decision-accept-next">Accept &amp; Next &rarr;</button>'
