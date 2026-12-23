@@ -111,6 +111,33 @@ func (a *App) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domain.Fi
 				}
 			}
 		}
+		if reopen {
+			if documentID == "" {
+				if id, ok := parseDocumentID(finalContent); ok {
+					documentID = id
+				}
+			}
+			if documentID != "" {
+				exists, lerr := a.hasActiveChangeRequest(ctx, documentID)
+				if lerr != nil {
+					return nil, lerr
+				}
+				if !exists {
+					_, oerr := a.review.OpenInbox(ctx, domain.OpenInboxInput{
+						Kind:       "change_request",
+						Targets:    []string{documentID},
+						Blocking:   false,
+						OpenedBy:   authorAgent,
+						AssignedTo: authorHuman,
+						Title:      "Reopen " + documentID + " for review",
+						Text:       "Content changed after validation.",
+					})
+					if oerr != nil {
+						return nil, oerr
+					}
+				}
+			}
+		}
 		report, cerr := a.model.CheckOverride(ctx, in.Path, finalContent)
 		if cerr != nil {
 			var verr *domain.ValidationError
@@ -152,27 +179,6 @@ func (a *App) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domain.Fi
 			logger.FromContext(ctx).Warn("web: sync after glossary save", "path", in.Path, "error", serr)
 		}
 	}
-	if reopen {
-		if documentID == "" {
-			if id, ok := parseDocumentID(finalContent); ok {
-				documentID = id
-			}
-		}
-		if documentID != "" && !a.hasOpenChangeRequest(ctx, documentID) {
-			_, oerr := a.review.OpenInbox(ctx, domain.OpenInboxInput{
-				Kind:       "change_request",
-				Targets:    []string{documentID},
-				Blocking:   false,
-				OpenedBy:   authorAgent,
-				AssignedTo: authorHuman,
-				Title:      "Reopen " + documentID + " for review",
-				Text:       "Content changed after validation.",
-			})
-			if oerr != nil {
-				logger.FromContext(ctx).Warn("web: open change request after reopen", "document", documentID, "error", oerr)
-			}
-		}
-	}
 	return &domain.FileSaveResult{
 		Path:    in.Path,
 		Content: string(finalContent),
@@ -192,22 +198,25 @@ func onlyStaleGlossaryFindings(report *domain.CheckReport) bool {
 	return true
 }
 
-func (a *App) hasOpenChangeRequest(ctx context.Context, documentID string) bool {
-	items, err := a.review.ListInbox(ctx, domain.InboxFilter{Status: "open"})
+func (a *App) hasActiveChangeRequest(ctx context.Context, documentID string) (bool, error) {
+	items, err := a.review.ListInbox(ctx, domain.InboxFilter{})
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, it := range items {
 		if it.Kind != "change_request" {
 			continue
 		}
+		if it.Status != "open" && it.Status != "answered" {
+			continue
+		}
 		for _, target := range it.Target {
 			if target == documentID {
-				return true
+				return true, nil
 			}
 		}
 	}
-	return false
+	return false, nil
 }
 
 func parseDocumentID(content []byte) (string, bool) {

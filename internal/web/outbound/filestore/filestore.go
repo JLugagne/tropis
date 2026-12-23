@@ -159,66 +159,78 @@ func (f *fileStore) Read(ctx context.Context, relPath, tropisRoot string, exclud
 	}, nil
 }
 
+// Save validates the expected ETag and writes data atomically while holding
+// the repository cross-process lock, so web file saves and model writes
+// serialize on the same lock.
+// @implements(WEB-SEC-004#453bb243)
 func (f *fileStore) Save(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	clean, err := atomicfile.CleanRelative(relPath)
-	if err != nil {
-		return "", resolveError(err, relPath)
-	}
-	if hasGitSegment(clean) {
-		return "", domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)
-	}
-	resolved, err := atomicfile.ResolveWithin(f.root, clean)
-	if err != nil {
-		return "", resolveError(err, relPath)
-	}
-	relResolved, err := filepath.Rel(f.root, resolved)
-	if err != nil {
-		return "", resolveError(err, relPath)
-	}
-	if hasGitSegment(filepath.ToSlash(relResolved)) {
-		return "", domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)
-	}
-	if filepath.Clean(filepath.Join(f.root, filepath.FromSlash(clean))) != resolved {
-		return "", domain.Wrap(domain.ErrFileOutsideRoot, "SYMLINK_WRITE_FORBIDDEN", "writes through symbolic links are not allowed: "+relPath)
-	}
-	cleanTropis, err := atomicfile.CleanRelative(tropisRoot)
-	if err != nil {
-		return "", resolveError(err, tropisRoot)
-	}
-	tropisDir, err := atomicfile.ResolveWithin(f.root, cleanTropis)
-	if err != nil {
-		return "", resolveError(err, tropisRoot)
-	}
-	if !atomicfile.Within(tropisDir, resolved) {
-		return "", domain.Wrap(domain.ErrFileOutsideRoot, "WRITE_OUTSIDE_TROPIS_ROOT", "writes are limited to the tropis root: "+relPath)
-	}
-	info, err := os.Stat(resolved)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+	var newETag string
+	err := atomicfile.WithLock(atomicfile.RepoLockPath(f.root), func() error {
+		clean, err := atomicfile.CleanRelative(relPath)
+		if err != nil {
+			return resolveError(err, relPath)
 		}
-		return "", errors.Join(errors.New("web filestore: stat file"), err)
-	}
-	if info.IsDir() || !info.Mode().IsRegular() {
-		return "", domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
-	}
-	current, err := os.ReadFile(resolved) //nolint:gosec // resolved is confined to the tropis root
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+		if hasGitSegment(clean) {
+			return domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)
 		}
-		return "", errors.Join(errors.New("web filestore: read file"), err)
+		resolved, err := atomicfile.ResolveWithin(f.root, clean)
+		if err != nil {
+			return resolveError(err, relPath)
+		}
+		relResolved, err := filepath.Rel(f.root, resolved)
+		if err != nil {
+			return resolveError(err, relPath)
+		}
+		if hasGitSegment(filepath.ToSlash(relResolved)) {
+			return domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)
+		}
+		if filepath.Clean(filepath.Join(f.root, filepath.FromSlash(clean))) != resolved {
+			return domain.Wrap(domain.ErrFileOutsideRoot, "SYMLINK_WRITE_FORBIDDEN", "writes through symbolic links are not allowed: "+relPath)
+		}
+		cleanTropis, err := atomicfile.CleanRelative(tropisRoot)
+		if err != nil {
+			return resolveError(err, tropisRoot)
+		}
+		tropisDir, err := atomicfile.ResolveWithin(f.root, cleanTropis)
+		if err != nil {
+			return resolveError(err, tropisRoot)
+		}
+		if !atomicfile.Within(tropisDir, resolved) {
+			return domain.Wrap(domain.ErrFileOutsideRoot, "WRITE_OUTSIDE_TROPIS_ROOT", "writes are limited to the tropis root: "+relPath)
+		}
+		info, err := os.Stat(resolved)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+			}
+			return errors.Join(errors.New("web filestore: stat file"), err)
+		}
+		if info.IsDir() || !info.Mode().IsRegular() {
+			return domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+		}
+		current, err := os.ReadFile(resolved) //nolint:gosec // resolved is confined to the tropis root
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return domain.Wrap(domain.ErrFileNotFound, "FILE_NOT_FOUND", "file "+relPath+" does not exist")
+			}
+			return errors.Join(errors.New("web filestore: read file"), err)
+		}
+		if expectedETag == "" || etagOf(current) != expectedETag {
+			return domain.Wrap(domain.ErrFileConflict, "FILE_CONFLICT", "file "+relPath+" changed since load")
+		}
+		if err := atomicfile.WriteFile(resolved, data); err != nil {
+			return errors.Join(errors.New("web filestore: write file"), err)
+		}
+		newETag = etagOf(data)
+		return nil
+	})
+	if err != nil {
+		return "", err
 	}
-	if expectedETag == "" || etagOf(current) != expectedETag {
-		return "", domain.Wrap(domain.ErrFileConflict, "FILE_CONFLICT", "file "+relPath+" changed since load")
-	}
-	if err := atomicfile.WriteFile(resolved, data); err != nil {
-		return "", errors.Join(errors.New("web filestore: write file"), err)
-	}
-	return etagOf(data), nil
+	return newETag, nil
 }
 
 func etagOf(data []byte) string {

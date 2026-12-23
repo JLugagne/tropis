@@ -36,6 +36,17 @@ func schemaURL(name string) string {
 	return "https://tropis.local/schema/" + name + ".json"
 }
 
+type restrictedLoader struct {
+	docs map[string]any
+}
+
+func (l restrictedLoader) Load(url string) (any, error) {
+	if doc, ok := l.docs[url]; ok {
+		return doc, nil
+	}
+	return nil, fmt.Errorf("schema loader: unsupported schema URL %q", url)
+}
+
 var printer = message.NewPrinter(language.English)
 
 // Load reads and compiles <dir>/<name>.json for each schema name.
@@ -57,6 +68,7 @@ func Load(dir string) (*Validator, error) {
 func CompileBytes(files map[string][]byte) (*Validator, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
+	docs := make(map[string]any, len(Names))
 	for _, name := range Names {
 		data, ok := files[name]
 		if !ok {
@@ -69,7 +81,9 @@ func CompileBytes(files map[string][]byte) (*Validator, error) {
 		if err := compiler.AddResource(schemaURL(name), doc); err != nil {
 			return nil, fmt.Errorf("schema %s: %w", name, err)
 		}
+		docs[schemaURL(name)] = doc
 	}
+	compiler.UseLoader(restrictedLoader{docs: docs})
 	v := &Validator{schemas: make(map[string]*jsonschema.Schema, len(Names))}
 	for _, name := range Names {
 		sch, err := compiler.Compile(schemaURL(name))

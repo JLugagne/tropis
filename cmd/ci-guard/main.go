@@ -58,7 +58,7 @@ func evaluateDiff(repoDir, baseSHA, headSHA string) (guardResult, error) {
 	res := guardResult{Reasons: []string{}}
 
 	for _, rel := range changed {
-		clean := path.Clean(strings.ReplaceAll(rel, "\\", "/"))
+		clean := normalizeRepoPath(rel)
 		if isGuardedInfraPath(clean, roots) {
 			res.NeedsOwner = true
 			res.Reasons = append(res.Reasons, "modified guardrail file "+clean)
@@ -114,7 +114,7 @@ func evaluateDiff(repoDir, baseSHA, headSHA string) (guardResult, error) {
 }
 
 func gitChangedFiles(repoDir, baseSHA, headSHA string) ([]string, error) {
-	cmd := exec.CommandContext(context.Background(), "git", "-C", repoDir, "diff", "--name-only", baseSHA, headSHA) //nolint:gosec // fixed git flags
+	cmd := exec.CommandContext(context.Background(), "git", "-C", repoDir, "diff", "--name-only", "-z", baseSHA, headSHA, "--") //nolint:gosec // fixed git flags
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -122,10 +122,9 @@ func gitChangedFiles(repoDir, baseSHA, headSHA string) ([]string, error) {
 		return nil, fmt.Errorf("git diff --name-only %s %s: %w (%s)", baseSHA, headSHA, err, strings.TrimSpace(stderr.String()))
 	}
 	var files []string
-	for _, line := range strings.Split(stdout.String(), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed != "" {
-			files = append(files, trimmed)
+	for _, entry := range strings.Split(stdout.String(), "\x00") {
+		if entry != "" {
+			files = append(files, entry)
 		}
 	}
 	return files, nil
@@ -180,24 +179,67 @@ func collectTropisRoots(repoDir, baseSHA, headSHA string) []string {
 }
 
 func isGuardedInfraPath(clean string, roots []string) bool {
+	clean = normalizeRepoPath(clean)
+	if clean == "" || clean == "." {
+		return false
+	}
+
 	switch clean {
-	case ".tropis.yaml", ".github/CODEOWNERS", ".claude/settings.json":
+	case ".tropis.yaml",
+		".claude/settings.json",
+		"go.mod",
+		"go.sum",
+		"go.work",
+		"go.work.sum",
+		"Makefile",
+		".golangci.yml",
+		".go-arch-lint.yml",
+		"main.go":
 		return true
 	}
-	if strings.HasPrefix(clean, ".github/workflows/") || strings.HasPrefix(clean, "cmd/ci-guard/") {
-		return true
+
+	guardedPrefixes := []string{
+		".github/",
+		"cmd/ci-guard/",
+		"cmd/tropis/",
+		"internal/model/",
+		"internal/traceability/",
+		"internal/review/",
+		"internal/pkg/schema/",
+		"internal/pkg/yamlutil/",
+		"internal/pkg/atomicfile/",
+		"internal/cli/",
+		"internal/web/",
+		"pkg/",
 	}
+	for _, prefix := range guardedPrefixes {
+		if strings.HasPrefix(clean, prefix) {
+			return true
+		}
+	}
+
 	for _, root := range roots {
-		if strings.HasPrefix(clean, root+"/schema/") {
+		root = normalizeRepoPath(root)
+		if root != "" && root != "." && strings.HasPrefix(clean, root+"/schema/") {
 			return true
 		}
 	}
 	return false
 }
 
+func normalizeRepoPath(p string) string {
+	p = strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")
+	p = path.Clean(p)
+	p = strings.TrimPrefix(p, "./")
+	p = strings.TrimLeft(p, "/")
+	return p
+}
+
 func isUnderAnyRoot(clean string, roots []string) bool {
+	clean = normalizeRepoPath(clean)
 	for _, root := range roots {
-		if strings.HasPrefix(clean, root+"/") {
+		root = normalizeRepoPath(root)
+		if root != "" && root != "." && strings.HasPrefix(clean, root+"/") {
 			return true
 		}
 	}

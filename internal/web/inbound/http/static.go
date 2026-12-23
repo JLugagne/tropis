@@ -26,7 +26,7 @@ func (s *server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	switch name {
 	case "styles.css":
 		contentType = "text/css; charset=utf-8"
-	case "app.js", "mermaid.min.js":
+	case "app.js", "mermaid.min.js", "purify.min.js":
 		contentType = "text/javascript; charset=utf-8"
 	case "favicon.svg":
 		contentType = "image/svg+xml"

@@ -107,6 +107,7 @@ func TestSaveFileRequiresETag(t *testing.T) {
 	}
 }
 
+// @test(WEB-FILE-001.I3#2b0509e2)
 func TestSaveFileReopensValidatedRuleOnSemanticChange(t *testing.T) {
 	ctx := context.Background()
 	newContent := strings.Replace(oldValidatedRule, "Original statement.", "Changed statement.", 1)
@@ -118,7 +119,9 @@ func TestSaveFileReopensValidatedRuleOnSemanticChange(t *testing.T) {
 		}
 		return &domain.HashView{ID: "X-A-001", Kind: "rule", Hash: "cccccccc", GlossaryHash: "bbbbbbbb"}, nil
 	}
+	checkCalled := false
 	model.CheckOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.CheckReport, error) {
+		checkCalled = true
 		checkContent = append([]byte(nil), content...)
 		return &domain.CheckReport{OK: true}, nil
 	}
@@ -143,8 +146,11 @@ func TestSaveFileReopensValidatedRuleOnSemanticChange(t *testing.T) {
 			return nil, nil
 		},
 		OpenInboxFn: func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
-			if !saved {
-				t.Error("OpenInbox called before Save")
+			if saved {
+				t.Error("OpenInbox called after Save")
+			}
+			if checkCalled {
+				t.Error("OpenInbox called after CheckOverride")
 			}
 			opened = in
 			return &domain.InboxItem{ID: "INB-0015"}, nil
@@ -428,7 +434,8 @@ func TestSaveFileRejectsWriteOutsideTropisRoot(t *testing.T) {
 	}
 }
 
-func TestSaveFileKeepsSavedContentWhenOpenInboxFails(t *testing.T) {
+// @test(WEB-FILE-001.I3#2b0509e2)
+func TestSaveFileFailsWithoutWriteWhenOpenInboxFails(t *testing.T) {
 	ctx := context.Background()
 	newContent := strings.Replace(oldValidatedRule, "Original statement.", "Changed statement.", 1)
 	model := configMock()
@@ -436,6 +443,7 @@ func TestSaveFileKeepsSavedContentWhenOpenInboxFails(t *testing.T) {
 		return &domain.HashView{ID: "X-A-001", Kind: "rule", Hash: "cccccccc", GlossaryHash: "bbbbbbbb"}, nil
 	}
 	model.CheckOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.CheckReport, error) {
+		t.Error("CheckOverride must not run when OpenInbox fails")
 		return &domain.CheckReport{OK: true}, nil
 	}
 	files := &filestoretest.MockFileStore{
@@ -443,60 +451,117 @@ func TestSaveFileKeepsSavedContentWhenOpenInboxFails(t *testing.T) {
 			return &domain.FileContent{Path: rulePath, Content: oldValidatedRule, ETag: "e1", Editable: true}, nil
 		},
 		SaveFn: func(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error) {
+			t.Error("Save must not run when OpenInbox fails")
 			return "e2", nil
 		},
 	}
+	openErr := errors.New("disk full")
 	review := &reviewporttest.MockReview{
 		ListInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
 			return nil, nil
 		},
 		OpenInboxFn: func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
-			return nil, errors.New("disk full")
+			return nil, openErr
 		},
 	}
 	a := newApp(model, review, &traceporttest.MockVerify{}, files)
 	result, err := a.SaveFile(ctx, domain.FileSaveInput{Path: rulePath, Content: newContent, ETag: "e1"})
-	if err != nil {
-		t.Fatalf("SaveFile returned error after successful save: %v", err)
+	if !errors.Is(err, openErr) {
+		t.Fatalf("SaveFile error = %v, want %v", err, openErr)
 	}
-	if result.ETag != "e2" {
-		t.Fatalf("result = %+v", result)
+	if result != nil {
+		t.Fatalf("result = %+v, want nil", result)
 	}
 }
 
-func TestSaveFileDeduplicatesReopenChangeRequest(t *testing.T) {
+// @test(WEB-FILE-001.I3#2b0509e2)
+func TestSaveFileReopenValidationFailureLeavesFileUnchanged(t *testing.T) {
 	ctx := context.Background()
-	newContent := strings.Replace(oldValidatedRule, "Original statement.", "Changed statement.", 1)
+	newContent := strings.Replace(oldValidatedRule, "Original statement.", "", 1)
 	model := configMock()
 	model.HashesOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.HashView, error) {
 		return &domain.HashView{ID: "X-A-001", Kind: "rule", Hash: "cccccccc", GlossaryHash: "bbbbbbbb"}, nil
 	}
+	checkCalled := false
 	model.CheckOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.CheckReport, error) {
-		return &domain.CheckReport{OK: true}, nil
+		checkCalled = true
+		return &domain.CheckReport{OK: false, Findings: []domain.Finding{{
+			File: rulePath, Field: "statement", Code: "SCHEMA", Message: "statement is required",
+		}}}, nil
 	}
 	files := &filestoretest.MockFileStore{
 		ReadFn: func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error) {
 			return &domain.FileContent{Path: rulePath, Content: oldValidatedRule, ETag: "e1", Editable: true}, nil
 		},
 		SaveFn: func(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error) {
+			t.Error("Save must not run when validation fails")
 			return "e2", nil
 		},
 	}
-	// Existing open change_request for X-A-001: OpenInboxFn is unset so calling it panics!
+	openedBeforeCheck := false
 	review := &reviewporttest.MockReview{
 		ListInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
-			return []domain.InboxItem{{
-				ID:     "INB-0001",
-				Kind:   "change_request",
-				Status: "open",
-				Target: []string{"X-A-001"},
-				Title:  "Reopen X-A-001 for review",
-			}}, nil
+			return nil, nil
+		},
+		OpenInboxFn: func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
+			if checkCalled {
+				t.Error("OpenInbox called after CheckOverride")
+			}
+			openedBeforeCheck = true
+			return &domain.InboxItem{ID: "INB-0015"}, nil
 		},
 	}
 	a := newApp(model, review, &traceporttest.MockVerify{}, files)
-	if _, err := a.SaveFile(ctx, domain.FileSaveInput{Path: rulePath, Content: newContent, ETag: "e1"}); err != nil {
-		t.Fatalf("SaveFile: %v", err)
+	result, err := a.SaveFile(ctx, domain.FileSaveInput{Path: rulePath, Content: newContent, ETag: "e1"})
+	if !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("SaveFile error = %v, want validation error", err)
+	}
+	if result != nil {
+		t.Fatalf("result = %+v, want nil", result)
+	}
+	if !openedBeforeCheck {
+		t.Fatal("change_request inbox item was not opened before validation check")
+	}
+}
+
+// @test(WEB-FILE-001.I3#2b0509e2)
+func TestSaveFileDeduplicatesReopenChangeRequest(t *testing.T) {
+	for _, status := range []string{"open", "answered"} {
+		t.Run(status, func(t *testing.T) {
+			ctx := context.Background()
+			newContent := strings.Replace(oldValidatedRule, "Original statement.", "Changed statement.", 1)
+			model := configMock()
+			model.HashesOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.HashView, error) {
+				return &domain.HashView{ID: "X-A-001", Kind: "rule", Hash: "cccccccc", GlossaryHash: "bbbbbbbb"}, nil
+			}
+			model.CheckOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.CheckReport, error) {
+				return &domain.CheckReport{OK: true}, nil
+			}
+			files := &filestoretest.MockFileStore{
+				ReadFn: func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error) {
+					return &domain.FileContent{Path: rulePath, Content: oldValidatedRule, ETag: "e1", Editable: true}, nil
+				},
+				SaveFn: func(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error) {
+					return "e2", nil
+				},
+			}
+			// Existing open/answered change_request for X-A-001: OpenInboxFn is unset so calling it panics!
+			review := &reviewporttest.MockReview{
+				ListInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+					return []domain.InboxItem{{
+						ID:     "INB-0001",
+						Kind:   "change_request",
+						Status: status,
+						Target: []string{"X-A-001"},
+						Title:  "Reopen X-A-001 for review",
+					}}, nil
+				},
+			}
+			a := newApp(model, review, &traceporttest.MockVerify{}, files)
+			if _, err := a.SaveFile(ctx, domain.FileSaveInput{Path: rulePath, Content: newContent, ETag: "e1"}); err != nil {
+				t.Fatalf("SaveFile: %v", err)
+			}
+		})
 	}
 }
 

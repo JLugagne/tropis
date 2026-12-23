@@ -1,0 +1,62 @@
+id: WEB-BRAND-001
+domain: web
+title: The Web UI and repository assets use the tropis brand
+status: validated
+rev: 2
+validated_hash: 92ab09c8
+glossary_hash: bbe2f910
+statement: The Web UI uses a Marine and Brass color theme. The top bar shows an inline SVG brand mark, the name tropis, and the Greek subtitle τρόπις. The repository stores SVG brand assets for the favicon, icons, horizontal logos, and stacked logo. The README shows the tropis horizontal logo for light and dark color schemes.
+terms:
+  - Web UI
+  - Embedded asset
+  - UI view
+invariants:
+  - id: WEB-BRAND-001.I1
+    text: The top bar shows a brand link to the overview view. The link contains the inline SVG mark, the name tropis, and the Greek subtitle τρόπις.
+  - id: WEB-BRAND-001.I2
+    text: The brand mark uses two hull paths and one keel path. The CSS classes bind the hull and keel fills to the brand theme variables.
+  - id: WEB-BRAND-001.I3
+    text: The theme defines brand variables for hull, keel, keel hover, and keel soft colors. Light mode uses a dark hull and a brass keel. Dark mode uses a light hull and a brighter keel.
+  - id: WEB-BRAND-001.I4
+    text: The Web UI provides a theme control for auto, light, and dark modes. The selected light or dark mode sets the data-theme attribute. Browser local storage stores the selected light or dark mode and removes the key for auto.
+  - id: WEB-BRAND-001.I5
+    text: The served favicon uses the brand mark paths and changes its hull and keel colors with prefers-color-scheme. The inline header mark uses the same mark paths.
+  - id: WEB-BRAND-001.I6
+    text: The docs/assets directory contains SVG assets for the favicon, default icon, dark icon, monochrome icon, light horizontal logo, dark horizontal logo, and stacked logo. Each asset has a role and an aria-label attribute.
+  - id: WEB-BRAND-001.I7
+    text: The README banner uses a picture element with media sources for dark and light color schemes. The dark source points to tropis-logo-dark.svg and the light source points to tropis-logo-light.svg.
+scenarios:
+  - id: WEB-BRAND-001.S1
+    given: The Web UI is open on any UI view.
+    when: The human selects the brand link in the top bar.
+    then: The overview view opens. The link shows the mark, tropis, and τρόπις.
+  - id: WEB-BRAND-001.S2
+    given: The Web UI uses the auto theme.
+    when: The human selects the theme control two times.
+    then: The UI sets data-theme to dark and stores dark in local storage.
+  - id: WEB-BRAND-001.S3
+    given: A Web UI session with light stored in local storage.
+    when: The human reloads the page.
+    then: The UI starts in light mode and keeps the stored value.
+  - id: WEB-BRAND-001.S4
+    given: The repository checkout.
+    when: A human opens docs/assets.
+    then: The files include the favicon, icon variants, horizontal light and dark logos, and stacked logo.
+  - id: WEB-BRAND-001.S5
+    given: The README on a client with a dark color scheme.
+    when: The client shows the README banner.
+    then: The picture element shows tropis-logo-dark.svg.
+errors:
+  - id: WEB-BRAND-001.E1
+    when: The browser blocks local storage access.
+    response: The UI keeps the in-memory theme and uses auto for the stored value.
+  - id: WEB-BRAND-001.E2
+    when: The stored theme value is not light or dark.
+    response: The UI uses auto.
+links:
+  - type: depends_on
+    target: WEB-SRV-001
+  - type: relates_to
+    target: WEB-GRAPH-001
+  - type: relates_to
+    target: WEB-RULE-001

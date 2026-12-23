@@ -184,6 +184,7 @@
   // Theme & Token storage
   // ---------------------------------------------------------------------------
 
+  // @implements(WEB-BRAND-001#92ab09c8)
   function applyTheme(mode) {
     state.theme = mode || 'auto';
     if (state.theme === 'light' || state.theme === 'dark') {
@@ -1062,6 +1063,7 @@
     return '<a class="mono location-link" href="' + esc(route) + '">' + esc(label) + '</a>';
   }
 
+  // @implements(WEB-QUEUE-001#57954ee3)
   function queueNeighbors(kind, currentId) {
     if (!state.queue || state.queue.kind !== kind || !Array.isArray(state.queue.ids)) return null;
     var idx = state.queue.ids.indexOf(currentId);
@@ -1550,7 +1552,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Offline Mermaid diagram engine (Marine & Brass theme)
+  // Offline Mermaid 13.0.0 diagram engine (Marine & Brass theme), sanitized
+  // with locally bundled DOMPurify 3.5.2 before DOM insertion.
   // @implements(WEB-GRAPH-001#aec201d2)
   // ---------------------------------------------------------------------------
 
@@ -2286,6 +2289,22 @@
     return String(code || '').replace(/%%\{[\s\S]*?\}%%/g, '');
   }
 
+  var mermaidSvgSanitizeConfig = {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    FORBID_TAGS: ['style', 'foreignObject', 'script', 'iframe', 'object', 'embed', 'link', 'meta', 'base', 'form'],
+    ALLOW_DATA_ATTR: true
+  };
+
+  function sanitizeMermaidSvg(svg) {
+    var markup = String(svg || '');
+    if (!markup) return '';
+    if (!window.DOMPurify || typeof window.DOMPurify.sanitize !== 'function') {
+      throw new Error('Mermaid output sanitizer is unavailable');
+    }
+    return window.DOMPurify.sanitize(markup, mermaidSvgSanitizeConfig);
+  }
+  window.tropisSanitizeMermaidSvg = sanitizeMermaidSvg;
+
   async function renderMermaidBox(boxId, code, options) {
     var opts = options || {};
     var safeCode = sanitizeMermaidCode(code);
@@ -2308,7 +2327,9 @@
     try {
       var res = await window.mermaid.render(renderId, safeCode);
       if (!stage.isConnected) return;
-      stage.innerHTML = '<div class="mermaid-canvas">' + res.svg + '</div>';
+      var safeSvg = sanitizeMermaidSvg(res.svg);
+      if (!safeSvg) throw new Error('Mermaid diagram produced no safe SVG output');
+      stage.innerHTML = '<div class="mermaid-canvas">' + safeSvg + '</div>';
       var svgEl = stage.querySelector('svg');
       if (svgEl) {
         attachMermaidPanZoom(widget, stage, svgEl);

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -18,7 +19,7 @@ func TestEmbeddedAssetsRequireNoExternalResources(t *testing.T) {
 		t.Fatalf("fs.Sub(assets): %v", err)
 	}
 
-	required := []string{"index.html", "styles.css", "app.js", "favicon.svg", "mermaid.min.js"}
+	required := []string{"index.html", "styles.css", "app.js", "favicon.svg", "mermaid.min.js", "purify.min.js"}
 	for _, name := range required {
 		data, err := fs.ReadFile(sub, name)
 		if err != nil {
@@ -1138,7 +1139,20 @@ function bootUI(initialHash, routes, opts) {
       if (url && String(url).startsWith('#')) currentHash = String(url);
     }
   };
-  window.localStorage = makeStorage();
+  window.DOMPurify = {
+    sanitize(html, cfg) {
+      let out = String(html == null ? '' : html);
+      const forbidden = (cfg && cfg.FORBID_TAGS) || [];
+      forbidden.forEach(function (tag) {
+        out = out.replace(new RegExp('<' + tag + '\\b[^>]*>[\\s\\S]*?<' + '/' + tag + '>', 'gi'), '');
+        out = out.replace(new RegExp('<' + tag + '\\b[^>]*\\/?>', 'gi'), '');
+      });
+      out = out.replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+      return out;
+    }
+  };
+  window.localStorage = opts.localStorage || makeStorage();
+  if (typeof opts.storageInit === 'function') opts.storageInit(window.localStorage);
   window.sessionStorage = makeStorage();
   window.scrollY = 0;
   window.scrollTo = () => {};
@@ -1216,3 +1230,48 @@ function bootUI(initialHash, routes, opts) {
   return { calls };
 }
 `
+
+func TestBundledMermaidAndSanitizerConfiguration(t *testing.T) {
+	sub, err := fs.Sub(assetsFS, "assets")
+	if err != nil {
+		t.Fatalf("fs.Sub(assets): %v", err)
+	}
+	mermaidJS, err := fs.ReadFile(sub, "mermaid.min.js")
+	if err != nil {
+		t.Fatalf("read mermaid.min.js: %v", err)
+	}
+	if !regexp.MustCompile(`"(?:v)?13\.0\.0"|13\.0\.0`).Match(mermaidJS) {
+		t.Fatal("bundled mermaid.min.js does not declare pinned version 13.0.0")
+	}
+	if regexp.MustCompile(`11\.4\.1`).Match(mermaidJS) {
+		t.Fatal("bundled mermaid.min.js still contains vulnerable version 11.4.1")
+	}
+	purifyJS, err := fs.ReadFile(sub, "purify.min.js")
+	if err != nil {
+		t.Fatalf("read purify.min.js: %v", err)
+	}
+	if !regexp.MustCompile(`DOMPurify 3\.5\.2`).Match(purifyJS) {
+		t.Fatal("bundled purify.min.js does not declare pinned version 3.5.2")
+	}
+	appJS, err := fs.ReadFile(sub, "app.js")
+	if err != nil {
+		t.Fatalf("read app.js: %v", err)
+	}
+	appText := string(appJS)
+	for _, want := range []string{"sanitizeMermaidSvg", "FORBID_TAGS", "foreignObject", "window.DOMPurify"} {
+		if !strings.Contains(appText, want) {
+			t.Fatalf("app.js missing Mermaid sanitizer safeguard %q", want)
+		}
+	}
+	indexHTML, err := fs.ReadFile(sub, "index.html")
+	if err != nil {
+		t.Fatalf("read index.html: %v", err)
+	}
+	indexText := string(indexHTML)
+	purifyIdx := strings.Index(indexText, `/assets/purify.min.js`)
+	mermaidIdx := strings.Index(indexText, `/assets/mermaid.min.js`)
+	appIdx := strings.Index(indexText, `/assets/app.js`)
+	if purifyIdx < 0 || mermaidIdx < 0 || appIdx < 0 || !(purifyIdx < mermaidIdx && mermaidIdx < appIdx) {
+		t.Fatal("index.html must load purify.min.js before mermaid.min.js and app.js")
+	}
+}

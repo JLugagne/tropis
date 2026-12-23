@@ -59,6 +59,10 @@ func (a *App) Init(ctx context.Context, in domain.InitInput) (*domain.InitReport
 	} else if err := a.fs.EnsureDir(abs); err != nil {
 		return nil, err
 	}
+	abs, err = atomicfile.ResolveRoot(abs)
+	if err != nil {
+		return nil, err
+	}
 
 	report := &domain.InitReport{Root: abs}
 	type entry struct {
@@ -91,7 +95,10 @@ func (a *App) Init(ctx context.Context, in domain.InitInput) (*domain.InitReport
 	}
 
 	for _, e := range entries {
-		target := filepath.Join(abs, filepath.FromSlash(e.rel))
+		target, err := atomicfile.ResolveWithin(abs, e.rel)
+		if err != nil {
+			return report, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "init path must stay inside the target directory")
+		}
 		if e.dir {
 			if exists, err := a.fs.Exists(target); err != nil {
 				return report, err
@@ -148,8 +155,12 @@ func (a *App) InstallSkill(_ context.Context, in domain.InstallSkillInput) (*dom
 			return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
 		}
 	}
-	dest := filepath.Join(base, "tropis", "SKILL.md")
-	if !atomicfile.Within(rootReal, dest) {
+	relDest, err := filepath.Rel(rootReal, filepath.Join(base, "tropis", "SKILL.md"))
+	if err != nil {
+		return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+	}
+	dest, err := atomicfile.ResolveWithin(rootReal, filepath.ToSlash(relDest))
+	if err != nil {
 		return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
 	}
 	report := &domain.SkillReport{Path: dest}

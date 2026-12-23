@@ -17,17 +17,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
       - name: Set up Node.js for embedded Web UI tests
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
+
+      - name: Install pinned govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
+      - name: Run govulncheck
+        run: |
+          "$(go env GOPATH)/bin/govulncheck" ./...
 
       - name: Build tropis CLI
         run: go build -o ./tropis .
@@ -44,15 +51,42 @@ jobs:
       - name: Run Go test suite with race detector
         run: go test -race -failfast ./...
 
+  dependency-review:
+    name: Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Review dependencies
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+          comment-summary-in-pr: never
+          show-openssf-scorecard: false
+
   human-validation-guard:
     name: Human Validation Guard (REV-VAL-001)
     if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository with full history
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+
+      - name: Remove any PR-controlled base directory
+        run: rm -rf "${GITHUB_WORKSPACE}/base"
+
+      - name: Checkout trusted base commit for guard
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          fetch-depth: 1
+          persist-credentials: false
+          clean: true
 
       - name: Fetch PR base and head commits
         env:
@@ -66,25 +100,28 @@ jobs:
           git cat-file -e "${HEAD_SHA}^{commit}"
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version-file: go.mod
+          go-version-file: base/go.mod
+          cache-dependency-path: base/go.sum
 
       - name: Detect changes to human validation fields or guardrails
         id: detect
+        working-directory: base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GOWORK: "off"
         run: |
           set -euo pipefail
-          RESULT=$(go run ./cmd/ci-guard --base "$BASE_SHA" --head "$HEAD_SHA")
+          RESULT=$(go run ./cmd/ci-guard --repo "$GITHUB_WORKSPACE" --base "$BASE_SHA" --head "$HEAD_SHA")
           echo "$RESULT"
           NEEDS_OWNER=$(node -e "const r = JSON.parse(process.argv[1]); console.log(r.needs_owner ? 'true' : 'false');" "$RESULT")
           echo "needs_owner=$NEEDS_OWNER" >> "$GITHUB_OUTPUT"
 
       - name: Require human CODEOWNER approval on current head commit
         if: steps.detect.outputs.needs_owner == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         with:

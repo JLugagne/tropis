@@ -83,6 +83,108 @@ func TestFileExistsConfined(t *testing.T) {
 	}
 }
 
+func TestListSkipsSymlinkedDocuments(t *testing.T) {
+	dir := t.TempDir()
+	tropisRoot := "docs/specs"
+	decisionsDir := filepath.Join(dir, tropisRoot, "decisions")
+	if err := os.MkdirAll(decisionsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const normalDecision = "id: ADR-0001\nkind: adr\ntitle: Normal\nstatus: draft\ncontext: Context.\ndecision: Decision.\nconsequences: Consequences.\n"
+	if err := os.WriteFile(filepath.Join(decisionsDir, "ADR-0001.yaml"), []byte(normalDecision), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	secretDir := filepath.Join(dir, "secrets")
+	if err := os.MkdirAll(secretDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const hiddenDecision = "id: ADR-0002\nkind: adr\ntitle: HIDDEN-SECRET\nstatus: draft\ncontext: Context.\ndecision: Decision.\nconsequences: Consequences.\n"
+	if err := os.WriteFile(filepath.Join(secretDir, "private.yaml"), []byte(hiddenDecision), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../../secrets/private.yaml", filepath.Join(decisionsDir, "ADR-0002.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	gitDir := filepath.Join(dir, ".git")
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "hidden.yaml"), []byte(hiddenDecision), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../../.git/hidden.yaml", filepath.Join(decisionsDir, "ADR-0003.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, tropisRoot, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, tropisRoot, ".git", "tracked.yaml"), []byte(hiddenDecision), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := yamlrepo.New(dir)
+	docs, err := repo.List(context.Background(), tropisRoot)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(docs) != 1 {
+		t.Fatalf("expected only the normal decision, got %d docs: %+v", len(docs), docs)
+	}
+	if docs[0].Path != tropisRoot+"/decisions/ADR-0001.yaml" || docs[0].Decision == nil || docs[0].Decision.Title() != "Normal" {
+		t.Fatalf("unexpected listed doc: %+v", docs[0])
+	}
+	if strings.Contains(string(docs[0].Raw), "HIDDEN-SECRET") {
+		t.Fatal("hidden content leaked into listed document")
+	}
+}
+
+func TestFileExistsRejectsGitAndExcludedPaths(t *testing.T) {
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".tropis.yaml", "root: docs/specs\nscan:\n  exclude:\n    - .git\n    - docs/specs\n    - secrets\n")
+	write(".git/config", "[core]\n")
+	write("secrets/private.yaml", "secret\n")
+	write("a.txt", "x\n")
+	write("docs/specs/decisions/ADR-0001.yaml", "id: ADR-0001\n")
+	if err := os.Symlink("../../../secrets/private.yaml", filepath.Join(dir, "docs", "specs", "decisions", "ADR-0002.yaml")); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := yamlrepo.New(dir)
+	cases := []struct {
+		rel  string
+		want bool
+	}{
+		{"a.txt", true},
+		{"docs/specs/decisions/ADR-0001.yaml", true},
+		{".git/config", false},
+		{".GIT/config", false},
+		{"docs/specs/.git/config", false},
+		{"secrets/private.yaml", false},
+		{"docs/specs/decisions/ADR-0002.yaml", false},
+		{"missing.txt", false},
+		{"../escape", false},
+	}
+	for _, tc := range cases {
+		ok, err := repo.FileExists(context.Background(), tc.rel)
+		if err != nil {
+			t.Fatalf("FileExists(%q): %v", tc.rel, err)
+		}
+		if ok != tc.want {
+			t.Errorf("FileExists(%q) = %v, want %v", tc.rel, ok, tc.want)
+		}
+	}
+}
+
 // @integration(MDL-FILE-001.S1#3cf28e0f)
 func TestSaveRuleCreatesCanonicalDomainPath(t *testing.T) {
 	dir := t.TempDir()

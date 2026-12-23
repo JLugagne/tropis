@@ -1,0 +1,87 @@
+id: WEB-QUEUE-001
+domain: web
+title: The Web UI provides a sequential review queue for rules and decision records
+status: validated
+rev: 2
+validated_hash: 57954ee3
+glossary_hash: 51dcf00a
+statement: The Web UI defines a review queue for items that need human review. A human can start a rule queue from the overview, rules list, or domain view. The human can start a decision queue from the overview or decision list. A queue bar shows the current position with Prev and Next controls. A review action that advances on the last item opens a completion screen. The queue holds the selected rules, decision records, or inbox items.
+terms:
+  - Web UI
+  - UI view
+  - Review action
+  - Decision record
+  - Inbox item
+invariants:
+  - id: WEB-QUEUE-001.I1
+    text: The overview defines reviewable rules as draft rules and validated rules that are not fresh. The overview defines reviewable decision records as proposed or draft decision records.
+  - id: WEB-QUEUE-001.I2
+    text: The overview shows a Start review queue control when reviewable rules exist. It shows a Review decisions control for proposed decision records when no reviewable rule exists. Otherwise it shows an All clear badge.
+  - id: WEB-QUEUE-001.I3
+    text: The rules list Review control starts a queue from the rows of the active filter. The decision list starts a decision queue from its listed rows. The domain view starts a rule queue from all rules of the domain. The inbox list starts an inbox queue from the listed inbox items.
+  - id: WEB-QUEUE-001.I4
+    text: When a queue is active, the detail view shows a queue bar with Prev, the current position, the total count, and Next. Prev and Next are links for neighbor items and disabled controls at the queue edges. The queue bar is absent when the current item is not in the active queue.
+  - id: WEB-QUEUE-001.I5
+    text: The `[` and `]` keys open the previous and next queue item when no dialog is open and the focus is not in a text field.
+  - id: WEB-QUEUE-001.I6
+    text: A Validate & Next or Accept & Next action records the review action and opens the next queue item. A Validate & Finish or Accept & Finish action on the last queue item records the review action and opens the completion screen.
+  - id: WEB-QUEUE-001.I7
+    text: The completion screen shows the count of queue items with links to each item. It provides links to the overview, the rule or decision list view, and the open inbox.
+  - id: WEB-QUEUE-001.I8
+    text: The queue lives in browser memory only. A page reload clears the active queue. A rejection reloads the current item and keeps the queue active.
+scenarios:
+  - id: WEB-QUEUE-001.S1
+    given: The overview has a draft rule and a changed validated rule.
+    when: The human selects Start review queue.
+    then: The first reviewable rule opens with a queue bar at 1 / 2. Next opens the second rule and Prev opens the first rule.
+    verify:
+      - test
+      - e2e
+  - id: WEB-QUEUE-001.S2
+    given: The rules list has an active status filter with two filtered rules.
+    when: The human selects Review.
+    then: The queue contains the two filtered rules. The first rule opens with a queue bar at 1 / 2.
+    verify:
+      - test
+      - e2e
+  - id: WEB-QUEUE-001.S3
+    given: A rule queue with two items and the first rule on the screen.
+    when: The human confirms Validate & Next.
+    then: The API validates the first rule and the view opens the second rule at 2 / 2.
+  - id: WEB-QUEUE-001.S4
+    given: A rule queue and the last rule on the screen.
+    when: The human confirms Validate & Finish.
+    then: The API validates the rule. The completion screen shows the queue item count and item links.
+  - id: WEB-QUEUE-001.S5
+    given: The overview has a proposed decision record and no reviewable rule.
+    when: The human selects Review decisions.
+    then: The decision queue starts and the decision detail shows the queue bar.
+  - id: WEB-QUEUE-001.S6
+    given: An inbox queue with three items and the second item on the screen.
+    when: The human presses `]` and then `[`.
+    then: The view opens the third item and then returns to the second item.
+  - id: WEB-QUEUE-001.S7
+    given: A rule queue with the last item on the screen.
+    when: The human confirms Reject with a reason.
+    then: The API rejects the rule. The item reloads as draft and the queue stays active.
+errors:
+  - id: WEB-QUEUE-001.E1
+    when: The server refuses a validate or accept action in a queue.
+    response: The view shows the error in the review feedback and keeps the current item and queue.
+  - id: WEB-QUEUE-001.E2
+    when: The current document is not in the active queue identifier list.
+    response: The view hides the queue bar and shows no Prev or Next controls.
+  - id: WEB-QUEUE-001.E3
+    when: The active rules filter matches no rule.
+    response: The Review control is disabled and no queue starts.
+links:
+  - type: depends_on
+    target: WEB-API-001
+  - type: depends_on
+    target: WEB-RULE-001
+  - type: relates_to
+    target: WEB-ADR-001
+  - type: relates_to
+    target: WEB-INB-001
+  - type: relates_to
+    target: WEB-SRV-001

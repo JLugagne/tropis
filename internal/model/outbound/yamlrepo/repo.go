@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/JLugagne/tropis/internal/model/domain"
 	"github.com/JLugagne/tropis/internal/model/domain/repositories/tropisrepo"
@@ -90,6 +91,9 @@ func (r *repository) List(ctx context.Context, tropisRoot string) ([]tropisrepo.
 		if d.IsDir() {
 			return nil
 		}
+		if d.Type()&os.ModeSymlink != 0 || !d.Type().IsRegular() {
+			return nil
+		}
 		relToTropis, err := filepath.Rel(rootPath, path)
 		if err != nil {
 			return err
@@ -100,12 +104,18 @@ func (r *repository) List(ctx context.Context, tropisRoot string) ([]tropisrepo.
 			return nil
 		}
 		relRepo := tropisRoot + "/" + relSlash
+		if hasGitSegment(relRepo) {
+			return nil
+		}
 		resolved, err := atomicfile.ResolveWithin(r.root, relRepo)
 		if err != nil {
 			docs = append(docs, tropisrepo.Document{Kind: kind, Path: relRepo, DecodeErr: err})
 			return nil
 		}
-		raw, err := os.ReadFile(resolved) //nolint:gosec // resolved is confined to the repository root
+		if resolved != path || !atomicfile.Within(rootPath, resolved) {
+			return nil
+		}
+		raw, err := os.ReadFile(resolved) //nolint:gosec // resolved is confined to the tropis root
 		if err != nil {
 			docs = append(docs, tropisrepo.Document{Kind: kind, Path: relRepo, DecodeErr: err})
 			return nil
@@ -156,11 +166,35 @@ func (r *repository) Decode(ctx context.Context, relToTropis string, raw []byte)
 }
 
 func (r *repository) FileExists(ctx context.Context, relPath string) (bool, error) {
-	path, err := atomicfile.ResolveWithin(r.root, relPath)
+	clean, err := atomicfile.CleanRelative(relPath)
 	if err != nil {
-		if errors.Is(err, atomicfile.ErrOutsideRoot) || errors.Is(err, atomicfile.ErrTraversal) {
-			return false, nil
+		return false, nil
+	}
+	if hasGitSegment(clean) {
+		return false, nil
+	}
+	path, err := atomicfile.ResolveWithin(r.root, clean)
+	if err != nil {
+		return false, nil
+	}
+	relResolved, err := filepath.Rel(r.root, path)
+	if err != nil {
+		return false, nil
+	}
+	relResolvedSlash := filepath.ToSlash(relResolved)
+	if relResolvedSlash == "." || strings.HasPrefix(relResolvedSlash, "..") || hasGitSegment(relResolvedSlash) {
+		return false, nil
+	}
+	cfg := r.configOrDefaults(ctx)
+	directCandidate := filepath.Clean(filepath.Join(r.root, filepath.FromSlash(clean)))
+	isSymlinkAlias := directCandidate != path
+	editable := false
+	if !isSymlinkAlias {
+		if tropisDir, terr := atomicfile.ResolveWithin(r.root, cfg.Root); terr == nil {
+			editable = atomicfile.Within(tropisDir, path)
 		}
+	}
+	if !editable && (isExcluded(clean, cfg.Scan.Exclude) || isExcluded(relResolvedSlash, cfg.Scan.Exclude)) {
 		return false, nil
 	}
 	info, err := os.Stat(path)
@@ -170,7 +204,58 @@ func (r *repository) FileExists(ctx context.Context, relPath string) (bool, erro
 		}
 		return false, err
 	}
-	return !info.IsDir(), nil
+	if info.IsDir() || !info.Mode().IsRegular() {
+		return false, nil
+	}
+	return true, nil
+}
+
+func (r *repository) configOrDefaults(ctx context.Context) domain.Config {
+	doc, err := r.LoadConfig(ctx)
+	if err != nil {
+		return domain.DefaultConfig()
+	}
+	cfg := doc.Config
+	def := domain.DefaultConfig()
+	if cfg.Root == "" {
+		cfg.Root = def.Root
+	}
+	if cfg.Scan.Exclude == nil {
+		cfg.Scan.Exclude = def.Scan.Exclude
+	}
+	return cfg
+}
+
+func hasGitSegment(rel string) bool {
+	for _, seg := range strings.Split(rel, "/") {
+		if strings.EqualFold(seg, ".git") {
+			return true
+		}
+	}
+	return false
+}
+
+func isExcluded(rel string, excluded []string) bool {
+	rel = strings.TrimPrefix(rel, "./")
+	for _, pattern := range excluded {
+		p := strings.TrimSpace(strings.ReplaceAll(pattern, "\\", "/"))
+		p = strings.TrimPrefix(p, "./")
+		p = strings.TrimSuffix(p, "/")
+		if p == "" {
+			continue
+		}
+		if rel == p || strings.HasPrefix(rel, p+"/") {
+			return true
+		}
+		if !strings.Contains(p, "/") {
+			for _, seg := range strings.Split(rel, "/") {
+				if seg == p {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (r *repository) SaveRule(ctx context.Context, tropisRoot string, rule *domain.Rule) error {

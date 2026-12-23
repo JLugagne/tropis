@@ -152,6 +152,91 @@ func TestEvaluateDiffGuardsConfigWorkflowsSchemasAndGuardTool(t *testing.T) {
 	}
 }
 
+func TestEvaluateDiffGuardsValidationImplementationAndBuildInputs(t *testing.T) {
+	files := []struct {
+		path    string
+		content string
+	}{
+		{"internal/pkg/yamlutil/yamlutil.go", "package yamlutil\n"},
+		{"internal/model/domain/hash.go", "package domain\n"},
+		{"internal/model/app/check.go", "package app\n"},
+		{"internal/model/outbound/yamlrepo/repo.go", "package yamlrepo\n"},
+		{"internal/pkg/schema/schema.go", "package schema\n"},
+		{"internal/cli/assets/schema/rule.json", "{}\n"},
+		{"internal/cli/outbound/osfs/osfs.go", "package osfs\n"},
+		{"internal/pkg/atomicfile/atomicfile.go", "package atomicfile\n"},
+		{"internal/traceability/app/verify.go", "package app\n"},
+		{"internal/review/app/sync.go", "package app\n"},
+		{"internal/web/inbound/http/server.go", "package http\n"},
+		{"pkg/web/http/v1/types.go", "package v1\n"},
+		{"main.go", "package main\n"},
+		{"cmd/tropis/root.go", "package tropis\n"},
+		{"go.mod", "module example.com/tropis\n"},
+		{"go.sum", ""},
+		{"go.work", "go 1.27\n"},
+		{"go.work.sum", ""},
+		{"Makefile", "build:\n"},
+		{".golangci.yml", "version: \"2\"\n"},
+		{".go-arch-lint.yml", "version: 3\n"},
+	}
+
+	for _, f := range files {
+		t.Run(f.path, func(t *testing.T) {
+			repo, runGit := initTestRepo(t)
+			base := runGit("rev-parse", "HEAD")
+
+			writeRepoFile(t, repo, f.path, f.content)
+			runGit("add", ".")
+			runGit("commit", "-q", "-m", "modify "+f.path)
+			head := runGit("rev-parse", "HEAD")
+
+			res, err := evaluateDiff(repo, base, head)
+			if err != nil {
+				t.Fatalf("evaluateDiff: %v", err)
+			}
+			if !res.NeedsOwner {
+				t.Fatalf("expected NeedsOwner=true when %s changes", f.path)
+			}
+		})
+	}
+}
+
+func TestIsGuardedInfraPathNormalizationAndPrefixes(t *testing.T) {
+	roots := []string{"docs/specs"}
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"normalized dot slash", "./internal/pkg/yamlutil/yamlutil.go", true},
+		{"windows separators", `internal\pkg\yamlutil\yamlutil.go`, true},
+		{"leading slash", "/internal/model/domain/hash.go", true},
+		{"prefix boundary rejected", "internal/pkg/yamlutilx/yamlutil.go", false},
+		{"model prefix boundary rejected", "internal/modelx/hash.go", false},
+		{"schema under root", "docs/specs/schema/rule.json", true},
+		{"ordinary rule", "docs/specs/domains/a/rules/A-A-001.yaml", false},
+		{"nested schema dir outside root schema", "docs/specs/domains/a/schema/rule.json", false},
+		{"github workflow", ".github/workflows/tropis-ci.yml", true},
+		{"github dependabot", ".github/dependabot.yml", true},
+		{"go mod", "go.mod", true},
+		{"go mod prefix boundary rejected", "go.mod.extra", false},
+		{"makefile", "Makefile", true},
+		{"readme", "README.md", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isGuardedInfraPath(tc.path, roots); got != tc.want {
+				t.Fatalf("isGuardedInfraPath(%q) = %v, want %v", tc.path, got, tc.want)
+			}
+		})
+	}
+
+	if !isGuardedInfraPath("specs/custom/schema/rule.json", []string{"specs/custom"}) {
+		t.Fatal("expected schema under custom tropis root to be guarded")
+	}
+}
+
 func TestEvaluateDiffRespectsCustomRootInConfig(t *testing.T) {
 	repo, runGit := initTestRepo(t)
 	writeRepoFile(t, repo, ".tropis.yaml", "root: specs/custom\n")

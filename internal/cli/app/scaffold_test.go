@@ -2,12 +2,14 @@ package app_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/cli/app"
 	"github.com/JLugagne/tropis/internal/cli/domain"
 	"github.com/JLugagne/tropis/internal/cli/domain/scaffoldfs/scaffoldfstest"
+	"github.com/JLugagne/tropis/internal/cli/outbound/osfs"
 )
 
 func newFakeFS() (*scaffoldfstest.MockFileSystem, map[string][]byte, map[string]bool) {
@@ -167,5 +169,88 @@ func TestInstallSkillRejectsPathOutsideRepoRoot(t *testing.T) {
 	}
 	if len(files) != 0 {
 		t.Fatalf("escaped InstallSkill wrote files: %v", files)
+	}
+}
+
+// Earlier tests use the in-memory fake FS. These regression tests exercise the
+// real OS-backed scaffold filesystem with repository-controlled symlinks.
+
+func newRealApp(root string) *app.App {
+	return app.New(app.Deps{
+		FS:       osfs.New(),
+		RepoRoot: root,
+		Assets: app.Assets{
+			Skill:   []byte("# embedded skill\n"),
+			Schemas: map[string][]byte{"rule.json": []byte("{}\n")},
+		},
+	})
+}
+
+func TestInitRejectsSymlinkedScaffoldDirectory(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "docs")); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newRealApp(root)
+	if _, err := a.Init(context.Background(), domain.InitInput{Dir: root}); err == nil {
+		t.Fatal("Init succeeded through a symlinked docs directory; expected confinement error")
+	}
+	if data, err := os.ReadFile(filepath.Join(outside, "specs", "schema", "rule.json")); err == nil {
+		t.Fatalf("symlink escape: Init wrote %q outside the target root", string(data))
+	}
+}
+
+func TestInstallSkillRejectsSymlinkedSkillDirectory(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".claude", "skills"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, ".claude", "skills", "tropis")); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newRealApp(root)
+	if _, err := a.InstallSkill(context.Background(), domain.InstallSkillInput{Force: true}); err == nil {
+		t.Fatal("InstallSkill succeeded through a symlinked skill directory; expected confinement error")
+	}
+	if data, err := os.ReadFile(filepath.Join(outside, "SKILL.md")); err == nil {
+		t.Fatalf("symlink escape: InstallSkill wrote %q outside the repository root", string(data))
+	}
+}
+
+func TestInitAndInstallSkillWithRealFilesystemLayout(t *testing.T) {
+	root := t.TempDir()
+	a := newRealApp(root)
+	ctx := context.Background()
+
+	report, err := a.Init(ctx, domain.InitInput{Dir: root})
+	if err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	if len(report.Created) == 0 {
+		t.Fatal("expected created paths")
+	}
+	for _, rel := range []string{
+		".tropis.yaml",
+		"docs/specs/schema/rule.json",
+		".claude/skills/tropis/SKILL.md",
+	} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			t.Errorf("expected %s inside target root: %v", rel, err)
+		}
+	}
+
+	installed, err := a.InstallSkill(ctx, domain.InstallSkillInput{Force: true})
+	if err != nil {
+		t.Fatalf("InstallSkill: %v", err)
+	}
+	if !installed.Written {
+		t.Fatalf("expected skill to be written, got %+v", installed)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, ".claude", "skills", "tropis", "SKILL.md")); err != nil || string(data) != "# embedded skill\n" {
+		t.Fatalf("skill content = %q, err %v", string(data), err)
 	}
 }

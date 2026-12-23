@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/JLugagne/tropis/internal/pkg/atomicfile"
 	"github.com/JLugagne/tropis/internal/web/domain"
 	outbound "github.com/JLugagne/tropis/internal/web/outbound/filestore"
 )
@@ -198,6 +200,70 @@ func TestSaveChecksETagAndWritesAtomically(t *testing.T) {
 	}
 	if _, err := store.Save(ctx, "docs/specs/missing.txt", "docs/specs", []byte("x"), "etag"); !errors.Is(err, domain.ErrFileNotFound) {
 		t.Fatalf("Save missing error = %v, want ErrFileNotFound", err)
+	}
+}
+
+// @test(WEB-SEC-004.I2#cf5e5f77)
+func TestSaveWaitsForRepositoryCrossProcessLock(t *testing.T) {
+	root := t.TempDir()
+	path := writeFile(t, root, "docs/specs/notes.txt", "old\n")
+	canonicalRoot, err := atomicfile.ResolveRoot(root)
+	if err != nil {
+		t.Fatalf("resolve root: %v", err)
+	}
+	store := outbound.New(root)
+	lockPath := atomicfile.RepoLockPath(canonicalRoot)
+
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	holderDone := make(chan error, 1)
+	go func() {
+		holderDone <- atomicfile.WithLock(lockPath, func() error {
+			close(locked)
+			<-release
+			return nil
+		})
+	}()
+	<-locked
+
+	type saveResult struct {
+		etag string
+		err  error
+	}
+	saveDone := make(chan saveResult, 1)
+	go func() {
+		et, err := store.Save(context.Background(), "docs/specs/notes.txt", "docs/specs", []byte("new\n"), etag("old\n"))
+		saveDone <- saveResult{etag: et, err: err}
+	}()
+
+	select {
+	case res := <-saveDone:
+		t.Fatalf("Save completed while repository lock was held: etag=%q err=%v", res.etag, res.err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "old\n" {
+		t.Fatalf("file changed while repository lock was held: %q, %v", data, err)
+	}
+
+	close(release)
+	if err := <-holderDone; err != nil {
+		t.Fatalf("release repository lock: %v", err)
+	}
+	select {
+	case res := <-saveDone:
+		if res.err != nil {
+			t.Fatalf("Save after lock release: %v", res.err)
+		}
+		if res.etag != etag("new\n") {
+			t.Fatalf("new ETag = %q, want %q", res.etag, etag("new\n"))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Save did not complete after repository lock release")
+	}
+	data, err = os.ReadFile(path)
+	if err != nil || string(data) != "new\n" {
+		t.Fatalf("file content after Save = %q, %v", data, err)
 	}
 }
 

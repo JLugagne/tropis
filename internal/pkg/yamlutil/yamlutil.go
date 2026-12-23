@@ -32,6 +32,58 @@ func Unmarshal(data []byte, out any) error {
 // with json.Number for numbers, suitable for JSON Schema validation.
 // Unquoted YAML timestamps (e.g. YYYY-MM-DD dates) keep their exact lexical
 // string form rather than being coerced to RFC 3339 timestamps.
+const (
+	maxYAMLDepth      = 128
+	maxYAMLNodes      = 100000
+	maxYAMLAliasRatio = 10
+)
+
+type walkState struct {
+	depth       int
+	expanded    int
+	sourceNodes int
+	active      map[*yaml.Node]bool
+}
+
+func (s *walkState) enter(n *yaml.Node) error {
+	if s.active[n] {
+		return fmt.Errorf("yaml: alias cycle detected")
+	}
+	if s.depth >= maxYAMLDepth {
+		return fmt.Errorf("yaml: document nesting exceeds %d levels", maxYAMLDepth)
+	}
+	s.depth++
+	s.active[n] = true
+	s.expanded++
+	if s.expanded > maxYAMLNodes {
+		return fmt.Errorf("yaml: expanded document exceeds %d nodes", maxYAMLNodes)
+	}
+	if s.sourceNodes > 0 && s.expanded > maxYAMLAliasRatio*s.sourceNodes {
+		return fmt.Errorf("yaml: alias expansion exceeds %d times the source node count", maxYAMLAliasRatio)
+	}
+	return nil
+}
+
+func (s *walkState) leave(n *yaml.Node) {
+	delete(s.active, n)
+	s.depth--
+}
+
+func countSourceNodes(n *yaml.Node, seen map[*yaml.Node]bool) int {
+	if n == nil || seen[n] {
+		return 0
+	}
+	seen[n] = true
+	count := 1
+	if n.Kind == yaml.AliasNode {
+		return count
+	}
+	for _, child := range n.Content {
+		count += countSourceNodes(child, seen)
+	}
+	return count
+}
+
 func ToJSONValue(data []byte) (any, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
@@ -40,7 +92,12 @@ func ToJSONValue(data []byte) (any, error) {
 	if doc.Kind == 0 || len(doc.Content) == 0 {
 		return nil, fmt.Errorf("document is empty")
 	}
-	normalized, err := nodeToValue(doc.Content[0])
+	root := doc.Content[0]
+	state := &walkState{
+		sourceNodes: countSourceNodes(root, map[*yaml.Node]bool{}),
+		active:      map[*yaml.Node]bool{},
+	}
+	normalized, err := nodeToValue(root, state)
 	if err != nil {
 		return nil, err
 	}
@@ -60,26 +117,30 @@ func ToJSONValue(data []byte) (any, error) {
 	return out, nil
 }
 
-func nodeToValue(n *yaml.Node) (any, error) {
+func nodeToValue(n *yaml.Node, state *walkState) (any, error) {
 	if n == nil {
 		return nil, nil
 	}
-	for n.Kind == yaml.AliasNode {
-		n = n.Alias
-		if n == nil {
+	if err := state.enter(n); err != nil {
+		return nil, err
+	}
+	defer state.leave(n)
+	if n.Kind == yaml.AliasNode {
+		if n.Alias == nil {
 			return nil, nil
 		}
+		return nodeToValue(n.Alias, state)
 	}
 	switch n.Kind {
 	case yaml.DocumentNode:
 		if len(n.Content) == 0 {
 			return nil, nil
 		}
-		return nodeToValue(n.Content[0])
+		return nodeToValue(n.Content[0], state)
 	case yaml.MappingNode:
 		out := make(map[string]any, len(n.Content)/2)
 		for i := 0; i+1 < len(n.Content); i += 2 {
-			k, err := nodeToValue(n.Content[i])
+			k, err := nodeToValue(n.Content[i], state)
 			if err != nil {
 				return nil, err
 			}
@@ -87,7 +148,7 @@ func nodeToValue(n *yaml.Node) (any, error) {
 			if !ok {
 				return nil, fmt.Errorf("mapping key %v is not a string", k)
 			}
-			val, err := nodeToValue(n.Content[i+1])
+			val, err := nodeToValue(n.Content[i+1], state)
 			if err != nil {
 				return nil, err
 			}
@@ -97,7 +158,7 @@ func nodeToValue(n *yaml.Node) (any, error) {
 	case yaml.SequenceNode:
 		out := make([]any, len(n.Content))
 		for i, item := range n.Content {
-			v, err := nodeToValue(item)
+			v, err := nodeToValue(item, state)
 			if err != nil {
 				return nil, err
 			}

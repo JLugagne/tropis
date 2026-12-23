@@ -4,7 +4,7 @@ target:
   - CLI-OUT-001
   - CLI-CHK-001
   - TRC-REPORT-001
-status: answered
+status: resolved
 blocking: true
 opened_by: agent
 assigned_to: human
@@ -26,3 +26,9 @@ thread:
   - by: agent
     at: "2026-12-22T22:23:31Z"
     text: Added draft rule TRC-SARIF-001 for SARIF 2.1.0 output on verify. Updated CLI-IN-005 with the sarif format and the new rule. TRC-REPORT-001 stays unchanged. A human must review and resolve INB-0019 and validate TRC-SARIF-001.
+  - by: human
+    at: "2026-12-23T12:08:15Z"
+    text: 'Resolved (new_rule: TRC-SARIF-001).'
+resolution:
+  action: new_rule
+  ref: TRC-SARIF-001

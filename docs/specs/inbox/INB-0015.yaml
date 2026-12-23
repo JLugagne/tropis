@@ -2,7 +2,7 @@ id: INB-0015
 kind: change_request
 target:
   - CLI-RDY-001
-status: open
+status: resolved
 blocking: false
 opened_by: agent
 assigned_to: human
@@ -11,3 +11,9 @@ thread:
   - by: agent
     at: "2026-12-22T12:34:43Z"
     text: The current semantic hash differs from the recorded hash.
+  - by: human
+    at: "2026-12-23T12:08:15Z"
+    text: 'Resolved (rule_updated: CLI-RDY-001).'
+resolution:
+  action: rule_updated
+  ref: CLI-RDY-001

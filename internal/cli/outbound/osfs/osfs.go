@@ -3,11 +3,47 @@ package osfs
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/JLugagne/tropis/internal/cli/domain/scaffoldfs"
 )
+
+// errSymlink refuses any path whose existing components traverse a symbolic
+// link. Callers resolve paths inside a canonical root first, so a valid
+// repository layout always passes this check.
+func rejectSymlinkComponents(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	cur := abs
+	for {
+		info, err := os.Lstat(cur)
+		if err == nil {
+			if info.Mode()&os.ModeSymlink != 0 {
+				return fmt.Errorf("osfs: refusing symbolic link path %s", abs)
+			}
+			real, err := filepath.EvalSymlinks(cur)
+			if err != nil {
+				return err
+			}
+			if real != cur {
+				return fmt.Errorf("osfs: refusing path with symbolic link ancestor %s", abs)
+			}
+			return nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return nil
+		}
+		cur = parent
+	}
+}
 
 type fileSystem struct{}
 
@@ -37,6 +73,9 @@ func (f *fileSystem) Exists(path string) (bool, error) {
 }
 
 func (f *fileSystem) EnsureDir(path string) error {
+	if err := rejectSymlinkComponents(path); err != nil {
+		return err
+	}
 	return os.MkdirAll(path, 0o755) //nolint:gosec // scaffold directories must be readable by repository users
 }
 
@@ -55,6 +94,9 @@ func (f *fileSystem) WriteFileIfAbsent(path string, data []byte) (bool, error) {
 }
 
 func (f *fileSystem) WriteFile(path string, data []byte) error {
+	if err := rejectSymlinkComponents(path); err != nil {
+		return err
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // parent directories match the repository layout
 		return err
