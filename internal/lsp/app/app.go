@@ -49,6 +49,17 @@ func (d *openDocument) lineText(line int) string {
 	return d.lines[line]
 }
 
+// tagsOnLine returns the occurrences on line. Parser results are sorted by
+// line and target start, so the range is found with a binary search.
+func (d *openDocument) tagsOnLine(line int) []domain.TagOccurrence {
+	start := sort.Search(len(d.tags), func(i int) bool { return d.tags[i].Line >= line })
+	end := start
+	for end < len(d.tags) && d.tags[end].Line == line {
+		end++
+	}
+	return d.tags[start:end]
+}
+
 // App implements the LSP session use cases.
 type App struct {
 	model  domain.Model
@@ -388,7 +399,7 @@ func (a *App) DidChangeWatchedFiles(ctx context.Context, _ domain.DidChangeWatch
 }
 
 func (a *App) diagnosticsLocked(ctx context.Context, root string, doc *openDocument, cfgOK bool) []domain.PublishDiagnosticsParams {
-	if !cfgOK {
+	if !cfgOK || len(doc.tags) == 0 {
 		return []domain.PublishDiagnosticsParams{{
 			URI:         doc.uri,
 			Diagnostics: []domain.Diagnostic{},

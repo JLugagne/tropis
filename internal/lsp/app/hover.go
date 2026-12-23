@@ -19,14 +19,26 @@ func (a *App) Hover(ctx context.Context, params domain.HoverParams) *domain.Hove
 		return nil
 	}
 	pos := params.Position
-	for _, occ := range doc.tags {
-		if occ.Line != pos.Line {
-			continue
+	lineTags := doc.tagsOnLine(pos.Line)
+	if len(lineTags) == 0 {
+		return nil
+	}
+	lineText := doc.lineText(pos.Line)
+	var mapper domain.LineMapper
+	mapper.Reset(lineText)
+	var lastKindSpan domain.Span
+	var lastKindRange domain.Range
+	haveKindRange := false
+	for _, occ := range lineTags {
+		kindRange := lastKindRange
+		if !haveKindRange || occ.KindSpan != lastKindSpan {
+			kindRange = mapper.Range(occ.Line, occ.KindSpan)
+			lastKindSpan = occ.KindSpan
+			lastKindRange = kindRange
+			haveKindRange = true
 		}
-		lineText := doc.lineText(occ.Line)
-		kindRange := domain.ByteRange(occ.Line, lineText, occ.KindSpan)
 		if positionInRange(pos, kindRange) {
-			group := sameKindOccurrences(doc.tags, occ)
+			group := sameKindOccurrences(lineTags, occ)
 			value := kindTooltip(occ.Kind, group)
 			rangeCopy := kindRange
 			return &domain.Hover{
@@ -35,12 +47,9 @@ func (a *App) Hover(ctx context.Context, params domain.HoverParams) *domain.Hove
 			}
 		}
 	}
-	for _, occ := range doc.tags {
-		if occ.Line != pos.Line {
-			continue
-		}
-		lineText := doc.lineText(occ.Line)
-		targetRange := domain.ByteRange(occ.Line, lineText, occ.TargetSpan)
+	mapper.Reset(lineText)
+	for _, occ := range lineTags {
+		targetRange := mapper.Range(occ.Line, occ.TargetSpan)
 		if !positionInRange(pos, targetRange) {
 			continue
 		}
@@ -79,7 +88,7 @@ func positionInRange(pos domain.Position, rng domain.Range) bool {
 func sameKindOccurrences(all []domain.TagOccurrence, ref domain.TagOccurrence) []domain.TagOccurrence {
 	var out []domain.TagOccurrence
 	for _, occ := range all {
-		if occ.Line == ref.Line && occ.KindSpan == ref.KindSpan && occ.Kind == ref.Kind {
+		if occ.KindSpan == ref.KindSpan && occ.Kind == ref.Kind {
 			out = append(out, occ)
 		}
 	}
