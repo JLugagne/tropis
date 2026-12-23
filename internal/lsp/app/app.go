@@ -21,10 +21,31 @@ type Deps struct {
 }
 
 type openDocument struct {
-	uri  string
-	path string
-	text string
-	tags []domain.TagOccurrence
+	uri   string
+	path  string
+	text  string
+	lines []string
+	tags  []domain.TagOccurrence
+}
+
+func splitLines(text string) []string {
+	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSuffix(lines[i], "\r")
+	}
+	return lines
+}
+
+func (d *openDocument) setText(text string) {
+	d.text = text
+	d.lines = splitLines(text)
+}
+
+func (d *openDocument) lineText(line int) string {
+	if line < 0 || line >= len(d.lines) {
+		return ""
+	}
+	return d.lines[line]
 }
 
 // App implements the LSP session use cases.
@@ -101,29 +122,75 @@ func (a *App) Initialized(ctx context.Context) *domain.RegistrationParams {
 	if !a.dynamicWatch {
 		return nil
 	}
-	root := a.resolveRootLocked("")
-	tropisRoot := "docs/specs"
-	if cfg, err := a.model.ConfigAt(ctx, root); err == nil && strings.TrimSpace(cfg.Root) != "" {
-		tropisRoot = cfg.Root
-	} else if err != nil {
-		a.log("tropis lsp: configuration error: %v", err)
-	}
-	tropisRoot = strings.TrimSuffix(strings.ReplaceAll(strings.TrimSpace(tropisRoot), "\\", "/"), "/")
-	if tropisRoot == "" {
-		tropisRoot = "docs/specs"
+	var watchers []domain.FileSystemWatcher
+	for _, root := range a.watcherBasesLocked() {
+		tropisRoot := "docs/specs"
+		if cfg, err := a.model.ConfigAt(ctx, root); err == nil && strings.TrimSpace(cfg.Root) != "" {
+			tropisRoot = normalizeWatchRoot(cfg.Root)
+		} else if err != nil {
+			a.log("tropis lsp: configuration error: %v", err)
+		}
+		if tropisRoot == "" {
+			tropisRoot = "docs/specs"
+		}
+		baseURI := domain.PathToFileURI(root)
+		watchers = append(watchers,
+			domain.FileSystemWatcher{GlobPattern: domain.RelativePattern{BaseURI: baseURI, Pattern: "**/.tropis.yaml"}},
+			domain.FileSystemWatcher{GlobPattern: domain.RelativePattern{BaseURI: baseURI, Pattern: tropisRoot + "/**/*.yaml"}},
+		)
 	}
 	return &domain.RegistrationParams{
 		Registrations: []domain.Registration{{
-			ID:     "tropis-watcher",
-			Method: "workspace/didChangeWatchedFiles",
-			RegisterOptions: domain.DidChangeWatchedFilesRegistrationOptions{
-				Watchers: []domain.FileSystemWatcher{
-					{GlobPattern: "**/.tropis.yaml"},
-					{GlobPattern: tropisRoot + "/**/*.yaml"},
-				},
-			},
+			ID:              "tropis-watcher",
+			Method:          "workspace/didChangeWatchedFiles",
+			RegisterOptions: domain.DidChangeWatchedFilesRegistrationOptions{Watchers: watchers},
 		}},
 	}
+}
+
+func normalizeWatchRoot(root string) string {
+	root = strings.ReplaceAll(strings.TrimSpace(root), "\\", "/")
+	for strings.HasPrefix(root, "./") {
+		root = strings.TrimPrefix(root, "./")
+	}
+	root = strings.TrimSuffix(root, "/")
+	if root == "." {
+		return ""
+	}
+	return root
+}
+
+func (a *App) watcherBasesLocked() []string {
+	var bases []string
+	add := func(path string) {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			abs = path
+		}
+		abs = filepath.Clean(abs)
+		for _, existing := range bases {
+			if existing == abs {
+				return
+			}
+		}
+		bases = append(bases, abs)
+	}
+	for _, folder := range a.workspaceFolders {
+		if root, ok := a.findRoot(folder); ok {
+			add(root)
+		}
+	}
+	if len(bases) == 0 && a.rootURI != "" {
+		if p, ok := domain.FileURIToPath(a.rootURI); ok {
+			if root, ok := a.findRoot(p); ok {
+				add(root)
+			}
+		}
+	}
+	if len(bases) == 0 {
+		add(a.resolveRootLocked(""))
+	}
+	return bases
 }
 
 func (a *App) findRoot(start string) (string, bool) {
@@ -218,8 +285,8 @@ func (a *App) DidOpen(ctx context.Context, params domain.DidOpenTextDocumentPara
 	doc := &openDocument{
 		uri:  uri,
 		path: path,
-		text: params.TextDocument.Text,
 	}
+	doc.setText(params.TextDocument.Text)
 	if cfgOK {
 		doc.tags = a.parser.Parse(doc.text, cfg.Tags)
 	}
@@ -239,7 +306,7 @@ func (a *App) DidChange(ctx context.Context, params domain.DidChangeTextDocument
 	}
 	for _, change := range params.ContentChanges {
 		if change.Range == nil {
-			doc.text = change.Text
+			doc.setText(change.Text)
 		}
 	}
 	return a.refreshDocumentLocked(ctx, doc)
@@ -256,7 +323,7 @@ func (a *App) DidSave(ctx context.Context, params domain.DidSaveTextDocumentPara
 		return nil
 	}
 	if params.Text != nil {
-		doc.text = *params.Text
+		doc.setText(*params.Text)
 	}
 	return a.refreshDocumentLocked(ctx, doc)
 }

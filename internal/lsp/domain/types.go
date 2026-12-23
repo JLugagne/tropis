@@ -168,9 +168,16 @@ type PublishDiagnosticsParams struct {
 	Diagnostics []Diagnostic `json:"diagnostics"`
 }
 
-// FileSystemWatcher is one watched file glob pattern.
+// FileSystemWatcher is one watched file glob pattern. GlobPattern is a
+// string pattern or a RelativePattern object.
 type FileSystemWatcher struct {
-	GlobPattern string `json:"globPattern"`
+	GlobPattern any `json:"globPattern"`
+}
+
+// RelativePattern is a glob pattern relative to a base URI.
+type RelativePattern struct {
+	BaseURI string `json:"baseUri"`
+	Pattern string `json:"pattern"`
 }
 
 // DidChangeWatchedFilesRegistrationOptions is the registration options for the

@@ -382,7 +382,10 @@ func expectRegistration(t *testing.T, msg rpcMessage) {
 			Method          string `json:"method"`
 			RegisterOptions struct {
 				Watchers []struct {
-					GlobPattern string `json:"globPattern"`
+					GlobPattern struct {
+						BaseURI string `json:"baseUri"`
+						Pattern string `json:"pattern"`
+					} `json:"globPattern"`
 				} `json:"watchers"`
 			} `json:"registerOptions"`
 		} `json:"registrations"`
@@ -395,12 +398,88 @@ func expectRegistration(t *testing.T, msg rpcMessage) {
 	}
 	var patterns []string
 	for _, w := range params.Registrations[0].RegisterOptions.Watchers {
-		patterns = append(patterns, w.GlobPattern)
+		if w.GlobPattern.BaseURI == "" {
+			t.Fatalf("watcher glob = %+v, want RelativePattern with baseUri", w.GlobPattern)
+		}
+		patterns = append(patterns, w.GlobPattern.BaseURI+" "+w.GlobPattern.Pattern)
 	}
 	joined := strings.Join(patterns, " ")
-	if !strings.Contains(joined, ".tropis.yaml") || !strings.Contains(joined, "docs/specs") {
+	if !strings.Contains(joined, ".tropis.yaml") || !strings.Contains(joined, "docs/specs/**/*.yaml") {
 		t.Fatalf("watcher globs = %v, want .tropis.yaml and docs/specs YAML watcher", patterns)
 	}
+}
+
+// @test(LSP-DIAG-001.I3#484ca276)
+func TestDiagnosticsWatcherRegistersEachWorkspaceFolder(t *testing.T) {
+	repoA := newTestRepo(t)
+	repoB := newTestRepo(t)
+	cfgPath := filepath.Join(repoB.root, ".tropis.yaml")
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(data), "root: docs/specs", "root: custom/specs", 1)
+	if updated == string(data) {
+		t.Fatal("root replacement did not change configuration")
+	}
+	if err := os.WriteFile(cfgPath, []byte(updated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := startSession(t, repoA.module(t))
+	s.request(1, "initialize", map[string]any{
+		"workspaceFolders": []map[string]any{
+			{"uri": fileURI(repoA.root), "name": "repo-a"},
+			{"uri": fileURI(repoB.root), "name": "repo-b"},
+		},
+		"capabilities": map[string]any{
+			"workspace": map[string]any{
+				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
+			},
+		},
+	})
+	resp := s.readMessage()
+	if string(resp.ID) != "1" || resp.Error != nil {
+		t.Fatalf("initialize response = %+v", resp)
+	}
+	s.notify("initialized", nil)
+	msg := s.readMessage()
+	if msg.Method != "client/registerCapability" {
+		t.Fatalf("initialized message = %+v, want client/registerCapability", msg)
+	}
+	var params struct {
+		Registrations []struct {
+			RegisterOptions struct {
+				Watchers []struct {
+					GlobPattern struct {
+						BaseURI string `json:"baseUri"`
+						Pattern string `json:"pattern"`
+					} `json:"globPattern"`
+				} `json:"watchers"`
+			} `json:"registerOptions"`
+		} `json:"registrations"`
+	}
+	if err := json.Unmarshal(msg.Params, &params); err != nil {
+		t.Fatalf("decode registration params: %v (%s)", err, msg.Params)
+	}
+	if len(params.Registrations) != 1 || len(params.Registrations[0].RegisterOptions.Watchers) != 4 {
+		t.Fatalf("watchers = %+v, want two patterns for each of two workspace folders", params)
+	}
+	got := map[string]bool{}
+	for _, w := range params.Registrations[0].RegisterOptions.Watchers {
+		got[w.GlobPattern.BaseURI+" "+w.GlobPattern.Pattern] = true
+	}
+	for _, want := range []string{
+		fileURI(repoA.root) + " **/.tropis.yaml",
+		fileURI(repoA.root) + " docs/specs/**/*.yaml",
+		fileURI(repoB.root) + " **/.tropis.yaml",
+		fileURI(repoB.root) + " custom/specs/**/*.yaml",
+	} {
+		if !got[want] {
+			t.Fatalf("missing watcher %q in %+v", want, got)
+		}
+	}
+	s.exit(0)
 }
 
 // @test(LSP-DIAG-001.S10#f8554446)

@@ -2,8 +2,6 @@
 package osfs
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 
 	"github.com/JLugagne/tropis/internal/lsp/domain"
@@ -25,12 +23,5 @@ func (f *fileSystem) IsFile(path string) bool {
 }
 
 func (f *fileSystem) Getwd() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", err
-		}
-		return "", err
-	}
-	return dir, nil
+	return os.Getwd()
 }

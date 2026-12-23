@@ -119,6 +119,19 @@ func Root(q cliuc.Queries, c cliuc.Commands, out, errw io.Writer) *cobra.Command
 // @implements(CLI-ACCESS-001#11465350, CLI-OUT-001#94bcf28d)
 func Execute(ctx context.Context, q cliuc.Queries, c cliuc.Commands, out, errw io.Writer, args []string) int {
 	root := Root(q, c, out, errw)
+	return executeRoot(ctx, root, errw, args)
+}
+
+// ExecuteWithInput runs the CLI with an explicit standard input reader.
+func ExecuteWithInput(ctx context.Context, q cliuc.Queries, c cliuc.Commands, in io.Reader, out, errw io.Writer, args []string) int {
+	root := Root(q, c, out, errw)
+	if in != nil {
+		root.SetIn(in)
+	}
+	return executeRoot(ctx, root, errw, args)
+}
+
+func executeRoot(ctx context.Context, root *cobra.Command, errw io.Writer, args []string) int {
 	root.SetArgs(args)
 	err := root.ExecuteContext(ctx)
 	if err == nil {

@@ -45,7 +45,7 @@ func (p *Parser) Parse(text string, kinds []string) []domain.TagOccurrence {
 			})
 		}
 		for _, m := range malformed {
-			target := cslice(line, m.TargetStart, m.TargetEnd)
+			target := slice(line, m.TargetStart, m.TargetEnd)
 			if target == "" {
 				target = m.Element
 			}
@@ -80,15 +80,6 @@ func clamp(v, max int) int {
 }
 
 func slice(s string, start, end int) string {
-	start = clamp(start, len(s))
-	end = clamp(end, len(s))
-	if start > end {
-		return ""
-	}
-	return s[start:end]
-}
-
-func cslice(s string, start, end int) string {
 	start = clamp(start, len(s))
 	end = clamp(end, len(s))
 	if start > end {

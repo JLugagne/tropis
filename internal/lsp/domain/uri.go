@@ -7,6 +7,15 @@ import (
 	"strings"
 )
 
+// PathToFileURI converts a local path to an absolute file:// URI.
+func PathToFileURI(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		abs = p
+	}
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Clean(abs))}).String()
+}
+
 // FileURIToPath converts a file:// document URI to a local path. It returns
 // false for a non-file URI or a URI with unsupported components.
 func FileURIToPath(raw string) (string, bool) {

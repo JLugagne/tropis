@@ -22,6 +22,9 @@ const (
 	codeInvalidRequest = -32600
 	codeMethodNotFound = -32601
 	codeInvalidParams  = -32602
+
+	maxMessageSize    = 32 << 20
+	maxHeaderLineSize = 8192
 )
 
 type server struct {
@@ -84,7 +87,10 @@ type serverRequest struct {
 	Params  any    `json:"params"`
 }
 
-var errSkipFrame = errors.New("skip frame")
+var (
+	errSkipFrame     = errors.New("skip frame")
+	errFrameTooLarge = errors.New("frame too large")
+)
 
 func (s *server) run(ctx context.Context, in io.Reader) int {
 	reader := bufio.NewReader(in)
@@ -119,22 +125,20 @@ func (s *server) run(ctx context.Context, in io.Reader) int {
 func readFrame(reader *bufio.Reader) ([]byte, error) {
 	contentLength := -1
 	for {
-		line, err := reader.ReadString('\n')
+		line, tooLong, err := readHeaderLine(reader)
 		if err != nil {
-			if len(line) == 0 {
-				return nil, err
+			return nil, err
+		}
+		if tooLong {
+			if drainErr := drainHeaders(reader); drainErr != nil {
+				return nil, drainErr
 			}
-			if !strings.HasSuffix(line, "\n") {
-				return nil, io.EOF
-			}
+			return nil, fmt.Errorf("%w: header line exceeds %d bytes", errSkipFrame, maxHeaderLineSize)
 		}
 		trimmed := strings.TrimRight(line, "\r\n")
 		if trimmed == "" {
 			if contentLength >= 0 {
 				break
-			}
-			if err != nil {
-				return nil, err
 			}
 			continue
 		}
@@ -150,13 +154,13 @@ func readFrame(reader *bufio.Reader) ([]byte, error) {
 		n, parseErr := strconv.Atoi(value)
 		if parseErr != nil || n < 0 {
 			// Drain the rest of the frame header so the next message aligns.
-			for {
-				rest, restErr := reader.ReadString('\n')
-				if strings.TrimRight(rest, "\r\n") == "" || restErr != nil {
-					break
-				}
+			if drainErr := drainHeaders(reader); drainErr != nil {
+				return nil, drainErr
 			}
 			return nil, fmt.Errorf("%w: invalid Content-Length %q", errSkipFrame, value)
+		}
+		if n > maxMessageSize {
+			return nil, fmt.Errorf("%w: Content-Length %d exceeds limit %d", errFrameTooLarge, n, maxMessageSize)
 		}
 		contentLength = n
 	}
@@ -165,6 +169,49 @@ func readFrame(reader *bufio.Reader) ([]byte, error) {
 		return nil, err
 	}
 	return body, nil
+}
+
+// readHeaderLine reads one header line with a bounded buffer. It consumes an
+// oversized line and reports tooLong so the caller can skip the frame without
+// keeping the line in memory.
+func readHeaderLine(reader *bufio.Reader) (line string, tooLong bool, err error) {
+	var b strings.Builder
+	for {
+		frag, readErr := reader.ReadSlice('\n')
+		if !tooLong {
+			if b.Len()+len(frag) > maxHeaderLineSize {
+				tooLong = true
+				b.Reset()
+			} else {
+				b.Write(frag)
+			}
+		}
+		if errors.Is(readErr, bufio.ErrBufferFull) {
+			continue
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return "", false, io.EOF
+			}
+			return "", false, readErr
+		}
+		if tooLong {
+			return "", true, nil
+		}
+		return b.String(), false, nil
+	}
+}
+
+func drainHeaders(reader *bufio.Reader) error {
+	for {
+		line, tooLong, err := readHeaderLine(reader)
+		if err != nil {
+			return err
+		}
+		if !tooLong && strings.TrimRight(line, "\r\n") == "" {
+			return nil
+		}
+	}
 }
 
 func (s *server) handleMessage(ctx context.Context, body []byte) (int, bool, error) {

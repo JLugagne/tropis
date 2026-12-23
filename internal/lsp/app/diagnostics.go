@@ -21,7 +21,7 @@ func targetID(occ domain.TagOccurrence) string {
 func buildDiagnostics(doc *openDocument, ref *domain.Referential) []domain.Diagnostic {
 	diags := make([]domain.Diagnostic, 0)
 	for _, occ := range doc.tags {
-		lineText := domain.LineText(doc.text, occ.Line)
+		lineText := doc.lineText(occ.Line)
 		rng := domain.ByteRange(occ.Line, lineText, occ.TargetSpan)
 		if occ.Malformed {
 			msg := occ.Message

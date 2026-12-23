@@ -23,7 +23,7 @@ func (a *App) Hover(ctx context.Context, params domain.HoverParams) *domain.Hove
 		if occ.Line != pos.Line {
 			continue
 		}
-		lineText := domain.LineText(doc.text, occ.Line)
+		lineText := doc.lineText(occ.Line)
 		kindRange := domain.ByteRange(occ.Line, lineText, occ.KindSpan)
 		if positionInRange(pos, kindRange) {
 			group := sameKindOccurrences(doc.tags, occ)
@@ -39,7 +39,7 @@ func (a *App) Hover(ctx context.Context, params domain.HoverParams) *domain.Hove
 		if occ.Line != pos.Line {
 			continue
 		}
-		lineText := domain.LineText(doc.text, occ.Line)
+		lineText := doc.lineText(occ.Line)
 		targetRange := domain.ByteRange(occ.Line, lineText, occ.TargetSpan)
 		if !positionInRange(pos, targetRange) {
 			continue

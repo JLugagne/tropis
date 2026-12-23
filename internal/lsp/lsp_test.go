@@ -506,6 +506,13 @@ func TestLSPInitializeCapabilities(t *testing.T) {
 	if _, ok := raw["positionEncoding"]; ok {
 		t.Fatalf("initialize result must not announce positionEncoding: %s", msg.Result)
 	}
+	caps, ok := raw["capabilities"].(map[string]any)
+	if !ok {
+		t.Fatalf("initialize result capabilities = %T, want object: %s", raw["capabilities"], msg.Result)
+	}
+	if _, ok := caps["positionEncoding"]; ok {
+		t.Fatalf("server capabilities must not announce positionEncoding: %s", msg.Result)
+	}
 	result := decodeResult[lspdom.InitializeResult](t, msg.Result)
 	if !result.Capabilities.TextDocumentSync.OpenClose || result.Capabilities.TextDocumentSync.Change != 1 || !result.Capabilities.TextDocumentSync.Save {
 		t.Fatalf("textDocumentSync = %+v, want openClose true, change 1, save true", result.Capabilities.TextDocumentSync)
@@ -607,6 +614,68 @@ func TestLSPRootResolutionFromRootURI(t *testing.T) {
 		t.Fatalf("stderr = %q, want empty", got)
 	}
 	s.exit(0)
+}
+
+// @test(LSP-SRV-001.I3#20b58584)
+func TestLSPRootResolutionPrefersDocumentURIRepo(t *testing.T) {
+	repoA := newTestRepo(t)
+	repoB := newTestRepo(t)
+	repoBPath := filepath.Join(repoB.root, "docs/specs/domains/demo/rules/DMO-EX-001.yaml")
+	data, err := os.ReadFile(repoBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(data), "title: Demo rule title", "title: Second repository title", 1)
+	updated = strings.Replace(updated, "statement: The demo rule requires a value.", "statement: The second repository rule requires a value.", 1)
+	if updated == string(data) {
+		t.Fatal("rule replacement did not change YAML")
+	}
+	if err := os.WriteFile(repoBPath, []byte(updated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hashes, err := repoB.model.Queries().Hashes(context.Background(), demoRuleID)
+	if err != nil {
+		t.Fatalf("Hashes for second repo: %v", err)
+	}
+	if hashes.Hash == repoA.ruleHash {
+		t.Fatal("second repository rule hash did not change")
+	}
+
+	s := startSession(t, repoA.module(t))
+	s.request(1, "initialize", map[string]any{
+		"workspaceFolders": []map[string]any{
+			{"uri": fileURI(repoA.root), "name": "repo-a"},
+		},
+		"rootUri":      fileURI(repoA.root),
+		"capabilities": map[string]any{},
+	})
+	msg := s.readMessage()
+	if string(msg.ID) != "1" || msg.Error != nil {
+		t.Fatalf("initialize response = %+v", msg)
+	}
+	text := "// @implements(" + demoRuleID + "#" + hashes.Hash + ")\n"
+	pub := openDocument(s, repoB.uri("src/doc_uri_priority.go"), text)
+	if len(pub.Diagnostics) != 0 {
+		t.Fatalf("document repo diagnostics = %+v, want fresh tag from second repository", pub.Diagnostics)
+	}
+	h := hover(s, 2, repoB.uri("src/doc_uri_priority.go"), 0, positionAt(t, textLine(text, 0), demoRuleID))
+	if h == nil || !strings.Contains(h.Contents.Value, "Second repository title") {
+		t.Fatalf("hover using document URI repo = %+v, want second repository title", h)
+	}
+	s.exit(0)
+}
+
+// @test(LSP-SRV-001.S4#5094c2f9)
+func TestLSPRejectsOversizedContentLength(t *testing.T) {
+	repo := newTestRepo(t)
+	s := startSession(t, repo.module(t))
+	if _, err := fmt.Fprintf(s.inW, "Content-Length: 999999999999\r\n\r\n"); err != nil {
+		t.Fatalf("write oversized header: %v", err)
+	}
+	s.waitExit(1)
+	if !strings.Contains(s.errBuf.String(), "Content-Length") {
+		t.Fatalf("stderr = %q, want Content-Length limit error", s.errBuf.String())
+	}
 }
 
 // @test(LSP-SRV-001.E1#3a3c0ae2)

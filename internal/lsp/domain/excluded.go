@@ -54,11 +54,6 @@ func matchesExcludes(rel string, excludes []string) bool {
 		if pathWithin(rel, entry) {
 			return true
 		}
-		for _, seg := range strings.Split(rel, "/") {
-			if seg == entry {
-				return true
-			}
-		}
 	}
 	return false
 }

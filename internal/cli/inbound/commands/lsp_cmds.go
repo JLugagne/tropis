@@ -1,8 +1,6 @@
 package commands
 
 import (
-	"os"
-
 	"github.com/spf13/cobra"
 
 	"github.com/JLugagne/tropis/internal/cli/domain"
@@ -16,7 +14,7 @@ func (r *runner) lspCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: run(func(cmd *cobra.Command, args []string) error {
 			code, err := r.c.Lsp(cmd.Context(), domain.LspInput{
-				In:  os.Stdin,
+				In:  cmd.InOrStdin(),
 				Out: r.out,
 				Err: r.err,
 			})

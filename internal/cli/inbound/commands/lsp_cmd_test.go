@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/cli"
@@ -19,7 +18,7 @@ func frameJSON(body string) string {
 	return fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body)
 }
 
-func newLSPCLI(t *testing.T, root string) func(out, errw *bytes.Buffer, args ...string) int {
+func newLSPCLI(t *testing.T, root string) func(in, out, errw *bytes.Buffer, args ...string) int {
 	t.Helper()
 	m, err := model.New(model.Deps{RepoRoot: root})
 	if err != nil {
@@ -51,29 +50,9 @@ func newLSPCLI(t *testing.T, root string) func(out, errw *bytes.Buffer, args ...
 	if err != nil {
 		t.Fatal(err)
 	}
-	return func(out, errw *bytes.Buffer, args ...string) int {
-		return commands.Execute(context.Background(), mod.Queries(), mod.Commands(), out, errw, args)
+	return func(in, out, errw *bytes.Buffer, args ...string) int {
+		return commands.ExecuteWithInput(context.Background(), mod.Queries(), mod.Commands(), in, out, errw, args)
 	}
-}
-
-func setStdinFromString(t *testing.T, contents string) {
-	t.Helper()
-	f, err := os.CreateTemp(t.TempDir(), "stdin-*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.WriteString(contents); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.Seek(0, 0); err != nil {
-		t.Fatal(err)
-	}
-	old := os.Stdin
-	os.Stdin = f
-	t.Cleanup(func() {
-		os.Stdin = old
-		_ = f.Close()
-	})
 }
 
 // @integration(CLI-IN-017#b03b50b4)
@@ -81,11 +60,11 @@ func TestLSPCommandRunsStdioServer(t *testing.T) {
 	root := t.TempDir()
 	run := newLSPCLI(t, root)
 
-	setStdinFromString(t, frameJSON(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}`)+
-		frameJSON(`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}`)+
+	in := bytes.NewBufferString(frameJSON(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}`) +
+		frameJSON(`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":null}`) +
 		frameJSON(`{"jsonrpc":"2.0","method":"exit"}`))
 	var out, errw bytes.Buffer
-	code := run(&out, &errw, "lsp")
+	code := run(in, &out, &errw, "lsp")
 	if code != 0 {
 		t.Fatalf("tropis lsp exit = %d, stderr=%s", code, errw.String())
 	}
@@ -97,10 +76,10 @@ func TestLSPCommandRunsStdioServer(t *testing.T) {
 		t.Fatalf("tropis lsp stderr = %q, want empty", errw.String())
 	}
 
-	setStdinFromString(t, frameJSON(`{"jsonrpc":"2.0","method":"exit"}`))
+	in = bytes.NewBufferString(frameJSON(`{"jsonrpc":"2.0","method":"exit"}`))
 	out.Reset()
 	errw.Reset()
-	code = run(&out, &errw, "lsp")
+	code = run(in, &out, &errw, "lsp")
 	if code != 1 {
 		t.Fatalf("tropis lsp exit before shutdown = %d, want 1; stderr=%s", code, errw.String())
 	}
@@ -110,7 +89,7 @@ func TestLSPCommandRunsStdioServer(t *testing.T) {
 
 	out.Reset()
 	errw.Reset()
-	code = run(&out, &errw, "lsp", "extra")
+	code = run(bytes.NewBuffer(nil), &out, &errw, "lsp", "extra")
 	if code != 2 {
 		t.Fatalf("tropis lsp extra exit = %d, want 2; stderr=%s", code, errw.String())
 	}
