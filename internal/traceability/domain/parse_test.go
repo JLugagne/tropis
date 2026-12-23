@@ -104,13 +104,17 @@ func TestParseCommentLineMalformed(t *testing.T) {
 		}
 	})
 
-	t.Run("empty parentheses", func(t *testing.T) {
+	// @test(TRC-TAG-001.S5#1fee991a)
+	t.Run("empty target", func(t *testing.T) {
 		tags, malformed := domain.ParseCommentLine(allKinds, "a.go", 5, `// @test()`)
 		if len(tags) != 0 {
-			t.Fatalf("want no tags for @test(), got %+v", tags)
+			t.Fatalf("want no valid tags, got %+v", tags)
 		}
-		if len(malformed) != 1 || malformed[0].Line != 5 {
-			t.Fatalf("want 1 malformed tag for @test(), got %+v", malformed)
+		if len(malformed) != 1 {
+			t.Fatalf("want 1 malformed tag, got %+v", malformed)
+		}
+		if malformed[0].Element != "" || malformed[0].Message != "empty tag target" || malformed[0].Line != 5 {
+			t.Fatalf("malformed = %+v", malformed[0])
 		}
 	})
 

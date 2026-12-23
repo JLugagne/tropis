@@ -114,7 +114,7 @@ func (r *runner) readyCmd() *cobra.Command {
 	return cmd
 }
 
-// @implements(CLI-IN-005#2737beb6)
+// @implements(CLI-IN-005#9ad85aa2, TRC-SARIF-001#9f05523e)
 func (r *runner) verifyCmd() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
@@ -122,7 +122,7 @@ func (r *runner) verifyCmd() *cobra.Command {
 		Short: "Check code and test tags against the referential",
 		Args:  cobra.NoArgs,
 		RunE: run(func(cmd *cobra.Command, args []string) error {
-			f, err := r.formatValue(cmd, "json", "json", "md")
+			f, err := r.formatValue(cmd, "json", "json", "md", "sarif")
 			if err != nil {
 				return err
 			}
@@ -133,12 +133,19 @@ func (r *runner) verifyCmd() *cobra.Command {
 			for _, w := range report.Warnings {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s: %s\n", w.File, w.Message)
 			}
-			if f == "md" {
+			switch f {
+			case "md":
 				if err := r.writeText(renderVerify(report)); err != nil {
 					return err
 				}
-			} else if err := r.writeJSON(verifyToDTO(report)); err != nil {
-				return err
+			case "sarif":
+				if err := r.writeJSON(sarifLogFromReport(report)); err != nil {
+					return err
+				}
+			default:
+				if err := r.writeJSON(verifyToDTO(report)); err != nil {
+					return err
+				}
 			}
 			if !report.OK {
 				return &exitErr{code: 1}
@@ -146,7 +153,7 @@ func (r *runner) verifyCmd() *cobra.Command {
 			return nil
 		}),
 	}
-	cmd.Flags().StringVar(&format, "format", "json", "output format: json or md")
+	cmd.Flags().StringVar(&format, "format", "json", "output format: json, md or sarif")
 	return cmd
 }
 

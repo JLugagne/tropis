@@ -12,9 +12,13 @@ import (
 type TropisQueries interface {
 	// Config returns the repository configuration with defaults applied.
 	Config(ctx context.Context) (domain.Config, error)
+	// ConfigAt returns the repository configuration for repoRoot.
+	ConfigAt(ctx context.Context, repoRoot string) (domain.Config, error)
 	// Load returns the parsed referential. A parse or configuration error is
 	// returned as an error.
 	Load(ctx context.Context) (*domain.Referential, error)
+	// LoadAt returns the parsed referential rooted at repoRoot.
+	LoadAt(ctx context.Context, repoRoot string) (*domain.Referential, error)
 	// Check validates the referential structure and returns every finding.
 	Check(ctx context.Context) (*domain.CheckReport, error)
 	// CheckOverride validates the referential as if path had content. It

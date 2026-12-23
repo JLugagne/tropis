@@ -2,6 +2,7 @@
 package app
 
 import (
+	"github.com/JLugagne/tropis/internal/cli/domain/lspport"
 	"github.com/JLugagne/tropis/internal/cli/domain/modelport"
 	"github.com/JLugagne/tropis/internal/cli/domain/reportport"
 	"github.com/JLugagne/tropis/internal/cli/domain/scaffoldfs"
@@ -21,6 +22,7 @@ type Deps struct {
 	Review   reportport.Review
 	Trace    traceport.Trace
 	Server   serverport.Server
+	LSP      lspport.Server
 	FS       scaffoldfs.FileSystem
 	RepoRoot string
 	Assets   Assets
@@ -32,6 +34,7 @@ type App struct {
 	review   reportport.Review
 	trace    traceport.Trace
 	server   serverport.Server
+	lsp      lspport.Server
 	fs       scaffoldfs.FileSystem
 	repoRoot string
 	assets   Assets
@@ -44,6 +47,7 @@ func New(deps Deps) *App {
 		review:   deps.Review,
 		trace:    deps.Trace,
 		server:   deps.Server,
+		lsp:      deps.LSP,
 		fs:       deps.FS,
 		repoRoot: deps.RepoRoot,
 		assets:   deps.Assets,

@@ -1,19 +1,28 @@
 id: INB-0019
-kind: change_request
+kind: question
 target:
-  - WEB-API-001
-status: resolved
-blocking: false
+  - CLI-OUT-001
+  - CLI-CHK-001
+  - TRC-REPORT-001
+status: answered
+blocking: true
 opened_by: agent
 assigned_to: human
-title: Reopen WEB-API-001 for review
+title: Which commands accept --format sarif and what is the SARIF mapping?
+evidence:
+  - CLI-OUT-001.I2 accepts only compact JSON and Markdown.
+  - CLI-CHK-001.I3 accepts only compact JSON and Markdown.
+  - TRC-REPORT-001.I3 accepts only compact JSON and Markdown.
 thread:
   - by: agent
-    at: "2026-12-22T19:49:58Z"
-    text: The current semantic hash differs from the recorded hash.
+    at: "2026-12-22T22:16:39Z"
+    text: No rule defines a SARIF output format for the tropis CLI. Confirm the commands that accept --format sarif. Confirm the SARIF version and how each finding maps to a rule, level, location and message.
   - by: human
-    at: "2026-12-22T20:28:46Z"
-    text: Rule validated.
-resolution:
-  action: rule_updated
-  ref: WEB-API-001
+    at: "2026-12-22T22:21:10Z"
+    text: I would like it to be added to verify
+  - by: agent
+    at: "2026-12-22T22:21:41Z"
+    text: The answer selects verify only. Does verify accept --format sarif? Confirm SARIF 2.1.0. Confirm the SARIF rule ID, level and location for each STALE, MISSING, UNKNOWN, malformed and orphan finding.
+  - by: agent
+    at: "2026-12-22T22:23:31Z"
+    text: Added draft rule TRC-SARIF-001 for SARIF 2.1.0 output on verify. Updated CLI-IN-005 with the sarif format and the new rule. TRC-REPORT-001 stays unchanged. A human must review and resolve INB-0019 and validate TRC-SARIF-001.

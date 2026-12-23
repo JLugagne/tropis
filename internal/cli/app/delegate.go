@@ -127,3 +127,10 @@ func (a *App) CommentResolve(ctx context.Context, id string, in domain.CommentRe
 func (a *App) Serve(ctx context.Context, in domain.ServeInput) error {
 	return a.server.Serve(ctx, in)
 }
+
+func (a *App) Lsp(ctx context.Context, in domain.LspInput) (int, error) {
+	if a.lsp == nil {
+		return 0, domain.Wrap(domain.ErrUsage, "LSP_UNAVAILABLE", "the language server is not configured")
+	}
+	return a.lsp.Serve(ctx, in)
+}

@@ -1,0 +1,73 @@
+id: TRC-SARIF-001
+domain: traceability
+title: The verify command writes a SARIF 2.1.0 log with --format sarif
+status: validated
+rev: 2
+validated_hash: 9f05523e
+glossary_hash: 23c7fcb4
+statement: The verify command accepts `--format sarif`. With this format, it writes one SARIF 2.1.0 JSON log to standard output. The log contains one run for the tropis tool. Each verification finding becomes one result. verify keeps the exit codes of TRC-REPORT-001.
+terms:
+  - SARIF
+  - Verification report
+  - Coverage
+  - Stale tag
+  - Orphan tag
+  - Verification tag
+  - Verification unit
+  - Tag kind
+invariants:
+  - id: TRC-SARIF-001.I1
+    text: The verify command accepts the format values `json`, `md` and `sarif`. The value `json` is the default.
+  - id: TRC-SARIF-001.I2
+    text: The SARIF output has `$schema` set to `https://json.schemastore.org/sarif-2.1.0.json`. The output has `version` set to `2.1.0` and one `runs` element.
+  - id: TRC-SARIF-001.I3
+    text: The run tool driver has the name `tropis`. The run rules list has one descriptor for each rule ID in the results.
+  - id: TRC-SARIF-001.I4
+    text: Each result gives one rule ID. A STALE row uses `TROPIS-STALE`. A MISSING row uses `TROPIS-MISSING`. An UNKNOWN row uses `TROPIS-UNKNOWN`. A malformed issue uses `TROPIS-MALFORMED`. An orphan issue uses `TROPIS-ORPHAN`. A deprecated issue uses `TROPIS-DEPRECATED`.
+  - id: TRC-SARIF-001.I5
+    text: Each result gives `level` set to `error` and a non-empty `message`. The message includes the finding kind and the target identifier. A STALE result message also gives the old hash and the current hash.
+  - id: TRC-SARIF-001.I6
+    text: A result for a coverage row gives one physical location for each row location. Each physical location gives the repository-relative file URI and the one-based line. A row with no location has no `locations` property.
+  - id: TRC-SARIF-001.I7
+    text: A result for an issue gives one physical location with the issue file and the issue line.
+  - id: TRC-SARIF-001.I8
+    text: The log contains one result for each non-OK coverage row and one result for each issue. The log contains no result for an OK row.
+  - id: TRC-SARIF-001.I9
+    text: The command writes no diagnostic text on standard output. A STALE, MISSING, UNKNOWN, malformed, orphan or deprecated result keeps the exit code 1 of TRC-REPORT-001.
+scenarios:
+  - id: TRC-SARIF-001.S1
+    given: A validated rule has an implementation tag with a stale hash.
+    when: tropis verify runs with --format sarif.
+    then: The log has one TROPIS-STALE result at the tag file and line. The message gives the old hash and the current hash. The exit code is 1.
+  - id: TRC-SARIF-001.S2
+    given: A validated rule has scenario S1 and no test tag for scenario S1.
+    when: tropis verify runs with --format sarif.
+    then: The log has one TROPIS-MISSING result. The message names the document, scenario S1 and the missing kind. The result has no locations property. The exit code is 1.
+  - id: TRC-SARIF-001.S3
+    given: A comment line contains a verification tag with a malformed target.
+    when: tropis verify runs with --format sarif.
+    then: The log has one TROPIS-MALFORMED result at the comment file and line. The exit code is 1.
+  - id: TRC-SARIF-001.S4
+    given: Each validated rule and required ingress point has fresh tags that satisfy its requirements.
+    when: tropis verify runs with --format sarif.
+    then: The log is a valid SARIF 2.1.0 document with an empty results list. The exit code is 0.
+  - id: TRC-SARIF-001.S5
+    given: A comment line contains a tag for a document identifier that is not in the referential.
+    when: tropis verify runs with --format sarif.
+    then: The log has one TROPIS-ORPHAN result at the comment file and line. The exit code is 1.
+errors:
+  - id: TRC-SARIF-001.E1
+    when: A user gives verify an unsupported --format value.
+    response: Exit code 2 with the accepted format values on standard error and no output on standard output.
+  - id: TRC-SARIF-001.E2
+    when: The verification report has at least one finding with --format sarif.
+    response: The command writes the complete SARIF log on standard output and exits 1.
+links:
+  - type: refines
+    target: TRC-REPORT-001
+  - type: relates_to
+    target: CLI-OUT-001
+  - type: relates_to
+    target: TRC-STALE-001
+  - type: relates_to
+    target: TRC-ORPHAN-001

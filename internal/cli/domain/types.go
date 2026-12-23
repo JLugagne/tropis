@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"io"
+	"time"
+)
 
 // Config is the repository configuration subset the CLI needs.
 type Config struct {
@@ -426,4 +429,11 @@ type ServeInput struct {
 	Token   string
 	NoToken bool
 	OnReady func(url, token string)
+}
+
+// LspInput carries the standard streams of the tropis lsp command.
+type LspInput struct {
+	In  io.Reader
+	Out io.Writer
+	Err io.Writer
 }

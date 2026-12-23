@@ -34,14 +34,18 @@ type Module struct {
 // New builds the model context.
 func New(d Deps) (*Module, error) {
 	repo := d.Repo
+	var repoFactory func(string) tropisrepo.Repository
 	if repo == nil {
 		root := d.RepoRoot
 		if root == "" {
 			root = "."
 		}
 		repo = yamlrepo.New(root)
+		repoFactory = func(root string) tropisrepo.Repository {
+			return yamlrepo.New(root)
+		}
 	}
-	a := app.New(app.Deps{Repo: repo, Now: d.Now})
+	a := app.New(app.Deps{Repo: repo, RepoFactory: repoFactory, Now: d.Now})
 	return &Module{queries: a, commands: a}, nil
 }
 

@@ -4,4 +4,4 @@ title: Command line interface
 description: >-
   The tropis command and its subcommands. It covers the init command, output rules,
   exit codes, agent skill distribution and safe writes.
-depends_on: [model, traceability, review, web]
+depends_on: [model, traceability, review, web, lsp]
