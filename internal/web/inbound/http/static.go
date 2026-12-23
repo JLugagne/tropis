@@ -7,7 +7,7 @@ import (
 	"github.com/JLugagne/tropis/internal/pkg/httpjson"
 )
 
-// @implements(WEB-IN-001#1db05e70)
+// @implements(WEB-IN-001#32a4cd2b)
 func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	data, err := fs.ReadFile(s.assets, "index.html")
 	if err != nil {

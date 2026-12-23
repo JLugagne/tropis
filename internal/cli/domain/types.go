@@ -211,10 +211,16 @@ type VerifyIssue struct {
 	Message     string
 }
 
+type VerifyWarning struct {
+	File    string
+	Message string
+}
+
 type VerifyReport struct {
 	OK              bool
 	Documents       []VerifyDocument
 	Issues          []VerifyIssue
+	Warnings        []VerifyWarning
 	StaleCount      int
 	MissingCount    int
 	UnknownCount    int

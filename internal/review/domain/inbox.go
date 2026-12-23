@@ -6,7 +6,10 @@ import (
 	"time"
 )
 
-var inboxIDRe = regexp.MustCompile(`^INB-[0-9]{4}$`)
+var (
+	inboxIDRe  = regexp.MustCompile(`^INB-[0-9]{4}$`)
+	optionIDRe = regexp.MustCompile(`^[A-Z][A-Z0-9_-]*$`)
+)
 
 // ThreadEntry is one append-only entry in an inbox thread.
 type ThreadEntry struct {
@@ -79,10 +82,15 @@ func NewInboxItem(d InboxData, text string, now time.Time) (*InboxItem, error) {
 	if len(d.Targets) == 0 {
 		return nil, ErrMissingTarget
 	}
+	seenTargets := make(map[string]bool, len(d.Targets))
 	for _, target := range d.Targets {
 		if target == "" {
 			return nil, ErrEmptyTarget
 		}
+		if seenTargets[target] {
+			return nil, Wrap(ErrValidation, "DUPLICATE_TARGET", "duplicate inbox target "+target)
+		}
+		seenTargets[target] = true
 	}
 	if strings.TrimSpace(d.Title) == "" {
 		return nil, ErrMissingTitle
@@ -101,10 +109,12 @@ func NewInboxItem(d InboxData, text string, now time.Time) (*InboxItem, error) {
 		}
 	}
 	if len(d.Options) > 0 {
+		seenOpt := make(map[string]bool, len(d.Options))
 		for _, option := range d.Options {
-			if option.ID == "" || option.Text == "" {
+			if option.ID == "" || option.Text == "" || !optionIDRe.MatchString(option.ID) || seenOpt[option.ID] {
 				return nil, ErrInvalidOption
 			}
+			seenOpt[option.ID] = true
 		}
 	}
 	it := &InboxItem{
@@ -218,12 +228,15 @@ func (i *InboxItem) IsSubstantive() bool {
 	switch i.kind {
 	case InboxKindQuestion, InboxKindContradiction, InboxKindMissingRule:
 		return true
+	case InboxKindChangeRequest:
+		return i.assignedTo == AuthorHuman
 	default:
 		return false
 	}
 }
 
-// Reply appends a thread entry and moves an open item to answered.
+// Reply appends a thread entry and moves an open item to answered when the
+// responder is authorized to answer it.
 func (i *InboxItem) Reply(by string, at time.Time, text string, decision *string) error {
 	if !ValidAuthor(by) {
 		return ErrInvalidAuthor
@@ -234,11 +247,14 @@ func (i *InboxItem) Reply(by string, at time.Time, text string, decision *string
 	if text == "" {
 		return ErrEmptyText
 	}
+	if by == AuthorAgent && decision != nil && *decision != "" && i.IsSubstantive() {
+		return Wrap(ErrForbidden, "AGENT_DECISION_FORBIDDEN", "only a human can record a decision on substantive or blocking inbox items")
+	}
 	i.thread = append(i.thread, ThreadEntry{By: by, At: at.UTC(), Text: text})
 	if decision != nil && *decision != "" {
 		i.decision = cloneString(decision)
 	}
-	if i.status == InboxStatusOpen {
+	if i.status == InboxStatusOpen && (by != AuthorAgent || i.assignedTo != AuthorHuman) {
 		i.status = InboxStatusAnswered
 	}
 	return nil
@@ -267,9 +283,15 @@ func (i *InboxItem) Resolve(action, ref, by string, at time.Time, text string, d
 	if decision != nil && *decision != "" {
 		i.decision = cloneString(decision)
 	}
-	if text != "" {
-		i.thread = append(i.thread, ThreadEntry{By: by, At: at.UTC(), Text: text})
+	entryText := text
+	if strings.TrimSpace(entryText) == "" {
+		if ref != "" {
+			entryText = "Resolved (" + action + ": " + ref + ")."
+		} else {
+			entryText = "Resolved (" + action + ")."
+		}
 	}
+	i.thread = append(i.thread, ThreadEntry{By: by, At: at.UTC(), Text: entryText})
 	i.resolution = &Resolution{Action: action, Ref: ref}
 	i.status = InboxStatusResolved
 	return nil
@@ -282,6 +304,9 @@ func (i *InboxItem) Wontfix(by string, at time.Time, reason string) error {
 	}
 	if i.IsClosed() {
 		return ErrClosedItem
+	}
+	if by == AuthorAgent && i.IsSubstantive() {
+		return Wrap(ErrForbidden, "AGENT_WONTFIX_FORBIDDEN", "only a human can close substantive or blocking inbox items as wontfix")
 	}
 	if strings.TrimSpace(reason) == "" {
 		return ErrReasonRequired

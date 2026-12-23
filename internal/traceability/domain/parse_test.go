@@ -117,6 +117,13 @@ func TestParseCommentLineMalformed(t *testing.T) {
 			t.Fatalf("malformed = %+v", malformed[0])
 		}
 	})
+
+	t.Run("email or identifier before at-sign is ignored", func(t *testing.T) {
+		tags, malformed := domain.ParseCommentLine(allKinds, "a.go", 6, `// contact user@test(MDL-ID-001.S1)`)
+		if len(tags) != 0 || len(malformed) != 0 {
+			t.Fatalf("embedded @test must be ignored, got tags=%+v malformed=%+v", tags, malformed)
+		}
+	})
 }
 
 func TestParseCommentLineNoHash(t *testing.T) {

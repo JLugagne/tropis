@@ -21,8 +21,9 @@ func defaultHuman(value string) string {
 // ValidateRule validates a rule and returns its updated detail.
 func (a *App) ValidateRule(ctx context.Context, id string) (*domain.RuleDetail, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if _, err := a.review.ValidateRule(ctx, id); err != nil {
+	_, err := a.review.ValidateRule(ctx, id)
+	a.mu.Unlock()
+	if err != nil {
 		return nil, err
 	}
 	return a.GetRule(ctx, id)
@@ -31,8 +32,9 @@ func (a *App) ValidateRule(ctx context.Context, id string) (*domain.RuleDetail, 
 // RejectRule rejects a rule with a reason and returns its updated detail.
 func (a *App) RejectRule(ctx context.Context, id, reason string) (*domain.RuleDetail, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if _, err := a.review.RejectRule(ctx, id, reason); err != nil {
+	_, err := a.review.RejectRule(ctx, id, reason)
+	a.mu.Unlock()
+	if err != nil {
 		return nil, err
 	}
 	return a.GetRule(ctx, id)
@@ -41,8 +43,8 @@ func (a *App) RejectRule(ctx context.Context, id, reason string) (*domain.RuleDe
 // CreateDecision creates a proposed decision record and returns its detail.
 func (a *App) CreateDecision(ctx context.Context, kind, title string) (*domain.Decision, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	d, err := a.review.CreateDecision(ctx, kind, title)
+	a.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -52,8 +54,8 @@ func (a *App) CreateDecision(ctx context.Context, kind, title string) (*domain.D
 // AcceptDecision accepts a decision record and returns its updated detail.
 func (a *App) AcceptDecision(ctx context.Context, id string) (*domain.Decision, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	d, err := a.review.AcceptDecision(ctx, id)
+	a.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
@@ -63,8 +65,8 @@ func (a *App) AcceptDecision(ctx context.Context, id string) (*domain.Decision, 
 // RejectDecision rejects a decision record and returns its updated detail.
 func (a *App) RejectDecision(ctx context.Context, id, reason string) (*domain.Decision, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	d, err := a.review.RejectDecision(ctx, id, reason)
+	a.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}

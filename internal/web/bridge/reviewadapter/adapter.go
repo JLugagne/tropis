@@ -253,6 +253,13 @@ func (a *Adapter) ResolveComment(ctx context.Context, id string, in domain.Resol
 	return &out, nil
 }
 
+// Sync reopens stale validated rules and accepted decisions after a glossary or
+// external edit.
+func (a *Adapter) Sync(ctx context.Context) error {
+	_, err := a.commands.Sync(ctx)
+	return translateError(err)
+}
+
 func convertRuleReview(in *reviewdomain.RuleReview) *domain.RuleReview {
 	if in == nil {
 		return nil

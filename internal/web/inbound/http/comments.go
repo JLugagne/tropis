@@ -27,7 +27,7 @@ func (s *server) handleListComments(w http.ResponseWriter, r *http.Request) {
 	httpjson.Respond(w, r, http.StatusOK, out)
 }
 
-// @implements(WEB-IN-006#99f157ae)
+// @implements(WEB-IN-006#86678836)
 func (s *server) handleAddComment(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeBody[v1.CommentCreateRequest](w, r)
 	if !ok {
@@ -78,7 +78,7 @@ func (s *server) handleResolveComment(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req, ok := decodeBody[v1.CommentResolveRequest](w, r)
+	req, ok := decodeOptional[v1.CommentResolveRequest](w, r)
 	if !ok {
 		return
 	}

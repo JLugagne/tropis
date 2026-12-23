@@ -187,10 +187,10 @@ func writeUnit(b *strings.Builder, unit *domain.Unit) {
 }
 
 func freshness(tagHash, currentHash string) string {
-	switch {
-	case tagHash == "":
+	switch tagHash {
+	case "":
 		return "Freshness: unpinned\n"
-	case tagHash == currentHash:
+	case currentHash:
 		return "Freshness: fresh\n"
 	default:
 		return fmt.Sprintf("Freshness: stale (tag hash `%s`, current hash `%s`)\n", tagHash, currentHash)

@@ -344,3 +344,24 @@ func TestReadyClearsAfterBlockingInboxIsResolved(t *testing.T) {
 		t.Fatalf("resolved blocking item must no longer block readiness: %+v", after)
 	}
 }
+
+func TestReadyRuleScopeIgnoresNonRuleDependsOnTargets(t *testing.T) {
+	ref := &domain.Referential{
+		Rules: []*domain.RuleState{
+			rule("REV-A-001", domain.RuleStatusValidated, "sa", "ga", "sa", "ga", "ADR-0001", "REV-IN-001"),
+		},
+		Decisions: []*domain.Decision{
+			decision("ADR-0001", domain.DecisionStatusAccepted, "h1", "h1", ""),
+		},
+		Ingresses: []string{"REV-IN-001"},
+	}
+	h := newHarness(t, ref)
+
+	rep, err := h.app.Ready(context.Background(), "REV-A-001")
+	if err != nil {
+		t.Fatalf("ready with non-rule depends_on: %v", err)
+	}
+	if !rep.Ready || len(rep.Reasons) != 0 {
+		t.Fatalf("expected ready=true when depends_on references valid ADR/ingress, got %+v", rep)
+	}
+}

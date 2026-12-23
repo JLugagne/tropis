@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/JLugagne/tropis/internal/cli/domain"
@@ -127,6 +129,9 @@ func (r *runner) verifyCmd() *cobra.Command {
 			report, err := r.q.Verify(cmd.Context())
 			if err != nil {
 				return err
+			}
+			for _, w := range report.Warnings {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s: %s\n", w.File, w.Message)
 			}
 			switch f {
 			case "md":

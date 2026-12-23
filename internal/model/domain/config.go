@@ -56,7 +56,7 @@ func (c Config) ApplyDefaults() Config {
 	if c.Defaults.VerifyMode == "" {
 		c.Defaults.VerifyMode = def.Defaults.VerifyMode
 	}
-	if len(c.Scan.Exclude) == 0 {
+	if c.Scan.Exclude == nil {
 		c.Scan.Exclude = def.Scan.Exclude
 	}
 	return c
@@ -114,7 +114,11 @@ func (c Config) ResolveVerify(explicit []string) VerifyPlan {
 // optional fields receive the documented defaults. It is lenient about unknown
 // fields; JSON Schema validation reports them.
 func ParseConfigValue(v any) (Config, error) {
-	cfg := Config{}
+	cfg := Config{
+		Defaults: Defaults{
+			RuleImplementation: true,
+		},
+	}
 	m, ok := v.(map[string]any)
 	if !ok {
 		return cfg, Wrap(ErrValidation, "INVALID_CONFIG", "configuration must be an object")

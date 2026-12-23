@@ -3,6 +3,6 @@ id: WEB-IN-003
 kind: http
 operation: POST /api/rules/{id}/validate, POST /api/rules/{id}/reject
 actor: human in browser
-rules: [WEB-API-001, WEB-RULE-001, WEB-SEC-001, MDL-VAL-001, REV-CMT-002]
-authorization: [WEB-SEC-001]
-errors: [WEB-API-001.E2, WEB-RULE-001.E2, REV-CMT-002.E1, WEB-SEC-001.E2, WEB-SEC-001.E3, WEB-SEC-001.E4]
+rules: [WEB-API-001, WEB-RULE-001, WEB-SEC-002, WEB-SEC-003, WEB-SEC-004, MDL-VAL-001, REV-CMT-002]
+authorization: [WEB-SEC-002, WEB-SEC-003]
+errors: [WEB-API-001.E2, WEB-RULE-001.E2, REV-CMT-002.E1, WEB-SEC-002.E1, WEB-SEC-003.E1, WEB-SEC-004.E1]

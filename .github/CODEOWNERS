@@ -1,4 +1,6 @@
 # Human code owners for specification validation and CI guard files (REV-VAL-001).
+.tropis.yaml @JLugagne
 docs/specs/ @JLugagne
 .github/ @JLugagne
 .claude/settings.json @JLugagne
+cmd/ci-guard/ @JLugagne

@@ -1,0 +1,52 @@
+id: WEB-SEC-002
+domain: web
+title: Web requests verify Host, Origin, JSON content type and security headers
+status: validated
+rev: 2
+validated_hash: 41a69bf6
+glossary_hash: bd5c49a0
+statement: The local server checks the Host header on each request. It checks the Origin header and JSON content type on API mutations. It sets defensive HTTP security headers on each response.
+terms:
+  - Local server
+  - Mutation
+invariants:
+  - id: WEB-SEC-002.I1
+    text: The server checks the Host header on each request. Loopback binds accept only loopback hosts. Explicit non-loopback binds accept only the configured host. Wildcard binds accept valid remote hosts.
+  - id: WEB-SEC-002.I2
+    text: 'The server checks the Origin header on each mutation that has one. It rejects `Origin: null`, non-HTTP schemes, userinfo, paths or cross-origin hosts with HTTP 403.'
+  - id: WEB-SEC-002.I3
+    text: 'Each JSON API mutation requires `Content-Type: application/json`. A non-JSON mutation fails with HTTP 415 and makes no file change.'
+  - id: WEB-SEC-002.I4
+    text: 'Each HTTP response sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and a `Content-Security-Policy` with `script-src ''self''`.'
+scenarios:
+  - id: WEB-SEC-002.S1
+    given: A human runs tropis serve with no address.
+    when: The server starts.
+    then: It binds to 127.0.0.1:8080 and is not reachable from remote interfaces.
+  - id: WEB-SEC-002.S2
+    given: An active local server.
+    when: A page at http://evil.example sends a mutation with Origin http://evil.example and Host 127.0.0.1:8080.
+    then: The server returns HTTP 403 and makes no file change.
+  - id: WEB-SEC-002.S3
+    given: An active local server.
+    when: A local client sends a mutation with Host 127.0.0.1:8080 and no Origin header.
+    then: The server accepts the request when the other checks pass.
+  - id: WEB-SEC-002.S4
+    given: An active local server.
+    when: A request has Host evil.example:8080.
+    then: The server returns HTTP 403 and returns no file content.
+  - id: WEB-SEC-002.S5
+    given: An active local server.
+    when: 'A client sends a mutation with `Origin: null` or `Content-Type: text/plain`.'
+    then: The server rejects the request with HTTP 403 or 415 and makes no file change.
+errors:
+  - id: WEB-SEC-002.E1
+    when: A request has a disallowed Host, a cross-origin or invalid Origin, or a non-JSON Content-Type on a mutation.
+    response: HTTP 403 or 415 with a JSON error object. The server makes no file change.
+links:
+  - type: relates_to
+    target: WEB-SEC-001
+  - type: relates_to
+    target: WEB-SEC-003
+  - type: relates_to
+    target: WEB-SRV-001

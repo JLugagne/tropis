@@ -227,3 +227,81 @@ consequences: Same consequences.
 		t.Fatalf("unexpected decision review diff: %+v", dec.ReviewDiff)
 	}
 }
+
+func TestGetRuleReviewDiffSkipsStaleValidatedCommit(t *testing.T) {
+	ctx := context.Background()
+	staleCommitYAML := `id: CLI-RDY-001
+domain: cli
+title: Ready command
+status: validated
+rev: 2
+validated_hash: freshhash
+statement: Unsynced manual edit while still marked validated.
+`
+	freshCommitYAML := `id: CLI-RDY-001
+domain: cli
+title: Ready command
+status: validated
+rev: 2
+validated_hash: freshhash
+statement: Original genuinely validated statement.
+`
+	currentDraftYAML := `id: CLI-RDY-001
+domain: cli
+title: Ready command
+status: draft
+rev: 2
+statement: New draft statement.
+`
+	model := &modelporttest.MockModel{
+		SnapshotFn: func(ctx context.Context) (*domain.Snapshot, error) {
+			return &domain.Snapshot{
+				Config: domain.Config{Root: "docs/specs"},
+				Rules: []domain.RuleView{{
+					ID:           "CLI-RDY-001",
+					Domain:       "cli",
+					Title:        "Ready command",
+					Status:       "draft",
+					Rev:          2,
+					SemanticHash: "newhash0",
+					Statement:    "New draft statement.",
+				}},
+			}, nil
+		},
+		HashesOverrideFn: func(ctx context.Context, path string, content []byte) (*domain.HashView, error) {
+			if strings.Contains(string(content), "Unsynced manual edit") {
+				return &domain.HashView{ID: "CLI-RDY-001", Kind: "rule", Hash: "stale999"}, nil
+			}
+			return &domain.HashView{ID: "CLI-RDY-001", Kind: "rule", Hash: "freshhash"}, nil
+		},
+	}
+	review := &reviewporttest.MockReview{
+		ListCommentsFn: func(ctx context.Context, filter domain.CommentFilter) ([]domain.Comment, error) { return nil, nil },
+		ListInboxFn:    func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) { return nil, nil },
+	}
+	trace := &traceporttest.MockVerify{
+		VerifyFn: func(ctx context.Context) (*domain.VerificationReport, error) {
+			return &domain.VerificationReport{}, nil
+		},
+	}
+	files := &filestoretest.MockFileStore{
+		ReadHistoryFn: func(ctx context.Context, relPath string, limit int) ([]domain.FileRevision, error) {
+			return []domain.FileRevision{
+				{Commit: "stale111", At: "2026-12-22T14:00:00Z", Content: staleCommitYAML},
+				{Commit: "fresh222", At: "2026-12-22T12:00:00Z", Content: freshCommitYAML},
+			}, nil
+		},
+		ReadFn: func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error) {
+			return &domain.FileContent{Path: relPath, Content: currentDraftYAML, ETag: "e1", Editable: true}, nil
+		},
+	}
+
+	a := newApp(model, review, trace, files)
+	detail, err := a.GetRule(ctx, "CLI-RDY-001")
+	if err != nil {
+		t.Fatalf("GetRule: %v", err)
+	}
+	if detail.ReviewDiff == nil || detail.ReviewDiff.BaseCommit != "fresh222" {
+		t.Fatalf("expected baseline commit fresh222 (skipping stale validated commit), got %+v", detail.ReviewDiff)
+	}
+}

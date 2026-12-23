@@ -600,6 +600,7 @@ func TestUIRuleReviewDiffAndChangesOnlyToggle(t *testing.T) {
 				title: 'Ready command',
 				status: 'draft',
 				rev: 2,
+				validated_hash: '0c6e476c',
 				fresh: false,
 				semantic_hash: '5aefcf9a',
 				statement: 'The ready command runs check first and reports readiness.',
@@ -653,7 +654,7 @@ func TestUIRuleReviewDiffAndChangesOnlyToggle(t *testing.T) {
 		assert(banner.textContent.includes('2a31fc6') && banner.textContent.includes('#0c6e476c'), 'banner displays baseline commit and hash');
 
 		const appText = document.getElementById('app').textContent;
-		assert(appText.includes('draft \u00b7 reopened'), 'reopened draft badge shown for rev > 1');
+		assert(appText.includes('draft \u00b7 reopened'), 'reopened draft badge shown for draft with prior validated_hash');
 		assert(appText.includes('MODIFIED') && appText.includes('NEW'), 'unit diff badges rendered');
 		assert(document.querySelector('ins.diff-ins'), 'inline diff insertion markup rendered');
 		assert(document.querySelector('del.diff-del'), 'inline diff deletion markup rendered');

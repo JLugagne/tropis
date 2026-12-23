@@ -3,6 +3,6 @@ id: WEB-IN-005
 kind: http
 operation: POST /api/decisions, POST /api/decisions/{id}/accept, POST /api/decisions/{id}/reject
 actor: human in browser
-rules: [WEB-API-001, WEB-ADR-001, WEB-SEC-001, REV-ADR-001, REV-ADR-002]
-authorization: [WEB-SEC-001]
-errors: [WEB-ADR-001.E1, WEB-ADR-001.E2, REV-ADR-002.E1, WEB-SEC-001.E3, WEB-SEC-001.E4]
+rules: [WEB-API-001, WEB-ADR-001, WEB-SEC-002, WEB-SEC-003, WEB-SEC-004, REV-ADR-001, REV-ADR-002]
+authorization: [WEB-SEC-002, WEB-SEC-003]
+errors: [WEB-ADR-001.E1, WEB-ADR-001.E2, REV-ADR-002.E1, WEB-SEC-002.E1, WEB-SEC-003.E1]

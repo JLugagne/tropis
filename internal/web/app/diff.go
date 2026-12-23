@@ -14,6 +14,7 @@ type ruleDiffDoc struct {
 	Status        string `yaml:"status"`
 	Rev           int    `yaml:"rev"`
 	ValidatedHash string `yaml:"validated_hash"`
+	Traceable     *bool  `yaml:"traceable"`
 	Title         string `yaml:"title"`
 	Statement     string `yaml:"statement"`
 	Interaction   string `yaml:"interaction"`
@@ -23,15 +24,17 @@ type ruleDiffDoc struct {
 		Text string `yaml:"text"`
 	} `yaml:"invariants"`
 	Scenarios []struct {
-		ID    string `yaml:"id"`
-		Given string `yaml:"given"`
-		When  string `yaml:"when"`
-		Then  string `yaml:"then"`
+		ID     string   `yaml:"id"`
+		Given  string   `yaml:"given"`
+		When   string   `yaml:"when"`
+		Then   string   `yaml:"then"`
+		Verify []string `yaml:"verify"`
 	} `yaml:"scenarios"`
 	Errors []struct {
-		ID       string `yaml:"id"`
-		When     string `yaml:"when"`
-		Response string `yaml:"response"`
+		ID       string   `yaml:"id"`
+		When     string   `yaml:"when"`
+		Response string   `yaml:"response"`
+		Verify   []string `yaml:"verify"`
 	} `yaml:"errors"`
 	Links []struct {
 		Type   string `yaml:"type"`
@@ -47,7 +50,12 @@ type decisionDiffDoc struct {
 	Context       string `yaml:"context"`
 	Decision      string `yaml:"decision"`
 	Consequences  string `yaml:"consequences"`
-	Links         []struct {
+	Supersedes    string `yaml:"supersedes"`
+	Alternatives  []struct {
+		Option string `yaml:"option"`
+		Reason string `yaml:"reason"`
+	} `yaml:"alternatives"`
+	Links []struct {
 		Type   string `yaml:"type"`
 		Target string `yaml:"target"`
 	} `yaml:"links"`
@@ -76,6 +84,9 @@ func (a *App) computeRuleReviewDiff(ctx context.Context, cfg domain.Config, r do
 			continue
 		}
 		if parsed.Status == "validated" && parsed.ValidatedHash != "" {
+			if a.isStaleRevision(ctx, relPath, revs[i].Content, parsed.ValidatedHash) {
+				continue
+			}
 			baseRev = &revs[i]
 			baseDoc = parsed
 			break
@@ -105,6 +116,22 @@ func (a *App) computeRuleReviewDiff(ctx context.Context, cfg domain.Config, r do
 	diffTextField(diff.Fields, "title", baseDoc.Title, r.Title)
 	diffTextField(diff.Fields, "statement", baseDoc.Statement, r.Statement)
 	diffTextField(diff.Fields, "interaction", baseDoc.Interaction, r.Interaction)
+	if curRaw != "" {
+		var curDoc ruleDiffDoc
+		if err := yamlutil.Unmarshal([]byte(curRaw), &curDoc); err == nil {
+			baseTr := true
+			if baseDoc.Traceable != nil {
+				baseTr = *baseDoc.Traceable
+			}
+			curTr := true
+			if curDoc.Traceable != nil {
+				curTr = *curDoc.Traceable
+			}
+			if baseTr != curTr {
+				diffTextField(diff.Fields, "traceable", fmt.Sprintf("%t", baseTr), fmt.Sprintf("%t", curTr))
+			}
+		}
+	}
 
 	// Invariants
 	baseInv := make(map[string]string, len(baseDoc.Invariants))
@@ -134,10 +161,13 @@ func (a *App) computeRuleReviewDiff(ctx context.Context, cfg domain.Config, r do
 	}
 
 	// Scenarios
-	type scen struct{ given, when, then string }
+	type scen struct {
+		given, when, then string
+		verify            string
+	}
 	baseScen := make(map[string]scen, len(baseDoc.Scenarios))
 	for _, sc := range baseDoc.Scenarios {
-		baseScen[sc.ID] = scen{sc.Given, sc.When, sc.Then}
+		baseScen[sc.ID] = scen{sc.Given, sc.When, sc.Then, strings.Join(sc.Verify, ",")}
 	}
 	curScen := make(map[string]bool, len(r.Scenarios))
 	for _, sc := range r.Scenarios {
@@ -148,7 +178,7 @@ func (a *App) computeRuleReviewDiff(ctx context.Context, cfg domain.Config, r do
 				ID: sc.ID, Kind: "scenario", Status: "added",
 				AfterGiven: sc.Given, AfterWhen: sc.When, AfterThen: sc.Then,
 			})
-		} else if normText(old.given) != normText(sc.Given) || normText(old.when) != normText(sc.When) || normText(old.then) != normText(sc.Then) {
+		} else if normText(old.given) != normText(sc.Given) || normText(old.when) != normText(sc.When) || normText(old.then) != normText(sc.Then) || old.verify != strings.Join(sc.Verify, ",") {
 			diff.Units = append(diff.Units, domain.UnitDiff{
 				ID: sc.ID, Kind: "scenario", Status: "modified",
 				BeforeGiven: old.given, AfterGiven: sc.Given,
@@ -167,10 +197,13 @@ func (a *App) computeRuleReviewDiff(ctx context.Context, cfg domain.Config, r do
 	}
 
 	// Errors
-	type errc struct{ when, response string }
+	type errc struct {
+		when, response string
+		verify         string
+	}
 	baseErr := make(map[string]errc, len(baseDoc.Errors))
 	for _, ec := range baseDoc.Errors {
-		baseErr[ec.ID] = errc{ec.When, ec.Response}
+		baseErr[ec.ID] = errc{ec.When, ec.Response, strings.Join(ec.Verify, ",")}
 	}
 	curErr := make(map[string]bool, len(r.Errors))
 	for _, ec := range r.Errors {
@@ -181,7 +214,7 @@ func (a *App) computeRuleReviewDiff(ctx context.Context, cfg domain.Config, r do
 				ID: ec.ID, Kind: "error", Status: "added",
 				AfterWhen: ec.When, AfterResponse: ec.Response,
 			})
-		} else if normText(old.when) != normText(ec.When) || normText(old.response) != normText(ec.Response) {
+		} else if normText(old.when) != normText(ec.When) || normText(old.response) != normText(ec.Response) || old.verify != strings.Join(ec.Verify, ",") {
 			diff.Units = append(diff.Units, domain.UnitDiff{
 				ID: ec.ID, Kind: "error", Status: "modified",
 				BeforeWhen: old.when, AfterWhen: ec.When,
@@ -253,6 +286,9 @@ func (a *App) computeDecisionReviewDiff(ctx context.Context, d domain.Decision) 
 			continue
 		}
 		if parsed.Status == "accepted" && parsed.ValidatedHash != "" {
+			if a.isStaleRevision(ctx, relPath, revs[i].Content, parsed.ValidatedHash) {
+				continue
+			}
 			baseRev = &revs[i]
 			baseDoc = parsed
 			break
@@ -283,6 +319,15 @@ func (a *App) computeDecisionReviewDiff(ctx context.Context, d domain.Decision) 
 	diffTextField(diff.Fields, "context", baseDoc.Context, d.Context)
 	diffTextField(diff.Fields, "decision", baseDoc.Decision, d.Decision)
 	diffTextField(diff.Fields, "consequences", baseDoc.Consequences, d.Consequences)
+	diffTextField(diff.Fields, "supersedes", baseDoc.Supersedes, d.Supersedes)
+	var baseAlts, curAlts []string
+	for _, alt := range baseDoc.Alternatives {
+		baseAlts = append(baseAlts, alt.Option+" — "+alt.Reason)
+	}
+	for _, alt := range d.Alternatives {
+		curAlts = append(curAlts, alt.Option+" — "+alt.Reason)
+	}
+	diffTextField(diff.Fields, "alternatives", strings.Join(baseAlts, "\n"), strings.Join(curAlts, "\n"))
 
 	baseLinks := make([]domain.Link, 0, len(baseDoc.Links))
 	for _, l := range baseDoc.Links {
@@ -368,6 +413,17 @@ type diffOp struct {
 	line string
 }
 
+func (a *App) isStaleRevision(ctx context.Context, relPath, content, recordedHash string) bool {
+	if a.model == nil || recordedHash == "" {
+		return false
+	}
+	hv, err := a.model.HashesOverride(ctx, relPath, []byte(content))
+	if err != nil || hv == nil || hv.Hash == "" {
+		return false
+	}
+	return hv.Hash != recordedHash
+}
+
 // buildUnifiedDiff produces a compact unified diff with 3 context lines.
 func buildUnifiedDiff(before, after string) string {
 	aLines := splitLines(before)
@@ -385,36 +441,68 @@ func buildUnifiedDiff(before, after string) string {
 			return ""
 		}
 	}
-	// LCS DP table
-	dp := make([][]int, n+1)
-	for i := range dp {
-		dp[i] = make([]int, m+1)
+
+	// Trim common prefix and suffix before running DP to keep memory and CPU bounded.
+	prefix := 0
+	for prefix < n && prefix < m && aLines[prefix] == bLines[prefix] {
+		prefix++
 	}
-	for i := n - 1; i >= 0; i-- {
-		for j := m - 1; j >= 0; j-- {
-			if aLines[i] == bLines[j] {
-				dp[i][j] = dp[i+1][j+1] + 1
-			} else if dp[i+1][j] >= dp[i][j+1] {
-				dp[i][j] = dp[i+1][j]
-			} else {
-				dp[i][j] = dp[i][j+1]
+	suffix := 0
+	for suffix < n-prefix && suffix < m-prefix && aLines[n-1-suffix] == bLines[m-1-suffix] {
+		suffix++
+	}
+
+	aMid := aLines[prefix : n-suffix]
+	bMid := bLines[prefix : m-suffix]
+	midN, midM := len(aMid), len(bMid)
+
+	var ops []diffOp
+	for k := 0; k < prefix; k++ {
+		ops = append(ops, diffOp{kind: ' ', line: aLines[k]})
+	}
+
+	const maxLCSCells = 250000
+	if midN*midM <= maxLCSCells {
+		dp := make([][]int, midN+1)
+		for i := range dp {
+			dp[i] = make([]int, midM+1)
+		}
+		for i := midN - 1; i >= 0; i-- {
+			for j := midM - 1; j >= 0; j-- {
+				if aMid[i] == bMid[j] {
+					dp[i][j] = dp[i+1][j+1] + 1
+				} else if dp[i+1][j] >= dp[i][j+1] {
+					dp[i][j] = dp[i+1][j]
+				} else {
+					dp[i][j] = dp[i][j+1]
+				}
 			}
 		}
-	}
-	var ops []diffOp
-	i, j := 0, 0
-	for i < n || j < m {
-		if i < n && j < m && aLines[i] == bLines[j] {
-			ops = append(ops, diffOp{kind: ' ', line: aLines[i]})
-			i++
-			j++
-		} else if i < n && (j == m || dp[i+1][j] >= dp[i][j+1]) {
-			ops = append(ops, diffOp{kind: '-', line: aLines[i]})
-			i++
-		} else {
-			ops = append(ops, diffOp{kind: '+', line: bLines[j]})
-			j++
+		i, j := 0, 0
+		for i < midN || j < midM {
+			if i < midN && j < midM && aMid[i] == bMid[j] {
+				ops = append(ops, diffOp{kind: ' ', line: aMid[i]})
+				i++
+				j++
+			} else if i < midN && (j == midM || dp[i+1][j] >= dp[i][j+1]) {
+				ops = append(ops, diffOp{kind: '-', line: aMid[i]})
+				i++
+			} else {
+				ops = append(ops, diffOp{kind: '+', line: bMid[j]})
+				j++
+			}
 		}
+	} else {
+		for _, line := range aMid {
+			ops = append(ops, diffOp{kind: '-', line: line})
+		}
+		for _, line := range bMid {
+			ops = append(ops, diffOp{kind: '+', line: line})
+		}
+	}
+
+	for k := n - suffix; k < n; k++ {
+		ops = append(ops, diffOp{kind: ' ', line: aLines[k]})
 	}
 
 	const ctxLines = 3

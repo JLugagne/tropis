@@ -59,7 +59,7 @@ func (r *runner) skillCmd() *cobra.Command {
 	return cmd
 }
 
-// @implements(CLI-IN-012#9d64166b)
+// @implements(CLI-IN-012#1888ae60)
 func (r *runner) serveCmd() *cobra.Command {
 	var addr, token string
 	var noToken bool

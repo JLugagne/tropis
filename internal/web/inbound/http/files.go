@@ -36,7 +36,7 @@ func (s *server) handleGetFileContent(w http.ResponseWriter, r *http.Request) {
 	httpjson.Respond(w, r, http.StatusOK, toFileContent(content))
 }
 
-// @implements(WEB-IN-007#5317de8b)
+// @implements(WEB-IN-007#a1bbfa75)
 func (s *server) handleSaveFile(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeBody[v1.FileSaveRequest](w, r)
 	if !ok {

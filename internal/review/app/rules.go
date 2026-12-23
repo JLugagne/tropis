@@ -22,11 +22,31 @@ func (a *App) ValidateRule(ctx context.Context, id string) (*domain.RuleReview, 
 	if rule.IsDeprecated() {
 		return nil, domain.ErrRuleDeprecated
 	}
+	if rule.GlossaryError != "" {
+		return nil, domain.Wrap(domain.ErrValidation, "UNKNOWN_TERM", rule.GlossaryError)
+	}
 	rule.Validate(rule.SemanticHash, rule.CurrentGlossaryHash)
 	if err := a.port.SaveRuleState(ctx, *rule); err != nil {
 		return nil, err
 	}
+	a.resolveReopenChangeRequests(ctx, ref, rule.ID, domain.ResolutionActionRuleUpdated, "Rule validated.")
 	return rule.Review(), nil
+}
+
+func (a *App) resolveReopenChangeRequests(ctx context.Context, ref *domain.Referential, docID, action, text string) {
+	expectedTitle := "Reopen " + docID + " for review"
+	for _, item := range ref.InboxItems {
+		if !item.IsOpen() || item.Blocking() || item.Kind() != domain.InboxKindChangeRequest {
+			continue
+		}
+		targets := item.Targets()
+		if len(targets) != 1 || targets[0] != docID || item.Title() != expectedTitle {
+			continue
+		}
+		if err := item.Resolve(action, docID, domain.AuthorHuman, a.now(), text, nil); err == nil {
+			_ = a.port.SaveInboxItem(ctx, item)
+		}
+	}
 }
 
 // RejectRule reopens a rule for review, removes its validation hashes and

@@ -98,6 +98,14 @@ func (s *scanner) Scan(ctx context.Context, tropisRoot string, exclude []string,
 			if !atomicfile.Within(root, filepath.Clean(absTarget)) {
 				return nil
 			}
+			targetRelOS, relErr := filepath.Rel(root, filepath.Clean(absTarget))
+			if relErr != nil {
+				return nil
+			}
+			targetRel := filepath.ToSlash(targetRelOS)
+			if (tropis != "" && pathWithin(targetRel, tropis)) || hasBuiltinSkipSegment(targetRel) || matchesExcludes(targetRel, excludes) {
+				return nil
+			}
 			info, err := os.Stat(absTarget)
 			if err != nil || info.IsDir() || !info.Mode().IsRegular() {
 				return nil

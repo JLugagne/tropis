@@ -16,7 +16,7 @@ type ruleYAML struct {
 	Domain        string          `yaml:"domain"`
 	Title         string          `yaml:"title"`
 	Status        string          `yaml:"status"`
-	Rev           int             `yaml:"rev"`
+	Rev           int             `yaml:"rev,omitempty"`
 	ValidatedHash string          `yaml:"validated_hash,omitempty"`
 	GlossaryHash  string          `yaml:"glossary_hash,omitempty"`
 	Traceable     *bool           `yaml:"traceable,omitempty"`
@@ -70,7 +70,7 @@ type decisionYAML struct {
 	Title         string            `yaml:"title"`
 	Status        string            `yaml:"status"`
 	Date          string            `yaml:"date,omitempty"`
-	Rev           int               `yaml:"rev"`
+	Rev           int               `yaml:"rev,omitempty"`
 	ValidatedHash string            `yaml:"validated_hash,omitempty"`
 	Context       string            `yaml:"context"`
 	Decision      string            `yaml:"decision"`

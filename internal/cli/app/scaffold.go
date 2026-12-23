@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/JLugagne/tropis/internal/cli/domain"
+	"github.com/JLugagne/tropis/internal/pkg/atomicfile"
 )
 
 const defaultConfigYAML = `root: docs/specs
@@ -122,15 +123,35 @@ func (a *App) SkillText(_ context.Context) string {
 	return string(a.assets.Skill)
 }
 
-// InstallSkill writes the embedded agent skill under the target directory.
+// InstallSkill writes the embedded agent skill under the target directory
+// confined to the repository root.
 func (a *App) InstallSkill(_ context.Context, in domain.InstallSkillInput) (*domain.SkillReport, error) {
-	base := in.Path
-	if base == "" {
-		base = filepath.Join(a.repoRoot, ".claude", "skills")
-	} else if !filepath.IsAbs(base) {
-		base = filepath.Join(a.repoRoot, base)
+	rootReal, err := atomicfile.ResolveRoot(a.repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	var base string
+	if in.Path == "" {
+		base, err = atomicfile.ResolveWithin(rootReal, ".claude/skills")
+		if err != nil {
+			return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+		}
+	} else if filepath.IsAbs(in.Path) {
+		resolved, rerr := atomicfile.ResolveRoot(in.Path)
+		if rerr != nil || !atomicfile.Within(rootReal, resolved) {
+			return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+		}
+		base = resolved
+	} else {
+		base, err = atomicfile.ResolveWithin(rootReal, in.Path)
+		if err != nil {
+			return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+		}
 	}
 	dest := filepath.Join(base, "tropis", "SKILL.md")
+	if !atomicfile.Within(rootReal, dest) {
+		return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+	}
 	report := &domain.SkillReport{Path: dest}
 	exists, err := a.fs.Exists(dest)
 	if err != nil {

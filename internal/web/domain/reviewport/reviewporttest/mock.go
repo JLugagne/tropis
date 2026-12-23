@@ -28,6 +28,7 @@ type MockReview struct {
 	AddCommentFn     func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error)
 	ReplyCommentFn   func(ctx context.Context, id string, in domain.ReplyCommentInput) (*domain.Comment, error)
 	ResolveCommentFn func(ctx context.Context, id string, in domain.ResolveCommentInput) (*domain.Comment, error)
+	SyncFn           func(ctx context.Context) error
 }
 
 var _ reviewport.Review = (*MockReview)(nil)
@@ -149,4 +150,11 @@ func (m *MockReview) ResolveComment(ctx context.Context, id string, in domain.Re
 		panic("MockReview.ResolveCommentFn not set")
 	}
 	return m.ResolveCommentFn(ctx, id, in)
+}
+
+func (m *MockReview) Sync(ctx context.Context) error {
+	if m.SyncFn == nil {
+		panic("MockReview.SyncFn not set")
+	}
+	return m.SyncFn(ctx)
 }

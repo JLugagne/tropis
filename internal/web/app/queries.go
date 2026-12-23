@@ -285,6 +285,10 @@ func (a *App) GetIngress(ctx context.Context, id string) (*domain.IngressDetail,
 	if err != nil {
 		return nil, err
 	}
+	inbox, err := a.review.ListInbox(ctx, domain.InboxFilter{})
+	if err != nil {
+		return nil, err
+	}
 	report, err := a.trace.Verify(ctx)
 	if err != nil {
 		return nil, err
@@ -301,6 +305,7 @@ func (a *App) GetIngress(ctx context.Context, id string) (*domain.IngressDetail,
 		SemanticHash:  ing.SemanticHash,
 		Verification:  findVerification(report, id),
 		Comments:      comments,
+		Blocking:      blockingItems(inbox, id),
 	}, nil
 }
 
@@ -577,6 +582,19 @@ func (a *App) Report(ctx context.Context, id string) (*domain.MappingReport, err
 	}
 	if rep.Ingresses == nil {
 		rep.Ingresses = []domain.IngressMapping{}
+	}
+	if len(rep.Ingresses) > 0 && a.model != nil {
+		if snap, serr := a.model.Snapshot(ctx); serr == nil && snap != nil {
+			domainByID := make(map[string]string, len(snap.Ingresses))
+			for _, ing := range snap.Ingresses {
+				domainByID[ing.ID] = ing.Domain
+			}
+			for i := range rep.Ingresses {
+				if rep.Ingresses[i].Domain == "" {
+					rep.Ingresses[i].Domain = domainByID[rep.Ingresses[i].ID]
+				}
+			}
+		}
 	}
 	return rep, nil
 }

@@ -1,0 +1,43 @@
+id: WEB-SEC-004
+domain: web
+title: Web mutations validate changes, serialize writes and detect conflicts
+status: validated
+rev: 2
+validated_hash: 453bb243
+glossary_hash: bd5c49a0
+statement: The local server rejects direct edits to mechanical or audit fields via file save. It validates each mutation before an atomic write. It serializes concurrent mutations and detects file conflicts with ETags.
+terms:
+  - Local server
+  - Mutation
+invariants:
+  - id: WEB-SEC-004.I1
+    text: File save rejects direct edits to mechanical fields (`id`, `status`, `rev`, `validated_hash`, `glossary_hash`) and append-only inbox or comment audit fields. The server validates changed documents and stores files with an atomic rename.
+  - id: WEB-SEC-004.I2
+    text: The server serializes concurrent mutations in process and uses a cross-process file lock for repository writes.
+  - id: WEB-SEC-004.I3
+    text: '`PUT /api/files` requires an expected ETag and returns HTTP 409 when the file changed since load.'
+scenarios:
+  - id: WEB-SEC-004.S1
+    given: A valid rule file in an edit.
+    when: A save adds a schema error.
+    then: Validation fails before the write. The original file stays byte-identical.
+  - id: WEB-SEC-004.S2
+    given: Two mutation requests for the same document occur together.
+    when: The server accepts both requests in sequence.
+    then: The second request uses the state from the first write. No update is lost.
+  - id: WEB-SEC-004.S3
+    given: Two browser tabs load the same file with ETag v1 and the first tab saves v2.
+    when: The second tab sends PUT /api/files with ETag v1.
+    then: The server returns HTTP 409 Conflict and keeps v2 unchanged.
+errors:
+  - id: WEB-SEC-004.E1
+    when: A mutation fails validation or the atomic write.
+    response: HTTP 422 or 500 with an error object. The old file content stays the same.
+  - id: WEB-SEC-004.E2
+    when: A PUT /api/files request supplies an outdated ETag or file hash.
+    response: HTTP 409 Conflict with a JSON error object and no file change.
+links:
+  - type: relates_to
+    target: WEB-SEC-001
+  - type: relates_to
+    target: WEB-FILE-001

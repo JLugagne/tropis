@@ -12,6 +12,7 @@ type RuleState struct {
 	GlossaryHash        string
 	SemanticHash        string
 	CurrentGlossaryHash string
+	GlossaryError       string
 	Traceable           bool
 	DependsOn           []string
 }

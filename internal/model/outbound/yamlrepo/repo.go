@@ -237,21 +237,23 @@ func (r *repository) SaveGlossary(ctx context.Context, tropisRoot string, g doma
 }
 
 func (r *repository) writeWithinTropisRoot(tropisRoot, relRepo string, data []byte) error {
-	tropisRootAbs, err := atomicfile.ResolveWithin(r.root, tropisRoot)
-	if err != nil {
-		return err
-	}
-	target, err := atomicfile.ResolveWithin(r.root, relRepo)
-	if err != nil {
-		return err
-	}
-	if !atomicfile.Within(tropisRootAbs, target) {
-		return atomicfile.ErrOutsideRoot
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // specification directories match the repository layout
-		return err
-	}
-	return atomicfile.WriteFile(target, data)
+	return atomicfile.WithLock(atomicfile.RepoLockPath(r.root), func() error {
+		tropisRootAbs, err := atomicfile.ResolveWithin(r.root, tropisRoot)
+		if err != nil {
+			return err
+		}
+		target, err := atomicfile.ResolveWithin(r.root, relRepo)
+		if err != nil {
+			return err
+		}
+		if !atomicfile.Within(tropisRootAbs, target) {
+			return atomicfile.ErrOutsideRoot
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:gosec // specification directories match the repository layout
+			return err
+		}
+		return atomicfile.WriteFile(target, data)
+	})
 }
 
 func isWithinTropisRoot(repoRoot, tropisRoot, path string) bool {

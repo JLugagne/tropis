@@ -309,7 +309,7 @@ func TestCommentCommandDefaults(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-001.S3#1579e397)
+// @test(WEB-SEC-004.S2#1579e397)
 func TestConcurrentMutationsAreSerialized(t *testing.T) {
 	ctx := context.Background()
 	startedFirst := make(chan struct{})

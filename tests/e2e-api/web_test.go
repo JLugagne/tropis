@@ -702,7 +702,7 @@ func TestWebServeNoTokenEndToEnd(t *testing.T) {
 	}
 }
 
-// @integration(WEB-SRV-001.S2#ad968288, WEB-ADR-001.S2#f3e5ee50, WEB-ADR-001.S3#bf5c2e57, WEB-CMT-001.S4#f5432174, WEB-FILE-001.S3#4f0f14f7, WEB-FILE-001.S5#977ee727, WEB-INB-001.S3#9af7bebf, WEB-INB-001.E1#17ce08ee, WEB-SEC-001.S2#f31bb7c1, WEB-SEC-001.S3#1579e397)
+// @integration(WEB-SRV-001.S2#ad968288, WEB-ADR-001.S2#f3e5ee50, WEB-ADR-001.S3#bf5c2e57, WEB-CMT-001.S4#f5432174, WEB-FILE-001.S3#4f0f14f7, WEB-FILE-001.S5#977ee727, WEB-INB-001.S3#9af7bebf, WEB-INB-001.E1#17ce08ee, WEB-SEC-004.S1#f31bb7c1, WEB-SEC-004.S2#1579e397)
 func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 	env := setupWebEnv(t)
 

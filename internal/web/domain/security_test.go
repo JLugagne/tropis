@@ -8,7 +8,7 @@ import (
 	"github.com/JLugagne/tropis/internal/web/domain"
 )
 
-// @test(WEB-SEC-001.S4#1e31075d)
+// @test(WEB-SEC-002.S1#1e31075d)
 func TestResolveSecurityDefaultLoopbackGeneratesToken(t *testing.T) {
 	cfg, err := domain.ResolveSecurity("", "")
 	if err != nil {
@@ -41,7 +41,7 @@ func TestResolveSecurityDefaultLoopbackGeneratesToken(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-001.E4#ed588548)
+// @test(WEB-SEC-003.E1#cf3ea9bd)
 func TestResolveSecurityNonLoopbackRequiresToken(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:8080", "192.168.1.5:9000", ":8080"} {
 		if _, err := domain.ResolveSecurity(addr, ""); !errors.Is(err, domain.ErrTokenRequired) {
@@ -70,14 +70,34 @@ func TestResolveSecurityNonLoopbackWithToken(t *testing.T) {
 	if !cfg.AllowedHost("192.168.1.5") {
 		t.Error("AllowedHost(configured host) = false, want true")
 	}
-	if !cfg.AllowedHost("localhost:9000") {
-		t.Error("AllowedHost(loopback) = false, want true")
+	if cfg.AllowedHost("localhost:9000") {
+		t.Error("AllowedHost(loopback on explicit non-loopback bind) = true, want false")
 	}
 	if cfg.AllowedHost("evil.example") {
 		t.Error("AllowedHost(evil.example) = true, want false")
 	}
 	if cfg.AllowedHost("192.168.1.6:9000") {
 		t.Error("AllowedHost(other host) = true, want false")
+	}
+}
+
+func TestResolveSecurityWildcardAllowsRemoteAndLoopbackHosts(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:8080", "[::]:8080", ":8080"} {
+		cfg, err := domain.ResolveSecurity(addr, "secret")
+		if err != nil {
+			t.Fatalf("ResolveSecurity(%q): %v", addr, err)
+		}
+		if cfg.Loopback || !cfg.RequireAllAuth || !cfg.Wildcard {
+			t.Fatalf("cfg for %q = %+v, want non-loopback RequireAllAuth Wildcard", addr, cfg)
+		}
+		for _, host := range []string{"10.0.0.5:8080", "tropis.internal:8080", "127.0.0.1:8080", "localhost:8080"} {
+			if !cfg.AllowedHost(host) {
+				t.Errorf("%q AllowedHost(%q) = false, want true", addr, host)
+			}
+		}
+		if cfg.AllowedHost("") {
+			t.Errorf("%q AllowedHost(\"\") = true, want false", addr)
+		}
 	}
 }
 
@@ -126,7 +146,7 @@ func TestResolveSecurityNoTokenLoopback(t *testing.T) {
 	}
 }
 
-// @test(WEB-SRV-001.E2#1caac327, WEB-SEC-001.E4#ed588548)
+// @test(WEB-SRV-001.E2#1caac327, WEB-SEC-003.E1#cf3ea9bd)
 func TestResolveSecurityNoTokenRejectsNonLoopbackAndConflict(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:8080", "192.168.1.5:9000", ":8080"} {
 		if _, err := domain.ResolveSecurityWithOptions(addr, "", true); !errors.Is(err, domain.ErrNoTokenNonLoopback) {

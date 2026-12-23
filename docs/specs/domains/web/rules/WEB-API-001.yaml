@@ -2,8 +2,8 @@ id: WEB-API-001
 domain: web
 title: The JSON API covers rules, inbox, decisions, comments, files and verification
 status: validated
-rev: 2
-validated_hash: 3bbead9a
+rev: 3
+validated_hash: "32819540"
 glossary_hash: e1bb4a29
 statement: The local server has JSON API endpoints to read the overview, domains, rules, inbox items, decision records, comments, files and implementation report. It also runs verification. Other endpoints perform review, inbox, comment and file mutations with explicit errors.
 terms:
@@ -12,7 +12,7 @@ terms:
   - Verification view
 invariants:
   - id: WEB-API-001.I1
-    text: The read endpoints cover overview counts, domain list and detail, rule list and detail, ingress list and detail, inbox list and detail, and decision list and detail. They also cover comment lists, file list and content, the verification report and the implementation mapping report.
+    text: Read endpoints cover overview, domains, rules, ingresses, inbox items and decisions. They also cover comments, files, verification and implementation mapping reports.
   - id: WEB-API-001.I2
     text: The mutation endpoints cover rule validate and reject, and decision create, accept and reject. They also cover inbox open, reply, resolve and wontfix, comment create, reply and resolve, and file save.
   - id: WEB-API-001.I3
@@ -46,5 +46,11 @@ links:
     target: WEB-SRV-001
   - type: depends_on
     target: WEB-SEC-001
+  - type: depends_on
+    target: WEB-SEC-002
+  - type: depends_on
+    target: WEB-SEC-003
+  - type: depends_on
+    target: WEB-SEC-004
   - type: relates_to
     target: WEB-VERIFY-001

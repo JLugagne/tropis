@@ -71,7 +71,7 @@ func ParseCommentLineMatches(kinds []string, file string, lineNo int, line strin
 	var malformed []MalformedTag
 	for _, m := range matches {
 		kind := line[m[2]:m[3]]
-		kindStart, kindEnd := m[0], m[3]
+		kindStart, kindEnd := m[2]-1, m[3]
 		targets := line[m[4]:m[5]]
 		for _, span := range splitTargets(targets, m[4]) {
 			raw := line[span.start:span.end]
@@ -154,7 +154,7 @@ func tagRegexFor(kinds []string) *regexp.Regexp {
 	if len(parts) == 0 {
 		return nil
 	}
-	pattern := `@(` + strings.Join(parts, "|") + `)\(([^)]*)\)`
+	pattern := `(?:^|[^A-Za-z0-9_])@(` + strings.Join(parts, "|") + `)\(([^)]*)\)`
 	if cached, ok := tagRegexCache.Load(pattern); ok {
 		return cached.(*regexp.Regexp)
 	}
