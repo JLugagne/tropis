@@ -550,3 +550,52 @@ func TestUIRuleDirectLoadShowsDomainTableOfContents(t *testing.T) {
 		assert(currentToc && currentToc.getAttribute('data-toc-id') === 'CLI-BB-001', 'current rule is highlighted in domain TOC');
 	`)
 }
+
+func TestUIFreshValidatedItemsHideHumanReviewCardAndKeepReopen(t *testing.T) {
+	runAppJSBehavior(t, `
+		bootUI('#/rules/CLI-OK-001', {
+			'GET /api/overview': () => jsonRes({ domains: 1, rules: { total: 2, validated: 1 }, inbox: {}, decisions: {}, comments: {}, verification: { ok: true } }),
+			'GET /api/domains/cli': () => jsonRes({
+				domain: 'cli', prefix: 'CLI', title: 'CLI', description: 'CLI domain.',
+				depends_on: [], depended_by: [], glossary: [], ingresses: [],
+				rules: [{ id: 'CLI-OK-001', domain: 'cli', title: 'Fresh rule', status: 'validated', rev: 1, fresh: true }]
+			}),
+			'GET /api/rules/CLI-OK-001': () => jsonRes({
+				id: 'CLI-OK-001', domain: 'cli', title: 'Fresh rule', status: 'validated', rev: 1, fresh: true,
+				semantic_hash: 'aaaa1111', validated_hash: 'aaaa1111', statement: 'Fresh statement.',
+				invariants: [], scenarios: [], errors: [], links: [], terms: [], comments: [], blocking: []
+			}),
+			'GET /api/rules/CLI-OLD-001': () => jsonRes({
+				id: 'CLI-OLD-001', domain: 'cli', title: 'Deprecated rule', status: 'deprecated', rev: 2, fresh: false,
+				semantic_hash: 'bbbb2222', statement: 'Old statement.',
+				invariants: [], scenarios: [], errors: [], links: [], terms: [], comments: [], blocking: []
+			}),
+			'GET /api/decisions/ADR-0001': () => jsonRes({
+				id: 'ADR-0001', kind: 'adr', title: 'Accepted ADR', status: 'accepted', rev: 1, fresh: true,
+				semantic_hash: 'cccc3333', validated_hash: 'cccc3333',
+				context: 'C', decision: 'D', consequences: 'E',
+				alternatives: [], links: [], comments: [], blocking: []
+			})
+		}, { reviewAuth: 'none' });
+		await flush(25);
+
+		// Validated + fresh rule: no Human review card, no validate buttons, Reopen/Reject still accessible in Quick actions.
+		assert(!document.querySelector('.rail-card--review'), 'fresh validated rule hides Human review card');
+		assert(!document.getElementById('rule-validate-button'), 'fresh validated rule hides Validate button');
+		assert(!document.getElementById('rule-validate-next'), 'fresh validated rule hides Validate & Next button');
+		assert(document.getElementById('rule-reject-button'), 'fresh validated rule keeps Reopen/Reject button in Quick actions');
+
+		// Deprecated rule: neither Human review card nor Reject button.
+		window.location.hash = '#/rules/CLI-OLD-001';
+		await flush(20);
+		assert(!document.querySelector('.rail-card--review'), 'deprecated rule hides Human review card');
+		assert(!document.getElementById('rule-reject-button'), 'deprecated rule hides Reject button');
+
+		// Accepted + fresh decision: no Human review card, Reopen/Reject kept in Quick actions.
+		window.location.hash = '#/decisions/ADR-0001';
+		await flush(20);
+		assert(!document.querySelector('.rail-card--review'), 'fresh accepted decision hides Human review card');
+		assert(!document.getElementById('decision-accept-button'), 'fresh accepted decision hides Accept button');
+		assert(document.getElementById('decision-reject-button'), 'fresh accepted decision keeps Reopen/Reject button');
+	`)
+}

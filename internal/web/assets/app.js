@@ -3439,30 +3439,39 @@
         '</div>' +
 
         '<aside class="detail-rail">' +
-          '<section class="rail-card rail-card--review">' +
-            '<h2>Human review</h2>' +
-            '<p class="small muted" style="margin-bottom:0.75rem">Validation seals the current semantic and glossary hashes.</p>' +
-            '<div class="rail-actions">' +
-              (q && q.next
-                ? '<button type="button" class="button button-brass button-block" id="rule-validate-next">Validate &amp; Next &rarr;</button>'
-                : (q ? '<button type="button" class="button button-brass button-block" id="rule-validate-next">Validate &amp; Finish &#10003;</button>' : '')) +
-              '<div class="rail-actions-row">' +
-                '<button type="button" class="button button-primary" id="rule-validate-button">Validate</button>' +
-                '<button type="button" class="button button-danger" id="rule-reject-button">Reject</button>' +
+          (function () {
+            var isDeprecated = rule.status === 'deprecated';
+            var needsReview = !isDeprecated && !(rule.status === 'validated' && rule.fresh);
+            var reviewCard = needsReview
+              ? '<section class="rail-card rail-card--review">' +
+                  '<h2>Human review</h2>' +
+                  '<p class="small muted" style="margin-bottom:0.75rem">Validation seals the current semantic and glossary hashes.</p>' +
+                  '<div class="rail-actions">' +
+                    (q && q.next
+                      ? '<button type="button" class="button button-brass button-block" id="rule-validate-next">Validate &amp; Next &rarr;</button>'
+                      : (q ? '<button type="button" class="button button-brass button-block" id="rule-validate-next">Validate &amp; Finish &#10003;</button>' : '')) +
+                    '<div class="rail-actions-row">' +
+                      '<button type="button" class="button button-primary" id="rule-validate-button">Validate</button>' +
+                      '<button type="button" class="button button-danger" id="rule-reject-button">Reject</button>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div id="review-feedback" class="form-feedback" style="margin-top:0.65rem"></div>' +
+                '</section>'
+              : '';
+            var quickCard = '<section class="rail-card">' +
+              '<h3>Quick actions</h3>' +
+              '<div class="rail-actions">' +
+                '<button type="button" class="button button-quiet button-small button-block" id="rule-edit-yaml">Edit YAML in Files</button>' +
+                '<button type="button" class="button button-quiet button-small button-block" id="rule-open-inbox">Open inbox question</button>' +
+                (!needsReview && !isDeprecated
+                  ? '<button type="button" class="button button-quiet button-small button-block" id="rule-reject-button">Reject / Reopen</button>'
+                  : '') +
               '</div>' +
-            '</div>' +
-            '<div id="review-feedback" class="form-feedback" style="margin-top:0.65rem"></div>' +
-          '</section>' +
-
-          '<section class="rail-card">' +
-            '<h3>Quick actions</h3>' +
-            '<div class="rail-actions">' +
-              '<button type="button" class="button button-quiet button-small button-block" id="rule-edit-yaml">Edit YAML in Files</button>' +
-              '<button type="button" class="button button-quiet button-small button-block" id="rule-open-inbox">Open inbox question</button>' +
-            '</div>' +
-          '</section>' +
-
-          '<div id="rule-toc-slot">' + queueTocCardHtml('rule', rule.id) + '</div>' +
+              (!needsReview && !isDeprecated ? '<div id="review-feedback" class="form-feedback" style="margin-top:0.5rem"></div>' : '') +
+            '</section>';
+            var tocSlot = '<div id="rule-toc-slot">' + queueTocCardHtml('rule', rule.id) + '</div>';
+            return needsReview ? (reviewCard + quickCard + tocSlot) : (tocSlot + quickCard);
+          }()) +
 
           '<section class="rail-card">' +
             '<h3>Metadata &amp; hashes</h3>' +
@@ -4272,30 +4281,39 @@
         '</div>' +
 
         '<aside class="detail-rail">' +
-          '<section class="rail-card rail-card--review">' +
-            '<h2>Human review</h2>' +
-            '<p class="small muted" style="margin-bottom:0.75rem">Accepting seals the current semantic hash.</p>' +
-            '<div class="rail-actions">' +
-              (q && q.next
-                ? '<button type="button" class="button button-brass button-block" id="decision-accept-next">Accept &amp; Next &rarr;</button>'
-                : (q ? '<button type="button" class="button button-brass button-block" id="decision-accept-next">Accept &amp; Finish &#10003;</button>' : '')) +
-              '<div class="rail-actions-row">' +
-                '<button type="button" class="button button-primary" id="decision-accept-button">Accept</button>' +
-                '<button type="button" class="button button-danger" id="decision-reject-button">Reject</button>' +
+          (function () {
+            var isSuperseded = dec.status === 'superseded';
+            var needsReview = !isSuperseded && !(dec.status === 'accepted' && dec.fresh);
+            var reviewCard = needsReview
+              ? '<section class="rail-card rail-card--review">' +
+                  '<h2>Human review</h2>' +
+                  '<p class="small muted" style="margin-bottom:0.75rem">Accepting seals the current semantic hash.</p>' +
+                  '<div class="rail-actions">' +
+                    (q && q.next
+                      ? '<button type="button" class="button button-brass button-block" id="decision-accept-next">Accept &amp; Next &rarr;</button>'
+                      : (q ? '<button type="button" class="button button-brass button-block" id="decision-accept-next">Accept &amp; Finish &#10003;</button>' : '')) +
+                    '<div class="rail-actions-row">' +
+                      '<button type="button" class="button button-primary" id="decision-accept-button">Accept</button>' +
+                      '<button type="button" class="button button-danger" id="decision-reject-button">Reject</button>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div id="review-feedback" class="form-feedback" style="margin-top:0.65rem"></div>' +
+                '</section>'
+              : '';
+            var quickCard = '<section class="rail-card">' +
+              '<h3>Quick actions</h3>' +
+              '<div class="rail-actions">' +
+                '<button type="button" class="button button-quiet button-small button-block" id="dec-edit-yaml">Edit YAML in Files</button>' +
+                '<button type="button" class="button button-quiet button-small button-block" id="dec-open-inbox">Open inbox question</button>' +
+                (!needsReview && !isSuperseded
+                  ? '<button type="button" class="button button-quiet button-small button-block" id="decision-reject-button">Reject / Reopen</button>'
+                  : '') +
               '</div>' +
-            '</div>' +
-            '<div id="review-feedback" class="form-feedback" style="margin-top:0.65rem"></div>' +
-          '</section>' +
-
-          '<section class="rail-card">' +
-            '<h3>Quick actions</h3>' +
-            '<div class="rail-actions">' +
-              '<button type="button" class="button button-quiet button-small button-block" id="dec-edit-yaml">Edit YAML in Files</button>' +
-              '<button type="button" class="button button-quiet button-small button-block" id="dec-open-inbox">Open inbox question</button>' +
-            '</div>' +
-          '</section>' +
-
-          queueTocCardHtml('decision', dec.id) +
+              (!needsReview && !isSuperseded ? '<div id="review-feedback" class="form-feedback" style="margin-top:0.5rem"></div>' : '') +
+            '</section>';
+            var tocHtml = queueTocCardHtml('decision', dec.id);
+            return needsReview ? (reviewCard + quickCard + tocHtml) : (tocHtml + quickCard);
+          }()) +
 
           '<section class="rail-card">' +
             '<h3>Metadata &amp; hashes</h3>' +
