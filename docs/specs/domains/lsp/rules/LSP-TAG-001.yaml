@@ -1,0 +1,79 @@
+id: LSP-TAG-001
+domain: lsp
+title: The language server reads verification tags from open document buffers
+status: validated
+rev: 2
+validated_hash: ecedd0a5
+glossary_hash: e1a8ce2f
+statement: The language server finds verification tags in open document buffers. It uses the comment-line syntax of the scanner and the tag kinds in the configuration file. It reads the document buffer and not only the saved file.
+terms:
+  - Verification tag
+  - Tag kind
+  - Target document
+  - Document buffer
+  - Configuration file
+  - Malformed tag
+  - LSP position
+  - Excluded path
+  - Scanner
+invariants:
+  - id: LSP-TAG-001.I1
+    text: The server accepts a verification tag only on a comment line with a supported comment prefix and the `@kind(target, ...)` syntax.
+  - id: LSP-TAG-001.I2
+    text: The server reads the tag kinds from `tags` in the configuration file. It accepts each declared kind, such as implements, test, integration, e2e and contract.
+  - id: LSP-TAG-001.I3
+    text: A target has the form `DOCUMENT[.UNIT][#HASH]`. The server accepts a document ID, an optional unit suffix and an optional hash suffix.
+  - id: LSP-TAG-001.I4
+    text: The server updates the document buffer and tag positions on didOpen, didChange and didClose notifications.
+  - id: LSP-TAG-001.I5
+    text: The server reads a verification tag only when the trimmed line starts with a supported comment prefix. It does not parse string literals or a language syntax.
+  - id: LSP-TAG-001.I6
+    text: The server marks a target with invalid syntax as a malformed tag. Valid tags on the same line stay available.
+  - id: LSP-TAG-001.I7
+    text: 'The server records zero-based line and character ranges in UTF-16 code units, the Language Server Protocol default. It does not announce the `positionEncoding: utf-8` capability.'
+  - id: LSP-TAG-001.I8
+    text: The server converts `file://` document URIs to local paths. It ignores an open document with a non-file URI or an excluded path.
+scenarios:
+  - id: LSP-TAG-001.S1
+    given: A comment line contains `// @test(TRC-COV-002.S1#7be20411)`.
+    when: The server reads the document buffer.
+    then: The server records one test tag for TRC-COV-002.S1 with hash 7be20411.
+  - id: LSP-TAG-001.S2
+    given: The configuration file declares a custom contract tag kind.
+    when: A comment line contains `// @contract(LSP-HOV-001)`.
+    then: The server accepts the contract tag.
+  - id: LSP-TAG-001.S3
+    given: An open Go file contains no verification tag.
+    when: The IDE sends a didChange notification with `// @implements(LSP-SRV-001)`.
+    then: The server adds the tag from the document buffer before the file save.
+  - id: LSP-TAG-001.S4
+    given: A source line has `s := "// @test(LSP-HOV-001)"`.
+    when: The server reads the document buffer.
+    then: The server ignores the text because the trimmed line does not start with a comment prefix.
+  - id: LSP-TAG-001.S5
+    given: A comment line contains `// @test(LSP-HOV-001#1234)`.
+    when: The server reads the document buffer.
+    then: The server marks the tag as malformed because the hash has four characters.
+  - id: LSP-TAG-001.S6
+    given: An open document has URI `file:///repo/docs/specs/domains/lsp/rules/LSP-SRV-001.yaml`.
+    when: The server reads the open document.
+    then: The server ignores the document because the path is under the tropis root.
+  - id: LSP-TAG-001.S7
+    given: "A comment line contains `// règle \U0001F680 @test(LSP-HOV-001)` with an accented character and an emoji before the tag."
+    when: The server records the tag positions.
+    then: The target range uses UTF-16 code unit offsets. The emoji adds two code units and the accented character adds one. The server does not count UTF-8 bytes or Unicode code points.
+errors:
+  - id: LSP-TAG-001.E1
+    when: The configuration file is absent or invalid.
+    response: The server writes a diagnostic on standard error and accepts no tag kind.
+links:
+  - type: depends_on
+    target: TRC-TAG-001
+  - type: depends_on
+    target: TRC-SCAN-001
+  - type: relates_to
+    target: LSP-SRV-001
+  - type: relates_to
+    target: LSP-HOV-001
+  - type: relates_to
+    target: TDR-0003

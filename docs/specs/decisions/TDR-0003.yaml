@@ -1,0 +1,30 @@
+id: TDR-0003
+kind: tdr
+title: The language server is a stdio subcommand of the tropis binary
+status: accepted
+date: "2026-12-22"
+rev: 3
+validated_hash: 8f30c721
+context: An IDE needs rule and hash data at a source position. A separate language server package adds a runtime and a second version to install. Users already install the tropis binary. The scanner and the model already provide the tag syntax and the document data. IDE processes do not always have the repository as the current directory.
+decision: Implement the language server in Go in the tropis binary as the lsp subcommand. Use standard input and standard output with JSON-RPC 2.0. Use the Go standard library for JSON-RPC 2.0 messages with Content-Length headers. Do not add an external LSP library. Reuse the scanner tag syntax, the configuration tag kinds and the model queries. Resolve the tropis root from a document URI first, then workspaceFolders or rootUri. Fall back to the current directory when no request gives a folder. Read open document buffers for tag positions. Read the referential from disk for target data. Register a YAML file watcher when the client supports it. Add no network listener and no external runtime.
+consequences: An IDE starts the tropis binary with the lsp subcommand. The language server changes with the tropis version. The hover tooltip and the tag diagnostics match the verify checks for tags in open files. The server does not report repository coverage or MISSING tags. The Hint on an unpinned tag is an IDE aid and not a verify error. The server reads the referential from disk for each request and has no cache. The latency depends on the size of the referential. Each editor needs a small configuration or wrapper to start `tropis lsp`. A rule change triggers diagnostic refresh without a source document edit. The feature adds no server process outside the IDE.
+alternatives:
+  - option: A separate editor extension with a bundled server
+    reason: It adds a release and an installation step for each editor.
+  - option: An external Go LSP library
+    reason: The feature needs only initialize, document sync, hover and diagnostics, so the library adds weight.
+  - option: A language server on the local HTTP server
+    reason: The Language Server Protocol supports standard input and output without a listener or token.
+links:
+  - type: relates_to
+    target: LSP-SRV-001
+  - type: relates_to
+    target: LSP-TAG-001
+  - type: relates_to
+    target: LSP-HOV-001
+  - type: relates_to
+    target: LSP-DIAG-001
+  - type: relates_to
+    target: ADR-0003
+  - type: relates_to
+    target: CLI-ACCESS-001

@@ -17,7 +17,15 @@ func (f *fakeQueries) Config(ctx context.Context) (modeldomain.Config, error) {
 	return modeldomain.Config{}, f.err
 }
 
+func (f *fakeQueries) ConfigAt(ctx context.Context, repoRoot string) (modeldomain.Config, error) {
+	return modeldomain.Config{}, f.err
+}
+
 func (f *fakeQueries) Load(ctx context.Context) (*modeldomain.Referential, error) {
+	return f.ref, f.err
+}
+
+func (f *fakeQueries) LoadAt(ctx context.Context, repoRoot string) (*modeldomain.Referential, error) {
 	return f.ref, f.err
 }
 

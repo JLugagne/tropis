@@ -18,12 +18,18 @@ var (
 	tagRegexCache sync.Map
 )
 
-// TagMatch is a parsed tag and the byte offsets of its hash within the parsed
-// line. HashStart and HashEnd are -1 when the tag has no hash.
+// TagMatch is a parsed tag and the byte offsets of its kind, target and hash
+// within the parsed line. HashStart and HashEnd are -1 when the tag has no
+// hash. KindStart and KindEnd cover the @kind token. TargetStart and TargetEnd
+// cover the target text.
 type TagMatch struct {
-	Tag       Tag
-	HashStart int
-	HashEnd   int
+	Tag         Tag
+	KindStart   int
+	KindEnd     int
+	TargetStart int
+	TargetEnd   int
+	HashStart   int
+	HashEnd     int
 }
 
 // IsCommentLine reports whether the trimmed line starts with a supported
@@ -65,16 +71,22 @@ func ParseCommentLineMatches(kinds []string, file string, lineNo int, line strin
 	var malformed []MalformedTag
 	for _, m := range matches {
 		kind := line[m[2]:m[3]]
+		kindStart, kindEnd := m[0], m[3]
 		targets := line[m[4]:m[5]]
 		for _, span := range splitTargets(targets, m[4]) {
 			raw := line[span.start:span.end]
 			trimmed, lead, trail := trimSpaceRange(raw)
 			if trimmed == "" {
 				malformed = append(malformed, MalformedTag{
-					File:    file,
-					Line:    lineNo,
-					Element: trimmed,
-					Message: "empty tag target",
+					File:        file,
+					Line:        lineNo,
+					Element:     trimmed,
+					Message:     "empty tag target",
+					Kind:        kind,
+					KindStart:   kindStart,
+					KindEnd:     kindEnd,
+					TargetStart: span.start + lead,
+					TargetEnd:   span.end - trail,
 				})
 				continue
 			}
@@ -84,10 +96,15 @@ func ParseCommentLineMatches(kinds []string, file string, lineNo int, line strin
 			sub := targetRe.FindStringSubmatchIndex(targetText)
 			if sub == nil {
 				malformed = append(malformed, MalformedTag{
-					File:    file,
-					Line:    lineNo,
-					Element: trimmed,
-					Message: "target does not match DOCUMENT[.UNIT][#HASH] with an 8-character lowercase hexadecimal hash",
+					File:        file,
+					Line:        lineNo,
+					Element:     trimmed,
+					Message:     "target does not match DOCUMENT[.UNIT][#HASH] with an 8-character lowercase hexadecimal hash",
+					Kind:        kind,
+					KindStart:   kindStart,
+					KindEnd:     kindEnd,
+					TargetStart: absStart,
+					TargetEnd:   absEnd,
 				})
 				continue
 			}
@@ -112,8 +129,12 @@ func ParseCommentLineMatches(kinds []string, file string, lineNo int, line strin
 					File:     file,
 					Line:     lineNo,
 				},
-				HashStart: hashStart,
-				HashEnd:   hashEnd,
+				KindStart:   kindStart,
+				KindEnd:     kindEnd,
+				TargetStart: absStart,
+				TargetEnd:   absEnd,
+				HashStart:   hashStart,
+				HashEnd:     hashEnd,
 			})
 		}
 	}
@@ -133,7 +154,7 @@ func tagRegexFor(kinds []string) *regexp.Regexp {
 	if len(parts) == 0 {
 		return nil
 	}
-	pattern := `@(` + strings.Join(parts, "|") + `)\(([^)]+)\)`
+	pattern := `@(` + strings.Join(parts, "|") + `)\(([^)]*)\)`
 	if cached, ok := tagRegexCache.Load(pattern); ok {
 		return cached.(*regexp.Regexp)
 	}

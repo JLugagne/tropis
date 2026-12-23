@@ -41,4 +41,5 @@ type Commands interface {
 	CommentReply(ctx context.Context, id string, in domain.CommentReplyInput) (*domain.Comment, error)
 	CommentResolve(ctx context.Context, id string, in domain.CommentResolveInput) (*domain.Comment, error)
 	Serve(ctx context.Context, in domain.ServeInput) error
+	Lsp(ctx context.Context, in domain.LspInput) (int, error)
 }

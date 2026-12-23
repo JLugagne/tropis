@@ -11,6 +11,7 @@ import (
 
 	"github.com/JLugagne/tropis/internal/cli"
 	"github.com/JLugagne/tropis/internal/cli/inbound/commands"
+	"github.com/JLugagne/tropis/internal/lsp"
 	"github.com/JLugagne/tropis/internal/model"
 	"github.com/JLugagne/tropis/internal/review"
 	"github.com/JLugagne/tropis/internal/traceability"
@@ -57,6 +58,10 @@ func newCLIAt(t *testing.T, root string) func(args ...string) (int, string, stri
 	if err != nil {
 		t.Fatal(err)
 	}
+	lm, err := lsp.New(lsp.Deps{Model: m.Queries()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mod, err := cli.New(cli.Deps{
 		RepoRoot:       root,
 		Model:          m.Queries(),
@@ -66,6 +71,7 @@ func newCLIAt(t *testing.T, root string) func(args ...string) (int, string, stri
 		Trace:          tr.Queries(),
 		Ack:            tr.Commands(),
 		Web:            fakeServer{},
+		LSP:            lm,
 	})
 	if err != nil {
 		t.Fatal(err)

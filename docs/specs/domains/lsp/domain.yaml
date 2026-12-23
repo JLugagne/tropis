@@ -1,0 +1,8 @@
+domain: lsp
+prefix: LSP
+title: Language Server Protocol support
+description: >-
+  This domain covers the tropis language server, the Language Server Protocol
+  transport, hover tooltips for verification tags and tag diagnostics in the
+  IDE.
+depends_on: [model, traceability]

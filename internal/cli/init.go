@@ -12,6 +12,7 @@ import (
 	"path"
 
 	"github.com/JLugagne/tropis/internal/cli/app"
+	"github.com/JLugagne/tropis/internal/cli/bridge/lspadapter"
 	"github.com/JLugagne/tropis/internal/cli/bridge/modeladapter"
 	"github.com/JLugagne/tropis/internal/cli/bridge/reviewadapter"
 	"github.com/JLugagne/tropis/internal/cli/bridge/traceadapter"
@@ -20,6 +21,7 @@ import (
 	"github.com/JLugagne/tropis/internal/cli/domain/usecases/cliuc"
 	"github.com/JLugagne/tropis/internal/cli/inbound/commands"
 	"github.com/JLugagne/tropis/internal/cli/outbound/osfs"
+	lspdom "github.com/JLugagne/tropis/internal/lsp/domain"
 	"github.com/JLugagne/tropis/internal/model/domain/usecases/tropisuc"
 	"github.com/JLugagne/tropis/internal/review/domain/usecases/reviewuc"
 	"github.com/JLugagne/tropis/internal/traceability/domain/usecases/verifyuc"
@@ -39,6 +41,7 @@ type Deps struct {
 	Trace          verifyuc.VerifyQueries
 	Ack            verifyuc.AckCommands
 	Web            webdom.Server
+	LSP            lspdom.Runner
 	FS             scaffoldfs.FileSystem
 }
 
@@ -71,6 +74,7 @@ func New(d Deps) (*Module, error) {
 		Review:   reviewadapter.New(d.Review, d.ReviewCommands),
 		Trace:    traceadapter.New(d.Trace, d.Ack),
 		Server:   webadapter.New(d.Web),
+		LSP:      lspadapter.New(d.LSP),
 		FS:       fileSystem,
 		RepoRoot: d.RepoRoot,
 		Assets:   assets,

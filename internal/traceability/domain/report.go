@@ -95,10 +95,15 @@ type Tag struct {
 
 // MalformedTag is a tag target that does not follow the target format.
 type MalformedTag struct {
-	File    string
-	Line    int
-	Element string
-	Message string
+	File        string
+	Line        int
+	Element     string
+	Message     string
+	Kind        string
+	KindStart   int
+	KindEnd     int
+	TargetStart int
+	TargetEnd   int
 }
 
 // Warning is a non-fatal scanner diagnostic.
