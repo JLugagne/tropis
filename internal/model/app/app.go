@@ -12,13 +12,17 @@ import (
 // Deps are the app's collaborators; Now defaults to time.Now.
 type Deps struct {
 	Repo tropisrepo.Repository
-	Now  func() time.Time
+	// RepoFactory opens a repository for a given repository root. When nil,
+	// root-scoped operations fall back to Repo.
+	RepoFactory func(repoRoot string) tropisrepo.Repository
+	Now         func() time.Time
 }
 
 // App implements the model use-case ports.
 type App struct {
-	repo tropisrepo.Repository
-	now  func() time.Time
+	repo        tropisrepo.Repository
+	repoFactory func(repoRoot string) tropisrepo.Repository
+	now         func() time.Time
 }
 
 // New builds the model app.
@@ -27,5 +31,12 @@ func New(d Deps) *App {
 	if now == nil {
 		now = time.Now
 	}
-	return &App{repo: d.Repo, now: now}
+	return &App{repo: d.Repo, repoFactory: d.RepoFactory, now: now}
+}
+
+func (a *App) repoFor(root string) tropisrepo.Repository {
+	if root == "" || a.repoFactory == nil {
+		return a.repo
+	}
+	return a.repoFactory(root)
 }

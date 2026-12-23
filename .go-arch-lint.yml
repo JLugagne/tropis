@@ -54,6 +54,19 @@ components:
   web_composition:
     in: "internal/web"
 
+  lsp_domain:
+    in: "internal/lsp/domain/**"
+  lsp_app:
+    in: "internal/lsp/app/**"
+  lsp_inbound:
+    in: "internal/lsp/inbound/**"
+  lsp_outbound:
+    in: "internal/lsp/outbound/**"
+  lsp_bridge:
+    in: "internal/lsp/bridge/**"
+  lsp_composition:
+    in: "internal/lsp"
+
   cli_domain:
     in: "internal/cli/domain/**"
   cli_app:
@@ -186,6 +199,41 @@ deps:
       - shared_pkg
       - public_pkg
 
+  lsp_domain:
+    mayDependOn:
+      - lsp_domain
+  lsp_app:
+    mayDependOn:
+      - lsp_domain
+      - shared_pkg
+  lsp_inbound:
+    mayDependOn:
+      - lsp_domain
+      - lsp_inbound
+      - shared_pkg
+      - public_pkg
+  lsp_outbound:
+    mayDependOn:
+      - lsp_domain
+      - lsp_outbound
+      - shared_pkg
+  lsp_bridge:
+    mayDependOn:
+      - lsp_domain
+      - model_domain
+      - traceability_domain
+      - shared_pkg
+  lsp_composition:
+    mayDependOn:
+      - lsp_domain
+      - lsp_app
+      - lsp_inbound
+      - lsp_outbound
+      - lsp_bridge
+      - model_domain
+      - shared_pkg
+      - public_pkg
+
   cli_domain:
     mayDependOn:
       - cli_domain
@@ -211,6 +259,7 @@ deps:
       - review_domain
       - traceability_domain
       - web_domain
+      - lsp_domain
   cli_composition:
     mayDependOn:
       - cli_domain
@@ -222,6 +271,7 @@ deps:
       - review_domain
       - traceability_domain
       - web_domain
+      - lsp_domain
       - shared_pkg
       - public_pkg
 
@@ -235,6 +285,7 @@ deps:
       - review_composition
       - web_composition
       - cli_composition
+      - lsp_composition
       - shared_pkg
   entrypoint:
     mayDependOn:

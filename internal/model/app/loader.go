@@ -12,7 +12,11 @@ import (
 // readConfig loads and decodes .tropis.yaml. A missing or unreadable file is an
 // error. Decoding problems become findings so check can report every problem.
 func (a *App) readConfig(ctx context.Context) (tropisrepo.ConfigDocument, any, []domain.Finding, error) {
-	doc, err := a.repo.LoadConfig(ctx)
+	return a.readConfigFrom(ctx, a.repo)
+}
+
+func (a *App) readConfigFrom(ctx context.Context, repo tropisrepo.Repository) (tropisrepo.ConfigDocument, any, []domain.Finding, error) {
+	doc, err := repo.LoadConfig(ctx)
 	if err != nil {
 		return doc, nil, nil, err
 	}
@@ -38,7 +42,17 @@ func (a *App) readConfig(ctx context.Context) (tropisrepo.ConfigDocument, any, [
 
 // Config returns the repository configuration with defaults applied.
 func (a *App) Config(ctx context.Context) (domain.Config, error) {
-	doc, _, findings, err := a.readConfig(ctx)
+	return a.configFrom(ctx, a.repo)
+}
+
+// ConfigAt returns the repository configuration for repoRoot with defaults
+// applied.
+func (a *App) ConfigAt(ctx context.Context, repoRoot string) (domain.Config, error) {
+	return a.configFrom(ctx, a.repoFor(repoRoot))
+}
+
+func (a *App) configFrom(ctx context.Context, repo tropisrepo.Repository) (domain.Config, error) {
+	doc, _, findings, err := a.readConfigFrom(ctx, repo)
 	if err != nil {
 		return domain.Config{}, err
 	}
@@ -54,11 +68,20 @@ func (a *App) Config(ctx context.Context) (domain.Config, error) {
 // Load returns the parsed referential. A configuration or parse error is an
 // error.
 func (a *App) Load(ctx context.Context) (*domain.Referential, error) {
-	cfg, err := a.Config(ctx)
+	return a.loadFrom(ctx, a.repo)
+}
+
+// LoadAt returns the parsed referential rooted at repoRoot.
+func (a *App) LoadAt(ctx context.Context, repoRoot string) (*domain.Referential, error) {
+	return a.loadFrom(ctx, a.repoFor(repoRoot))
+}
+
+func (a *App) loadFrom(ctx context.Context, repo tropisrepo.Repository) (*domain.Referential, error) {
+	cfg, err := a.configFrom(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	docs, err := a.repo.List(ctx, cfg.Root)
+	docs, err := repo.List(ctx, cfg.Root)
 	if err != nil {
 		return nil, err
 	}

@@ -98,7 +98,9 @@ links:
 		ListInboxFn:    func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) { return nil, nil },
 	}
 	trace := &traceporttest.MockVerify{
-		VerifyFn: func(ctx context.Context) (*domain.VerificationReport, error) { return &domain.VerificationReport{}, nil },
+		VerifyFn: func(ctx context.Context) (*domain.VerificationReport, error) {
+			return &domain.VerificationReport{}, nil
+		},
 	}
 	files := &filestoretest.MockFileStore{
 		ReadHistoryFn: func(ctx context.Context, relPath string, limit int) ([]domain.FileRevision, error) {

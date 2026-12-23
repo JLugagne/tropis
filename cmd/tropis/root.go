@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/JLugagne/tropis/internal/cli"
+	"github.com/JLugagne/tropis/internal/lsp"
 	"github.com/JLugagne/tropis/internal/model"
 	"github.com/JLugagne/tropis/internal/review"
 	"github.com/JLugagne/tropis/internal/traceability"
@@ -62,6 +63,11 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "tropis: %v\n", err)
 		return 1
 	}
+	lspModule, err := lsp.New(lsp.Deps{Model: modelModule.Queries()})
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "tropis: %v\n", err)
+		return 1
+	}
 	cliModule, err := cli.New(cli.Deps{
 		RepoRoot:       root,
 		Model:          modelModule.Queries(),
@@ -71,6 +77,7 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Trace:          traceModule.Queries(),
 		Ack:            traceModule.Commands(),
 		Web:            webModule,
+		LSP:            lspModule,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "tropis: %v\n", err)

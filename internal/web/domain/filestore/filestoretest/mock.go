@@ -11,7 +11,7 @@ import (
 
 // MockFileStore is a function-field double of filestore.FileStore.
 type MockFileStore struct {
-	ListTropisFn func(ctx context.Context, tropisRoot string) ([]domain.FileEntry, error)
+	ListTropisFn  func(ctx context.Context, tropisRoot string) ([]domain.FileEntry, error)
 	ReadFn        func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error)
 	SaveFn        func(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error)
 	ReadHistoryFn func(ctx context.Context, relPath string, limit int) ([]domain.FileRevision, error)
