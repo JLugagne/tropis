@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/JLugagne/tropis/internal/lsp/domain"
+	"github.com/JLugagne/tropis/internal/pkg/reqcache"
 )
 
 // Deps are the app's collaborators.
@@ -270,6 +271,7 @@ func (a *App) configAt(ctx context.Context, root string) (domain.Config, bool) {
 
 // DidOpen stores an open document buffer and publishes its diagnostics.
 func (a *App) DidOpen(ctx context.Context, params domain.DidOpenTextDocumentParams) []domain.PublishDiagnosticsParams {
+	ctx = reqcache.WithCache(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	uri := params.TextDocument.URI
@@ -297,6 +299,7 @@ func (a *App) DidOpen(ctx context.Context, params domain.DidOpenTextDocumentPara
 // DidChange applies full-sync changes to an open document and publishes its
 // diagnostics.
 func (a *App) DidChange(ctx context.Context, params domain.DidChangeTextDocumentParams) []domain.PublishDiagnosticsParams {
+	ctx = reqcache.WithCache(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	uri := params.TextDocument.URI
@@ -315,6 +318,7 @@ func (a *App) DidChange(ctx context.Context, params domain.DidChangeTextDocument
 // DidSave refreshes the open document buffer if the save includes text and
 // publishes diagnostics.
 func (a *App) DidSave(ctx context.Context, params domain.DidSaveTextDocumentParams) []domain.PublishDiagnosticsParams {
+	ctx = reqcache.WithCache(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	uri := params.TextDocument.URI
@@ -364,6 +368,7 @@ func (a *App) DidClose(ctx context.Context, params domain.DidCloseTextDocumentPa
 // DidChangeWatchedFiles refreshes diagnostics for each open non-excluded
 // document.
 func (a *App) DidChangeWatchedFiles(ctx context.Context, _ domain.DidChangeWatchedFilesParams) []domain.PublishDiagnosticsParams {
+	ctx = reqcache.WithCache(ctx)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	uris := make([]string, 0, len(a.docs))

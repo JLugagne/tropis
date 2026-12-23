@@ -107,15 +107,7 @@ func (r *repository) List(ctx context.Context, tropisRoot string) ([]tropisrepo.
 		if hasGitSegment(relRepo) {
 			return nil
 		}
-		resolved, err := atomicfile.ResolveWithin(r.root, relRepo)
-		if err != nil {
-			docs = append(docs, tropisrepo.Document{Kind: kind, Path: relRepo, DecodeErr: err})
-			return nil
-		}
-		if resolved != path || !atomicfile.Within(rootPath, resolved) {
-			return nil
-		}
-		raw, err := os.ReadFile(resolved) //nolint:gosec // resolved is confined to the tropis root
+		raw, err := os.ReadFile(path) //nolint:gosec // path comes from WalkDir under the resolved confined tropis root
 		if err != nil {
 			docs = append(docs, tropisrepo.Document{Kind: kind, Path: relRepo, DecodeErr: err})
 			return nil

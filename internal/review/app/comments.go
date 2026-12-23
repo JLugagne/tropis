@@ -10,7 +10,7 @@ import (
 
 // ListComments returns the comments that match filter sorted by identifier.
 func (a *App) ListComments(ctx context.Context, filter domain.CommentFilter) ([]*domain.Comment, error) {
-	ref, err := a.load(ctx)
+	ref, err := a.loadCached(ctx)
 	if err != nil {
 		return nil, err
 	}

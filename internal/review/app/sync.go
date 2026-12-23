@@ -11,8 +11,9 @@ import (
 
 // SyncCheck reports stale validated rules and stale accepted decision records
 // without writing any file.
+// SyncCheck reports stale documents without writing.
 func (a *App) SyncCheck(ctx context.Context) (*domain.SyncReport, error) {
-	ref, err := a.load(ctx)
+	ref, err := a.loadCached(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -18,6 +18,58 @@ type Config struct {
 type Referential struct {
 	Rules     map[string]*Rule
 	Ingresses map[string]*Ingress
+	Hashes    HashSource
+}
+
+// HashSource computes semantic hashes on demand for a loaded referential.
+type HashSource interface {
+	RuleHash(id string) string
+	UnitHash(ruleID, unit string) string
+	IngressHash(id string) string
+}
+
+// RuleHash returns the current semantic hash of rule id.
+func (r *Referential) RuleHash(id string) string {
+	if r == nil {
+		return ""
+	}
+	if r.Hashes != nil {
+		return r.Hashes.RuleHash(id)
+	}
+	if rule := r.Rules[id]; rule != nil {
+		return rule.Hash
+	}
+	return ""
+}
+
+// UnitHash returns the current hash of unit suffix in rule ruleID.
+func (r *Referential) UnitHash(ruleID, unit string) string {
+	if r == nil {
+		return ""
+	}
+	if r.Hashes != nil {
+		return r.Hashes.UnitHash(ruleID, unit)
+	}
+	if rule := r.Rules[ruleID]; rule != nil {
+		if u := rule.Units[unit]; u != nil {
+			return u.Hash
+		}
+	}
+	return ""
+}
+
+// IngressHash returns the current semantic hash of ingress id.
+func (r *Referential) IngressHash(id string) string {
+	if r == nil {
+		return ""
+	}
+	if r.Hashes != nil {
+		return r.Hashes.IngressHash(id)
+	}
+	if ingress := r.Ingresses[id]; ingress != nil {
+		return ingress.Hash
+	}
+	return ""
 }
 
 // Rule is the hover and diagnostic view of one rule.

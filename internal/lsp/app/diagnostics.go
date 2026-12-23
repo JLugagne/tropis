@@ -67,16 +67,16 @@ func buildDiagnostics(doc *openDocument, ref *domain.Referential) []domain.Diagn
 					diags = append(diags, unknownUnitDiagnostic(occ, rng))
 					continue
 				}
-				current = unit.Hash
+				current = ref.UnitHash(occ.Document, occ.Unit)
 			} else {
-				current = rule.Hash
+				current = ref.RuleHash(occ.Document)
 			}
 		} else {
 			if occ.Unit != "" {
 				diags = append(diags, unknownUnitDiagnostic(occ, rng))
 				continue
 			}
-			current = ingress.Hash
+			current = ref.IngressHash(occ.Document)
 		}
 		switch {
 		case occ.Hash == "":

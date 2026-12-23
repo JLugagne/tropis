@@ -14,7 +14,7 @@ func sortDecisions(decisions []*domain.Decision) {
 
 // ListDecisions returns every decision record sorted by identifier.
 func (a *App) ListDecisions(ctx context.Context) ([]*domain.Decision, error) {
-	ref, err := a.load(ctx)
+	ref, err := a.loadCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +25,7 @@ func (a *App) ListDecisions(ctx context.Context) ([]*domain.Decision, error) {
 
 // GetDecision returns the decision record with id.
 func (a *App) GetDecision(ctx context.Context, id string) (*domain.Decision, error) {
-	ref, err := a.load(ctx)
+	ref, err := a.loadCached(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/JLugagne/tropis/internal/model/domain"
 	"github.com/JLugagne/tropis/internal/model/domain/repositories/tropisrepo"
+	"github.com/JLugagne/tropis/internal/pkg/reqcache"
 	"github.com/JLugagne/tropis/internal/pkg/yamlutil"
 )
 
@@ -42,55 +43,59 @@ func (a *App) readConfigFrom(ctx context.Context, repo tropisrepo.Repository) (t
 
 // Config returns the repository configuration with defaults applied.
 func (a *App) Config(ctx context.Context) (domain.Config, error) {
-	return a.configFrom(ctx, a.repo)
+	return a.configFrom(ctx, a.repo, "default")
 }
 
 // ConfigAt returns the repository configuration for repoRoot with defaults
 // applied.
 func (a *App) ConfigAt(ctx context.Context, repoRoot string) (domain.Config, error) {
-	return a.configFrom(ctx, a.repoFor(repoRoot))
+	return a.configFrom(ctx, a.repoFor(repoRoot), "root:"+repoRoot)
 }
 
-func (a *App) configFrom(ctx context.Context, repo tropisrepo.Repository) (domain.Config, error) {
-	doc, _, findings, err := a.readConfigFrom(ctx, repo)
-	if err != nil {
-		return domain.Config{}, err
-	}
-	if len(findings) > 0 {
-		return domain.Config{}, fmt.Errorf("%s: %s", findings[0].Code, findings[0].Message)
-	}
-	if err := doc.Config.ValidateRoot(); err != nil {
-		return domain.Config{}, err
-	}
-	return doc.Config, nil
+func (a *App) configFrom(ctx context.Context, repo tropisrepo.Repository, cacheKey string) (domain.Config, error) {
+	return reqcache.GetOrLoad(ctx, "model.config:"+cacheKey, func() (domain.Config, error) {
+		doc, _, findings, err := a.readConfigFrom(ctx, repo)
+		if err != nil {
+			return domain.Config{}, err
+		}
+		if len(findings) > 0 {
+			return domain.Config{}, fmt.Errorf("%s: %s", findings[0].Code, findings[0].Message)
+		}
+		if err := doc.Config.ValidateRoot(); err != nil {
+			return domain.Config{}, err
+		}
+		return doc.Config, nil
+	})
 }
 
 // Load returns the parsed referential. A configuration or parse error is an
 // error.
 func (a *App) Load(ctx context.Context) (*domain.Referential, error) {
-	return a.loadFrom(ctx, a.repo)
+	return a.loadFrom(ctx, a.repo, "default")
 }
 
 // LoadAt returns the parsed referential rooted at repoRoot.
 func (a *App) LoadAt(ctx context.Context, repoRoot string) (*domain.Referential, error) {
-	return a.loadFrom(ctx, a.repoFor(repoRoot))
+	return a.loadFrom(ctx, a.repoFor(repoRoot), "root:"+repoRoot)
 }
 
-func (a *App) loadFrom(ctx context.Context, repo tropisrepo.Repository) (*domain.Referential, error) {
-	cfg, err := a.configFrom(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	docs, err := repo.List(ctx, cfg.Root)
-	if err != nil {
-		return nil, err
-	}
-	ref, findings := buildReferential(cfg, docs)
-	if len(findings) > 0 {
-		f := findings[0]
-		return nil, domain.Wrap(domain.ErrValidation, "INVALID_DOCUMENT", f.File+": "+f.Message)
-	}
-	return ref, nil
+func (a *App) loadFrom(ctx context.Context, repo tropisrepo.Repository, cacheKey string) (*domain.Referential, error) {
+	return reqcache.GetOrLoad(ctx, "model.load:"+cacheKey, func() (*domain.Referential, error) {
+		cfg, err := a.configFrom(ctx, repo, cacheKey)
+		if err != nil {
+			return nil, err
+		}
+		docs, err := repo.List(ctx, cfg.Root)
+		if err != nil {
+			return nil, err
+		}
+		ref, findings := buildReferential(cfg, docs)
+		if len(findings) > 0 {
+			f := findings[0]
+			return nil, domain.Wrap(domain.ErrValidation, "INVALID_DOCUMENT", f.File+": "+f.Message)
+		}
+		return ref, nil
+	})
 }
 
 func buildReferential(cfg domain.Config, docs []tropisrepo.Document) (*domain.Referential, []domain.Finding) {

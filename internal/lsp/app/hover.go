@@ -135,11 +135,11 @@ func targetTooltip(occ domain.TagOccurrence, ref *domain.Referential) string {
 			}
 			writeUnit(&b, unit)
 			b.WriteString("\n")
-			b.WriteString(freshness(occ.Hash, unit.Hash))
+			b.WriteString(freshness(occ.Hash, ref.UnitHash(rule.ID, occ.Unit)))
 			return b.String()
 		}
 		b.WriteString("\n")
-		b.WriteString(freshness(occ.Hash, rule.Hash))
+		b.WriteString(freshness(occ.Hash, ref.RuleHash(rule.ID)))
 		return b.String()
 	}
 	writeIngress(&b, ingress)
@@ -148,7 +148,7 @@ func targetTooltip(occ domain.TagOccurrence, ref *domain.Referential) string {
 		return b.String()
 	}
 	b.WriteString("\n")
-	b.WriteString(freshness(occ.Hash, ingress.Hash))
+	b.WriteString(freshness(occ.Hash, ref.IngressHash(ingress.ID)))
 	return b.String()
 }
 

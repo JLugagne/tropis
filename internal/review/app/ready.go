@@ -13,7 +13,7 @@ import (
 // repository when id is empty, are clear for implementation.
 // @implements(REV-INB-002#3803a3e2)
 func (a *App) Ready(ctx context.Context, id string) (*domain.ReadyReport, error) {
-	ref, err := a.load(ctx)
+	ref, err := a.loadCached(ctx)
 	if err != nil {
 		return nil, err
 	}

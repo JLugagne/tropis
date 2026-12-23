@@ -10,7 +10,7 @@ import (
 
 // ListInbox returns the inbox items that match filter sorted by identifier.
 func (a *App) ListInbox(ctx context.Context, filter domain.InboxFilter) ([]*domain.InboxItem, error) {
-	ref, err := a.load(ctx)
+	ref, err := a.loadCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +33,7 @@ func (a *App) ListInbox(ctx context.Context, filter domain.InboxFilter) ([]*doma
 
 // GetInbox returns the inbox item with id.
 func (a *App) GetInbox(ctx context.Context, id string) (*domain.InboxItem, error) {
-	ref, err := a.load(ctx)
+	ref, err := a.loadCached(ctx)
 	if err != nil {
 		return nil, err
 	}

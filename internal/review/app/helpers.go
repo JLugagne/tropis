@@ -6,11 +6,20 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/JLugagne/tropis/internal/pkg/reqcache"
 	"github.com/JLugagne/tropis/internal/review/domain"
 )
 
 func (a *App) load(ctx context.Context) (*domain.Referential, error) {
 	return a.port.Load(ctx)
+}
+
+// loadCached shares one review referential across read use cases in the same
+// request cache scope. Command use cases keep calling load directly.
+func (a *App) loadCached(ctx context.Context) (*domain.Referential, error) {
+	return reqcache.GetOrLoad(ctx, "review.load", func() (*domain.Referential, error) {
+		return a.port.Load(ctx)
+	})
 }
 
 func unknownRule(id string) error {

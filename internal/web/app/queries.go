@@ -4,8 +4,15 @@ import (
 	"context"
 	"sort"
 
+	"github.com/JLugagne/tropis/internal/pkg/reqcache"
 	"github.com/JLugagne/tropis/internal/web/domain"
 )
+
+// withRequestCache attaches a request-scoped cache so model, review and
+// traceability ports share one loaded referential within one read request.
+func withRequestCache(ctx context.Context) context.Context {
+	return reqcache.WithCache(ctx)
+}
 
 func ruleFresh(r domain.RuleView) bool {
 	return r.Status == "validated" &&
@@ -81,6 +88,7 @@ func findIngressView(snap *domain.Snapshot, id string) *domain.IngressView {
 
 // Overview returns the counts of every view.
 func (a *App) Overview(ctx context.Context) (*domain.Overview, error) {
+	ctx = withRequestCache(ctx)
 	snap, err := a.model.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -170,6 +178,7 @@ func (a *App) Overview(ctx context.Context) (*domain.Overview, error) {
 
 // ListRules returns every rule summary sorted by identifier.
 func (a *App) ListRules(ctx context.Context) ([]domain.RuleSummary, error) {
+	ctx = withRequestCache(ctx)
 	snap, err := a.model.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -199,6 +208,7 @@ func (a *App) ListRules(ctx context.Context) ([]domain.RuleSummary, error) {
 
 // GetRule returns the full detail of a rule.
 func (a *App) GetRule(ctx context.Context, id string) (*domain.RuleDetail, error) {
+	ctx = withRequestCache(ctx)
 	snap, err := a.model.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -211,6 +221,7 @@ func (a *App) GetRule(ctx context.Context, id string) (*domain.RuleDetail, error
 }
 
 func (a *App) buildRuleDetail(ctx context.Context, cfg domain.Config, r domain.RuleView) (*domain.RuleDetail, error) {
+	ctx = withRequestCache(ctx)
 	comments, err := a.review.ListComments(ctx, domain.CommentFilter{Target: r.ID})
 	if err != nil {
 		return nil, err
@@ -250,6 +261,7 @@ func (a *App) buildRuleDetail(ctx context.Context, cfg domain.Config, r domain.R
 
 // ListIngresses returns every ingress summary sorted by identifier.
 func (a *App) ListIngresses(ctx context.Context) ([]domain.IngressSummary, error) {
+	ctx = withRequestCache(ctx)
 	snap, err := a.model.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -273,6 +285,7 @@ func (a *App) ListIngresses(ctx context.Context) ([]domain.IngressSummary, error
 
 // GetIngress returns the detail of an ingress point.
 func (a *App) GetIngress(ctx context.Context, id string) (*domain.IngressDetail, error) {
+	ctx = withRequestCache(ctx)
 	snap, err := a.model.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -311,6 +324,7 @@ func (a *App) GetIngress(ctx context.Context, id string) (*domain.IngressDetail,
 
 // ListInbox returns the inbox items that match filter.
 func (a *App) ListInbox(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+	ctx = withRequestCache(ctx)
 	items, err := a.review.ListInbox(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -323,11 +337,12 @@ func (a *App) ListInbox(ctx context.Context, filter domain.InboxFilter) ([]domai
 
 // GetInbox returns one inbox item.
 func (a *App) GetInbox(ctx context.Context, id string) (*domain.InboxItem, error) {
-	return a.review.GetInbox(ctx, id)
+	return a.review.GetInbox(withRequestCache(ctx), id)
 }
 
 // ListDecisions returns every decision summary sorted by identifier.
 func (a *App) ListDecisions(ctx context.Context) ([]domain.DecisionSummary, error) {
+	ctx = withRequestCache(ctx)
 	decisions, err := a.review.ListDecisions(ctx)
 	if err != nil {
 		return nil, err
@@ -356,6 +371,7 @@ func (a *App) ListDecisions(ctx context.Context) ([]domain.DecisionSummary, erro
 
 // GetDecision returns the detail of a decision record.
 func (a *App) GetDecision(ctx context.Context, id string) (*domain.Decision, error) {
+	ctx = withRequestCache(ctx)
 	d, err := a.review.GetDecision(ctx, id)
 	if err != nil {
 		return nil, err
@@ -364,6 +380,7 @@ func (a *App) GetDecision(ctx context.Context, id string) (*domain.Decision, err
 }
 
 func (a *App) buildDecisionDetail(ctx context.Context, d domain.Decision) (*domain.Decision, error) {
+	ctx = withRequestCache(ctx)
 	comments, err := a.review.ListComments(ctx, domain.CommentFilter{Target: d.ID})
 	if err != nil {
 		return nil, err
@@ -381,7 +398,7 @@ func (a *App) buildDecisionDetail(ctx context.Context, d domain.Decision) (*doma
 
 // ListComments returns the comments that match filter.
 func (a *App) ListComments(ctx context.Context, filter domain.CommentFilter) ([]domain.Comment, error) {
-	comments, err := a.review.ListComments(ctx, filter)
+	comments, err := a.review.ListComments(withRequestCache(ctx), filter)
 	if err != nil {
 		return nil, err
 	}
@@ -393,6 +410,7 @@ func (a *App) ListComments(ctx context.Context, filter domain.CommentFilter) ([]
 
 // ListFiles lists regular files in the tropis root.
 func (a *App) ListFiles(ctx context.Context) ([]domain.FileEntry, error) {
+	ctx = withRequestCache(ctx)
 	cfg, err := a.model.Config(ctx)
 	if err != nil {
 		return nil, err
@@ -409,6 +427,7 @@ func (a *App) ListFiles(ctx context.Context) ([]domain.FileEntry, error) {
 
 // ReadFile reads one repository file with path confinement.
 func (a *App) ReadFile(ctx context.Context, path string) (*domain.FileContent, error) {
+	ctx = withRequestCache(ctx)
 	if path == "" {
 		return nil, domain.ErrMissingPath
 	}
@@ -421,7 +440,7 @@ func (a *App) ReadFile(ctx context.Context, path string) (*domain.FileContent, e
 
 // Verify recomputes and returns the verification report.
 func (a *App) Verify(ctx context.Context) (*domain.VerificationReport, error) {
-	report, err := a.trace.Verify(ctx)
+	report, err := a.trace.Verify(withRequestCache(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -436,6 +455,7 @@ func (a *App) Verify(ctx context.Context) (*domain.VerificationReport, error) {
 
 // ListDomains returns every bounded domain summary sorted by name.
 func (a *App) ListDomains(ctx context.Context) ([]domain.DomainSummary, error) {
+	ctx = withRequestCache(ctx)
 	snap, err := a.model.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -485,6 +505,7 @@ func (a *App) ListDomains(ctx context.Context) ([]domain.DomainSummary, error) {
 
 // GetDomain returns the detail of one bounded domain.
 func (a *App) GetDomain(ctx context.Context, name string) (*domain.DomainDetail, error) {
+	ctx = withRequestCache(ctx)
 	snap, err := a.model.Snapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -570,6 +591,7 @@ func (a *App) GetDomain(ctx context.Context, name string) (*domain.DomainDetail,
 
 // Report returns the live implementation and test mapping report.
 func (a *App) Report(ctx context.Context, id string) (*domain.MappingReport, error) {
+	ctx = withRequestCache(ctx)
 	rep, err := a.trace.Report(ctx, id)
 	if err != nil {
 		return nil, err
