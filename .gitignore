@@ -12,3 +12,6 @@ build/
 *.test
 *.out
 coverage.*
+
+# Local agent configuration
+.claude/
