@@ -277,6 +277,7 @@ type IngressDetail struct {
 	SemanticHash  string                `json:"semantic_hash"`
 	Verification  *VerificationDocument `json:"verification,omitempty"`
 	Comments      []Comment             `json:"comments"`
+	Blocking      []InboxReference      `json:"blocking,omitempty"`
 }
 
 type RuleCounts struct {
@@ -482,6 +483,7 @@ type RuleMapping struct {
 
 type IngressMapping struct {
 	ID          string     `json:"id"`
+	Domain      string     `json:"domain,omitempty"`
 	IngressKind string     `json:"ingress_kind"`
 	Operation   string     `json:"operation"`
 	Actor       string     `json:"actor"`

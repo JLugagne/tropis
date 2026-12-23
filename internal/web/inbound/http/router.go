@@ -21,7 +21,7 @@ type server struct {
 }
 
 // SetupRouter mounts the API and the embedded UI with the security policy cfg.
-// @implements(WEB-API-001#3bbead9a, WEB-IN-002#81d39d18)
+// @implements(WEB-API-001#32819540, WEB-IN-002#40f61b42)
 func SetupRouter(app App, assets fs.FS, cfg domain.SecurityConfig) nethttp.Handler {
 	s := &server{app: app, assets: assets}
 	mux := nethttp.NewServeMux()

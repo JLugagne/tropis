@@ -58,6 +58,7 @@ type Report struct {
 	OK              bool
 	Documents       []DocumentReport
 	Issues          []Issue
+	Warnings        []Warning
 	StaleCount      int
 	MissingCount    int
 	UnknownCount    int

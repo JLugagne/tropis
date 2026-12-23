@@ -580,6 +580,59 @@ func TestVerifyInvariantStaleNeverMissing(t *testing.T) {
 	if issue == nil {
 		t.Fatal("stale invariant tag must emit a stale issue")
 	}
+	if report.StaleCount != 1 {
+		t.Fatalf("StaleCount = %d, want 1 (must not double-count invariant stale tag)", report.StaleCount)
+	}
+}
+
+func TestVerifyMultipleStaleTagsPreservesAllHashesAndCounts(t *testing.T) {
+	snap := &modelport.Snapshot{
+		Config: baseConfig(),
+		Rules:  []modelport.RuleView{rule(scenario("S1", s1Hash))},
+	}
+	tags := []domain.Tag{
+		tag("implements", "SHR-ACL-012", ruleHash, 1),
+		tag("test", "SHR-ACL-012.S1", "11111111", 7),
+		tag("test", "SHR-ACL-012.S1", "22222222", 12),
+	}
+	report := verifyApp(t, snap, tags, nil)
+	if report.OK {
+		t.Fatal("report must fail")
+	}
+	if report.StaleCount != 2 {
+		t.Fatalf("StaleCount = %d, want 2", report.StaleCount)
+	}
+	foundSecond := false
+	for _, is := range report.Issues {
+		if is.Kind == "stale" && is.OldHash == "22222222" && is.Line == 12 {
+			foundSecond = true
+		}
+	}
+	if !foundSecond {
+		t.Fatalf("expected second stale tag hash 22222222 to be preserved in issues: %+v", report.Issues)
+	}
+}
+
+func TestVerifySurfacesScannerWarnings(t *testing.T) {
+	snap := &modelport.Snapshot{Config: baseConfig(), Rules: []modelport.RuleView{rule()}}
+	model := &modelporttest.MockModel{
+		SnapshotFn: func(ctx context.Context) (*modelport.Snapshot, error) { return snap, nil },
+	}
+	scanner := &sourcescantest.MockScanner{
+		ScanFn: func(ctx context.Context, tropisRoot string, exclude []string, kinds []string) ([]domain.Tag, []domain.MalformedTag, []domain.Warning, error) {
+			return []domain.Tag{tag("implements", "SHR-ACL-012", ruleHash, 1)}, nil, []domain.Warning{
+				{File: "secret.go", Message: "permission denied"},
+			}, nil
+		},
+	}
+	a := app.New(app.Deps{Model: model, Scanner: scanner})
+	report, err := a.Verify(context.Background())
+	if err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+	if len(report.Warnings) != 1 || report.Warnings[0].File != "secret.go" {
+		t.Fatalf("Warnings = %+v, want 1 warning for secret.go", report.Warnings)
+	}
 }
 
 func findDoc(report *domain.Report, id string) *domain.DocumentReport {

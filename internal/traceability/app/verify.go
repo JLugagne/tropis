@@ -125,7 +125,7 @@ func (a *App) Verify(ctx context.Context) (*domain.Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	tags, malformed, _, err := a.scanner.Scan(ctx, snap.Config.Root, snap.Config.ScanExclude, snap.Config.Tags)
+	tags, malformed, warnings, err := a.scanner.Scan(ctx, snap.Config.Root, snap.Config.ScanExclude, snap.Config.Tags)
 	if err != nil {
 		return nil, err
 	}
@@ -258,12 +258,30 @@ func (a *App) Verify(ctx context.Context) (*domain.Report, error) {
 		reports[i].OK = rowOK[reports[i].ID] && !issueDocs[reports[i].ID]
 	}
 
+	type staleKey struct {
+		doc  string
+		unit string
+		kind string
+		file string
+		line int
+	}
+	seenStale := map[staleKey]bool{}
 	staleCount, missingCount, unknownCount := 0, 0, 0
 	for _, rep := range reports {
 		for _, row := range rep.Rows {
 			switch row.Status {
 			case domain.StatusStale:
-				staleCount++
+				if len(row.Locations) == 0 {
+					staleCount++
+				} else {
+					for _, loc := range row.Locations {
+						k := staleKey{doc: row.Document, unit: row.Unit, kind: row.Kind, file: loc.File, line: loc.Line}
+						if !seenStale[k] {
+							seenStale[k] = true
+							staleCount++
+						}
+					}
+				}
 			case domain.StatusMissing:
 				missingCount++
 			case domain.StatusUnknown:
@@ -275,7 +293,11 @@ func (a *App) Verify(ctx context.Context) (*domain.Report, error) {
 	for _, is := range issues {
 		switch is.Kind {
 		case "stale":
-			staleCount++
+			k := staleKey{doc: is.Document, unit: is.Unit, kind: is.TagKind, file: is.File, line: is.Line}
+			if !seenStale[k] {
+				seenStale[k] = true
+				staleCount++
+			}
 		case "malformed":
 			malformedCount++
 		case "orphan":
@@ -301,6 +323,7 @@ func (a *App) Verify(ctx context.Context) (*domain.Report, error) {
 		OK:              ok,
 		Documents:       reports,
 		Issues:          issues,
+		Warnings:        warnings,
 		StaleCount:      staleCount,
 		MissingCount:    missingCount,
 		UnknownCount:    unknownCount,
@@ -465,6 +488,10 @@ func implementationRow(d *docInfo, idx *tagIndex, required bool) (*domain.Row, [
 		for _, it := range b.stale {
 			issues = append(issues, staleIssue(d.id, "", "implements", it))
 		}
+	} else if len(b.stale) > 1 {
+		for _, it := range b.stale[1:] {
+			issues = append(issues, staleIssue(d.id, "", "implements", it))
+		}
 	}
 	return row, issues
 }
@@ -587,6 +614,9 @@ func allModeRows(d *docInfo, u *unitInfo, idx *tagIndex, kinds []string) ([]doma
 			CurrentHash: b.stale[0].current,
 			Required:    true,
 		})
+		for _, it := range b.stale[1:] {
+			issues = append(issues, staleIssue(d.id, u.suffix, kind, it))
+		}
 	}
 	issues = append(issues, extraKindIssues(d, u, idx, required)...)
 	return rows, issues
@@ -656,6 +686,9 @@ func anyModeRows(d *docInfo, u *unitInfo, idx *tagIndex, kinds []string) ([]doma
 				CurrentHash: b.stale[0].current,
 				Required:    true,
 			})
+			for _, it := range b.stale[1:] {
+				issues = append(issues, staleIssue(d.id, u.suffix, kind, it))
+			}
 		}
 	default:
 		if len(unique) > 0 {

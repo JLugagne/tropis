@@ -213,6 +213,7 @@ type RuleMapping struct {
 // IngressMapping is one ingress point with the tags that target it.
 type IngressMapping struct {
 	ID          string
+	Domain      string
 	IngressKind string
 	Operation   string
 	Actor       string
@@ -343,6 +344,7 @@ type IngressDetail struct {
 	SemanticHash  string
 	Verification  *VerificationDocument
 	Comments      []Comment
+	Blocking      []InboxReference
 }
 
 // DecisionSummary is the list item of a decision record.

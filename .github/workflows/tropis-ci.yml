@@ -49,10 +49,26 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository with base history
+      - name: Checkout repository with full history
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Fetch PR base and head commits
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+          git cat-file -e "${BASE_SHA}^{commit}"
+          git cat-file -e "${HEAD_SHA}^{commit}"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
 
       - name: Detect changes to human validation fields or guardrails
         id: detect
@@ -61,43 +77,53 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          SPEC_DIFF=$(git diff -U0 "$BASE_SHA" "$HEAD_SHA" -- docs/specs/ || true)
-          GUARD_FILES=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- .github/CODEOWNERS .github/workflows/tropis-ci.yml .claude/settings.json || true)
-
-          NEEDS_OWNER=false
-          if echo "$SPEC_DIFF" | grep -Eq '^[+-][[:space:]]*(validated_hash:|glossary_hash:|status:[[:space:]]*(validated|accepted))'; then
-            NEEDS_OWNER=true
-          fi
-          if [ -n "$GUARD_FILES" ]; then
-            NEEDS_OWNER=true
-          fi
+          RESULT=$(go run ./cmd/ci-guard --base "$BASE_SHA" --head "$HEAD_SHA")
+          echo "$RESULT"
+          NEEDS_OWNER=$(node -e "const r = JSON.parse(process.argv[1]); console.log(r.needs_owner ? 'true' : 'false');" "$RESULT")
           echo "needs_owner=$NEEDS_OWNER" >> "$GITHUB_OUTPUT"
 
-      - name: Require human CODEOWNER approval distinct from PR author
+      - name: Require human CODEOWNER approval on current head commit
         if: steps.detect.outputs.needs_owner == 'true'
         uses: actions/github-script@v7
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         with:
           script: |
-            const fs = require('fs');
+            const { execFileSync } = require('child_process');
             const pr = context.payload.pull_request;
-            if (!pr) {
-              core.setFailed('Missing pull_request payload.');
+            if (!pr || !pr.head || !pr.head.sha) {
+              core.setFailed('Missing pull_request payload or head SHA.');
               return;
             }
             const author = (pr.user && pr.user.login ? pr.user.login : '').toLowerCase();
+            const headSha = pr.head.sha;
+            const baseSha = process.env.BASE_SHA;
 
-            // Extract @handles from .github/CODEOWNERS
-            const codeownersText = fs.existsSync('.github/CODEOWNERS')
-              ? fs.readFileSync('.github/CODEOWNERS', 'utf8')
-              : '';
+            // Read .github/CODEOWNERS strictly from the trusted base branch.
+            let codeownersText = '';
+            try {
+              codeownersText = execFileSync('git', ['show', `${baseSha}:.github/CODEOWNERS`], { encoding: 'utf8' });
+            } catch (err) {
+              core.setFailed(`REV-VAL-001: Unable to read .github/CODEOWNERS from base commit ${baseSha}.`);
+              return;
+            }
+
+            // Extract individual @user handles only (skip @org/team slugs).
             const owners = new Set();
             for (const line of codeownersText.split(/\r?\n/)) {
               const trimmed = line.trim();
               if (!trimmed || trimmed.startsWith('#')) continue;
-              const matches = trimmed.match(/@[A-Za-z0-9_-]+/g) || [];
-              for (const m of matches) {
-                owners.add(m.slice(1).toLowerCase());
+              const tokens = trimmed.split(/\s+/).slice(1);
+              for (const tok of tokens) {
+                if (/^@[A-Za-z0-9-]+$/.test(tok)) {
+                  owners.add(tok.slice(1).toLowerCase());
+                }
               }
+            }
+
+            if (owners.size === 0) {
+              core.setFailed('REV-VAL-001: Base .github/CODEOWNERS declares no individual human CODEOWNERS.');
+              return;
             }
 
             const reviews = await github.paginate(github.rest.pulls.listReviews, {
@@ -107,29 +133,33 @@ jobs:
               per_page: 100
             });
 
-            // Keep latest decisive review per reviewer
+            // Keep latest decisive review per reviewer, preserving commit_id.
             const latestByUser = new Map();
             for (const r of reviews) {
               if (!r.user || !r.user.login) continue;
               const state = (r.state || '').toUpperCase();
               if (state === 'APPROVED' || state === 'CHANGES_REQUESTED' || state === 'DISMISSED') {
-                latestByUser.set(r.user.login.toLowerCase(), state);
+                latestByUser.set(r.user.login.toLowerCase(), {
+                  state,
+                  commitId: r.commit_id || ''
+                });
               }
             }
 
             const validApprovers = [];
-            for (const [reviewer, state] of latestByUser.entries()) {
-              if (state !== 'APPROVED') continue;
+            for (const [reviewer, info] of latestByUser.entries()) {
+              if (info.state !== 'APPROVED') continue;
+              if (info.commitId !== headSha) continue;
               if (reviewer === author) continue;
-              if (owners.size > 0 && !owners.has(reviewer)) continue;
+              if (!owners.has(reviewer)) continue;
               validApprovers.push(reviewer);
             }
 
             if (validApprovers.length === 0) {
               core.setFailed(
-                'REV-VAL-001: This PR modifies validated_hash, glossary_hash, validated/accepted status, or CI/permission guardrails. ' +
-                'An APPROVED review from a human CODEOWNER distinct from the PR author is required before merge.'
+                `REV-VAL-001: This PR modifies validated_hash, glossary_hash, validated/accepted status, or CI/permission guardrails. ` +
+                `An APPROVED review on head commit ${headSha} from a human CODEOWNER distinct from the PR author is required before merge.`
               );
               return;
             }
-            core.info(`Human validation guard satisfied by CODEOWNER approval from: ${validApprovers.join(', ')}`);
+            core.info(`Human validation guard satisfied on ${headSha} by CODEOWNER approval from: ${validApprovers.join(', ')}`);

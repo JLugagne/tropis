@@ -168,4 +168,45 @@ func TestSaveInboxOmitsEmptyResolutionRefAndOptionConsequence(t *testing.T) {
 	if strings.Contains(string(rawDec), "date:") {
 		t.Fatalf("expected empty decision.date to be omitted, got:\n%s", string(rawDec))
 	}
+
+	zeroRule := domain.ReconstituteRule(domain.RuleData{
+		ID:        "TST-AA-001",
+		Domain:    "test",
+		Title:     "Zero rev rule",
+		Status:    domain.RuleDraft,
+		Rev:       0,
+		Traceable: true,
+		Statement: "Statement.",
+	})
+	if err := repo.SaveRule(context.Background(), tropisRoot, zeroRule); err != nil {
+		t.Fatalf("SaveRule: %v", err)
+	}
+	rawRule, err := os.ReadFile(filepath.Join(dir, tropisRoot, "domains", "test", "rules", "TST-AA-001.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawRule), "rev:") {
+		t.Fatalf("expected zero rule rev to be omitted, got:\n%s", string(rawRule))
+	}
+
+	zeroDec := domain.ReconstituteDecision(domain.DecisionData{
+		ID:           "ADR-0002",
+		Kind:         "adr",
+		Title:        "Zero rev decision",
+		Status:       domain.DecisionProposed,
+		Rev:          0,
+		Context:      "Context.",
+		Decision:     "Decision.",
+		Consequences: "Consequences.",
+	})
+	if err := repo.SaveDecision(context.Background(), tropisRoot, zeroDec); err != nil {
+		t.Fatalf("SaveDecision zero rev: %v", err)
+	}
+	rawZeroDec, err := os.ReadFile(filepath.Join(dir, tropisRoot, "decisions", "ADR-0002.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(rawZeroDec), "rev:") {
+		t.Fatalf("expected zero decision rev to be omitted, got:\n%s", string(rawZeroDec))
+	}
 }

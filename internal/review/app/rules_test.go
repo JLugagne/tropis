@@ -117,3 +117,47 @@ func TestRejectRuleRefusesUnknownAndDeprecated(t *testing.T) {
 		t.Fatalf("refused reject must not write")
 	}
 }
+
+func TestValidateRuleRefusesUnknownTermGlossaryError(t *testing.T) {
+	r := rule("REV-VAL-001", domain.RuleStatusDraft, "", "", "aaaa1111", "")
+	r.GlossaryError = `unknown term "Missing Term" in domain glossary`
+	h := newHarness(t, &domain.Referential{Rules: []*domain.RuleState{r}})
+
+	_, err := h.app.ValidateRule(context.Background(), "REV-VAL-001")
+	requireErrorIs(t, err, domain.ErrValidation)
+	if len(h.ruleSaves) != 0 {
+		t.Fatalf("rule with glossary error must not be validated")
+	}
+}
+
+func TestValidateRuleAutoResolvesReopenChangeRequest(t *testing.T) {
+	reopenItem, err := domain.NewInboxItem(domain.InboxData{
+		ID:         "INB-0010",
+		Kind:       domain.InboxKindChangeRequest,
+		Targets:    []string{"REV-VAL-001"},
+		Blocking:   false,
+		OpenedBy:   domain.AuthorAgent,
+		AssignedTo: domain.AuthorHuman,
+		Title:      "Reopen REV-VAL-001 for review",
+	}, "Semantic hash changed.", fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherItem := inboxItem("INB-0011", domain.InboxKindQuestion, domain.InboxStatusOpen, false, []string{"REV-VAL-001"}, domain.AuthorHuman)
+
+	ref := &domain.Referential{
+		Rules:      []*domain.RuleState{rule("REV-VAL-001", domain.RuleStatusDraft, "old", "old", "aaaa1111", "bbbb2222")},
+		InboxItems: []*domain.InboxItem{reopenItem, otherItem},
+	}
+	h := newHarness(t, ref)
+
+	if _, err := h.app.ValidateRule(context.Background(), "REV-VAL-001"); err != nil {
+		t.Fatalf("ValidateRule: %v", err)
+	}
+	if h.ref.InboxByID("INB-0010").Status() != domain.InboxStatusResolved {
+		t.Fatalf("expected reopen item INB-0010 to be auto-resolved, got %s", h.ref.InboxByID("INB-0010").Status())
+	}
+	if h.ref.InboxByID("INB-0011").Status() != domain.InboxStatusOpen {
+		t.Fatalf("unrelated question item INB-0011 must stay open, got %s", h.ref.InboxByID("INB-0011").Status())
+	}
+}

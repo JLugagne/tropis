@@ -114,6 +114,9 @@ func (r *Referential) DependsOnClosure(start string) []string {
 			if visited[target] {
 				continue
 			}
+			if r.RuleByID(target) == nil && (r.DecisionByID(target) != nil || r.HasIngress(target)) {
+				continue
+			}
 			visited[target] = true
 			stack = append(stack, target)
 		}

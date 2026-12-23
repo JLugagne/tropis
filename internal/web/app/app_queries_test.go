@@ -25,6 +25,11 @@ func newApp(model *modelporttest.MockModel, review *reviewporttest.MockReview, t
 			return domain.Config{Root: "docs/specs"}, nil
 		}
 	}
+	if model != nil && model.HashesOverrideFn == nil {
+		model.HashesOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.HashView, error) {
+			return nil, nil
+		}
+	}
 	now := func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }
 	return app.New(app.Deps{Model: model, Review: review, Trace: trace, Files: files, Now: now})
 }

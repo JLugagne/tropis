@@ -3,6 +3,6 @@ id: CLI-IN-012
 kind: cli
 operation: tropis serve [--addr <address>] [--token <secret> | --no-token]
 actor: human
-rules: [WEB-SRV-001, WEB-SEC-001, CLI-OUT-001, CLI-ACCESS-001]
-authorization: [CLI-ACCESS-001, WEB-SEC-001]
-errors: [WEB-SRV-001.E1, WEB-SRV-001.E2]
+rules: [WEB-SRV-001, WEB-SEC-002, WEB-SEC-003, CLI-OUT-001, CLI-ACCESS-001]
+authorization: [CLI-ACCESS-001, WEB-SEC-003]
+errors: [WEB-SRV-001.E1, WEB-SRV-001.E2, WEB-SEC-003.E1]

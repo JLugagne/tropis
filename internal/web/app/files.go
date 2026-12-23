@@ -12,9 +12,14 @@ import (
 	"github.com/JLugagne/tropis/internal/web/domain"
 )
 
-var mechanicalFields = []string{"id", "status", "rev", "validated_hash", "glossary_hash"}
+var (
+	mechanicalFields       = []string{"id", "status", "rev", "validated_hash", "glossary_hash"}
+	inboxProtectedFields   = []string{"id", "status", "blocking", "opened_by", "assigned_to", "decision", "resolution", "thread"}
+	commentProtectedFields = []string{"id", "status", "author", "at", "replies"}
+)
 
 // SaveFile validates and saves an edit of one repository file.
+// @implements(WEB-SEC-004#453bb243)
 func (a *App) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domain.FileSaveResult, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -44,10 +49,14 @@ func (a *App) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domain.Fi
 	if !inside {
 		return nil, domain.Wrap(domain.ErrFileOutsideRoot, "WRITE_OUTSIDE_TROPIS_ROOT", "writes are limited to the tropis root: "+in.Path)
 	}
+	if strings.HasPrefix(strings.ToLower(tropisRel), "schema/") {
+		return nil, domain.Wrap(domain.ErrForbidden, "SCHEMA_READ_ONLY", "schema files cannot be modified via file save: "+in.Path)
+	}
 
 	newBytes := []byte(in.Content)
 	finalContent := newBytes
 	reopen := false
+	syncAfterSave := false
 	documentID := ""
 
 	if kind := tropisYAMLKind(tropisRel); kind != "" {
@@ -59,8 +68,15 @@ func (a *App) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domain.Fi
 		if err != nil {
 			return nil, domain.NewValidationError("INVALID_YAML", "invalid YAML: "+err.Error(), "invalid YAML: "+err.Error())
 		}
+		protected := mechanicalFields
+		switch kind {
+		case "inbox":
+			protected = inboxProtectedFields
+		case "comment":
+			protected = commentProtectedFields
+		}
 		var changed []string
-		for _, field := range mechanicalFields {
+		for _, field := range protected {
 			if mappingFieldChanged(oldMap, newMap, field) {
 				changed = append(changed, "mechanical field "+field+" cannot be changed by file save")
 			}
@@ -117,7 +133,11 @@ func (a *App) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domain.Fi
 			return nil, cerr
 		}
 		if report == nil || !report.OK {
-			return nil, domain.NewValidationError("CHECK_FAILED", "specification check failed", formatFindings(report)...)
+			if kind == "glossary" && onlyStaleGlossaryFindings(report) {
+				syncAfterSave = true
+			} else {
+				return nil, domain.NewValidationError("CHECK_FAILED", "specification check failed", formatFindings(report)...)
+			}
 		}
 	} else if strings.HasSuffix(strings.ToLower(tropisRel), ".json") && !json.Valid(newBytes) {
 		return nil, domain.NewValidationError("INVALID_JSON", "invalid JSON document", "invalid JSON document")
@@ -127,13 +147,18 @@ func (a *App) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domain.Fi
 	if err != nil {
 		return nil, err
 	}
+	if syncAfterSave {
+		if serr := a.review.Sync(ctx); serr != nil {
+			logger.FromContext(ctx).Warn("web: sync after glossary save", "path", in.Path, "error", serr)
+		}
+	}
 	if reopen {
 		if documentID == "" {
 			if id, ok := parseDocumentID(finalContent); ok {
 				documentID = id
 			}
 		}
-		if documentID != "" {
+		if documentID != "" && !a.hasOpenChangeRequest(ctx, documentID) {
 			_, oerr := a.review.OpenInbox(ctx, domain.OpenInboxInput{
 				Kind:       "change_request",
 				Targets:    []string{documentID},
@@ -153,6 +178,36 @@ func (a *App) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domain.Fi
 		Content: string(finalContent),
 		ETag:    etag,
 	}, nil
+}
+
+func onlyStaleGlossaryFindings(report *domain.CheckReport) bool {
+	if report == nil || len(report.Findings) == 0 {
+		return false
+	}
+	for _, f := range report.Findings {
+		if f.Code != "STALE_GLOSSARY_HASH" {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *App) hasOpenChangeRequest(ctx context.Context, documentID string) bool {
+	items, err := a.review.ListInbox(ctx, domain.InboxFilter{Status: "open"})
+	if err != nil {
+		return false
+	}
+	for _, it := range items {
+		if it.Kind != "change_request" {
+			continue
+		}
+		for _, target := range it.Target {
+			if target == documentID {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func parseDocumentID(content []byte) (string, bool) {
@@ -216,21 +271,25 @@ func relToTropis(root, repoRel string) (string, bool) {
 // tropisYAMLKind classifies a tropis-root-relative path as a specification YAML
 // document kind or returns an empty string.
 func tropisYAMLKind(tropisRel string) string {
-	parts := strings.Split(tropisRel, "/")
+	lower := strings.ToLower(strings.TrimPrefix(strings.ReplaceAll(tropisRel, "\\", "/"), "./"))
+	parts := strings.Split(lower, "/")
+	isYAML := func(name string) bool {
+		return strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")
+	}
 	switch {
 	case len(parts) == 3 && parts[0] == "domains" && parts[2] == "domain.yaml":
 		return "domain"
 	case len(parts) == 3 && parts[0] == "domains" && parts[2] == "glossary.yaml":
 		return "glossary"
-	case len(parts) == 4 && parts[0] == "domains" && parts[2] == "rules" && strings.HasSuffix(parts[3], ".yaml"):
+	case len(parts) == 4 && parts[0] == "domains" && parts[2] == "rules" && isYAML(parts[3]):
 		return "rule"
-	case len(parts) == 4 && parts[0] == "domains" && parts[2] == "ingress" && strings.HasSuffix(parts[3], ".yaml"):
+	case len(parts) == 4 && parts[0] == "domains" && parts[2] == "ingress" && isYAML(parts[3]):
 		return "ingress"
-	case len(parts) == 2 && parts[0] == "decisions" && strings.HasSuffix(parts[1], ".yaml"):
+	case len(parts) == 2 && parts[0] == "decisions" && isYAML(parts[1]):
 		return "decision"
-	case len(parts) == 2 && parts[0] == "inbox" && strings.HasSuffix(parts[1], ".yaml"):
+	case len(parts) == 2 && parts[0] == "inbox" && isYAML(parts[1]):
 		return "inbox"
-	case len(parts) == 2 && parts[0] == "comments" && strings.HasSuffix(parts[1], ".yaml"):
+	case len(parts) == 2 && parts[0] == "comments" && isYAML(parts[1]):
 		return "comment"
 	default:
 		return ""

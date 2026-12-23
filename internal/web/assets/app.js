@@ -279,7 +279,7 @@
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(opts.body);
     }
-    var token = opts.token !== undefined ? opts.token : (method !== 'GET' ? state.token : '');
+    var token = opts.token !== undefined ? opts.token : state.token;
     if (token) {
       init.headers['Authorization'] = 'Bearer ' + token;
     }
@@ -305,13 +305,21 @@
       payload = null;
     }
     if (!response.ok) {
-      if (response.status === 401 && method !== 'GET' && opts.token === undefined && !opts._retriedAuth) {
+      if (response.status === 401) {
         state.reviewAuthRequired = true;
         storeToken('');
-        var nextToken = await askToken('This write action needs the terminal review token printed by tropis serve.');
-        if (nextToken) {
-          var retryOpts = Object.assign({}, opts, { token: nextToken, _retriedAuth: true });
-          return api(path, retryOpts);
+        if (opts.token === undefined && !opts._retriedAuth) {
+          var promptMsg = method === 'GET'
+            ? 'This server requires the terminal review token printed by tropis serve.'
+            : 'This write action needs the terminal review token printed by tropis serve.';
+          var nextToken = await askToken(promptMsg);
+          if (nextToken) {
+            var retryOpts = Object.assign({}, opts, { token: nextToken, _retriedAuth: true });
+            return api(path, retryOpts);
+          }
+          var cancelErr = new ApiError(401, 'AUTH_CANCELLED', 'Authentication cancelled.');
+          cancelErr.cancelled = true;
+          throw cancelErr;
         }
       }
       var body = payload && payload.error ? payload.error : {};
@@ -339,13 +347,14 @@
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     var titleId = 'dialog-title-' + String(++state.dialogSeq);
-    modal.setAttribute('aria-labelledby', titleId);
-
     if (title) {
+      modal.setAttribute('aria-labelledby', titleId);
       var heading = document.createElement('h2');
       heading.id = titleId;
       heading.textContent = title;
       modal.appendChild(heading);
+    } else if (opts.ariaLabel) {
+      modal.setAttribute('aria-label', opts.ariaLabel);
     }
 
     var body = document.createElement('div');
@@ -641,7 +650,7 @@
   // ---------------------------------------------------------------------------
 
   async function openCommandPalette() {
-    var dialog = openDialog('', { modalClass: 'palette-modal', rawBody: true, noFooter: true });
+    var dialog = openDialog('', { modalClass: 'palette-modal', rawBody: true, noFooter: true, ariaLabel: 'Quick search' });
     dialog.body.innerHTML =
       '<div class="palette-input-wrap">' +
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
@@ -957,7 +966,7 @@
         : '<span class="badge badge-stale">validated &middot; changed</span>';
     }
     if (status === 'draft') {
-      if (Number(rule && rule.rev) > 1) {
+      if (rule && rule.validated_hash) {
         return '<span class="badge badge-stale" title="Previously validated rule reopened after edits">draft &middot; reopened</span>';
       }
       return '<span class="badge badge-draft">draft</span>';
@@ -1019,7 +1028,7 @@
     var value = String(target == null ? '' : target);
     if (/^(ADR|TDR)-\d+$/.test(value)) return '#/decisions/' + encodeURIComponent(value);
     if (/^[A-Z]{2,4}-IN-\d{3}$/.test(value)) return '#/ingresses/' + encodeURIComponent(value);
-    if (/^[A-Z]{2,4}-[A-Z]{2,6}-\d{3}$/.test(value)) return '#/rules/' + encodeURIComponent(value);
+    if (/^[A-Z]{2,4}-[A-Z]{2,}-\d{3}$/.test(value)) return '#/rules/' + encodeURIComponent(value);
     if (/^INB-\d+$/.test(value)) return '#/inbox/' + encodeURIComponent(value);
     return null;
   }
@@ -1462,19 +1471,19 @@
       positionTooltip(termEl);
     }
 
-    app.addEventListener('mouseover', function (e) {
+    document.addEventListener('mouseover', function (e) {
       var t = e.target && e.target.closest ? e.target.closest('.term') : null;
       if (t) showTooltip(t);
     });
-    app.addEventListener('mouseout', function (e) {
+    document.addEventListener('mouseout', function (e) {
       var t = e.target && e.target.closest ? e.target.closest('.term') : null;
       if (t) hideTooltip();
     });
-    app.addEventListener('focusin', function (e) {
+    document.addEventListener('focusin', function (e) {
       var t = e.target && e.target.closest ? e.target.closest('.term') : null;
       if (t) showTooltip(t);
     });
-    app.addEventListener('focusout', function (e) {
+    document.addEventListener('focusout', function (e) {
       var t = e.target && e.target.closest ? e.target.closest('.term') : null;
       if (t) hideTooltip();
     });
@@ -1495,7 +1504,8 @@
       (Number(verification.missing) || 0) +
       (Number(verification.unknown) || 0) +
       (Number(verification.malformed) || 0) +
-      (Number(verification.orphans) || 0);
+      (Number(verification.orphans) || 0) +
+      (Number(verification.deprecated) || 0);
   }
 
   function setNavBadge(id, count, opts) {
@@ -1558,6 +1568,7 @@
     window.mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
+      secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'maxEdges', 'themeCSS', 'fontFamily'],
       theme: 'base',
       flowchart: { curve: 'basis', padding: 16, nodeSpacing: 40, rankSpacing: 52, htmlLabels: false, useMaxWidth: false },
       sequence: { mirrorActors: false, messageMargin: 34, useMaxWidth: false },
@@ -2271,26 +2282,31 @@
     }
   }
 
+  function sanitizeMermaidCode(code) {
+    return String(code || '').replace(/%%\{[\s\S]*?\}%%/g, '');
+  }
+
   async function renderMermaidBox(boxId, code, options) {
     var opts = options || {};
+    var safeCode = sanitizeMermaidCode(code);
     var widget = app.querySelector('[data-mermaid-box="' + boxId + '"]');
     var stage = app.querySelector('[data-m-stage="' + boxId + '"]');
     var sourceEl = app.querySelector('[data-m-source="' + boxId + '"]');
     if (!stage) return;
-    if (sourceEl) sourceEl.textContent = code;
+    if (sourceEl) sourceEl.textContent = safeCode;
 
     // Remember for theme re-render
     activeMermaidMounts = activeMermaidMounts.filter(function (m) { return m.boxId !== boxId; });
-    activeMermaidMounts.push({ boxId: boxId, code: code, opts: opts });
+    activeMermaidMounts.push({ boxId: boxId, code: safeCode, opts: opts });
 
     if (!configureMermaid()) {
-      stage.innerHTML = '<pre class="diagram" style="width:100%">' + esc(code) + '</pre>';
+      stage.innerHTML = '<pre class="diagram" style="width:100%">' + esc(safeCode) + '</pre>';
       return;
     }
 
     var renderId = 'tropis_m_' + String(++mermaidSeq);
     try {
-      var res = await window.mermaid.render(renderId, code);
+      var res = await window.mermaid.render(renderId, safeCode);
       if (!stage.isConnected) return;
       stage.innerHTML = '<div class="mermaid-canvas">' + res.svg + '</div>';
       var svgEl = stage.querySelector('svg');
@@ -5256,7 +5272,7 @@
         return '<details class="doc-details"' + (shouldOpen ? ' open' : '') + '>' +
           '<summary>' +
             '<span style="display:inline-flex; align-items:center; gap:0.5rem; flex-wrap:wrap; min-width:0;">' +
-              '<a class="mono" href="#/rules/' + esc(encodeURIComponent(r.id)) + '" onclick="event.stopPropagation()">' + esc(r.id) + '</a>' +
+              '<a class="mono" href="#/rules/' + esc(encodeURIComponent(r.id)) + '" data-stop-summary="1">' + esc(r.id) + '</a>' +
               '<span class="chip">' + esc(r.domain) + '</span>' +
               implStateBadge(s.implState) +
               (s.outdatedCount > 0 ? '<span class="badge badge-stale">' + esc(s.outdatedCount) + ' outdated</span>' : '') +
@@ -5610,6 +5626,10 @@
     }
 
     document.addEventListener('click', function (event) {
+      var stopLink = event.target && event.target.closest ? event.target.closest('[data-stop-summary]') : null;
+      if (stopLink) {
+        event.stopPropagation();
+      }
       var copyBtn = event.target && event.target.closest ? event.target.closest('[data-copy]') : null;
       if (copyBtn) {
         event.preventDefault();

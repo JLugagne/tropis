@@ -320,6 +320,7 @@ func toIngressDetail(in *domain.IngressDetail) v1.IngressDetail {
 		SemanticHash:  in.SemanticHash,
 		Verification:  toVerificationDocument(in.Verification),
 		Comments:      toComments(in.Comments),
+		Blocking:      toBlocking(in.Blocking),
 	}
 }
 
@@ -560,6 +561,7 @@ func toMappingReport(rep *domain.MappingReport) v1.MappingReport {
 	for _, ing := range rep.Ingresses {
 		ingresses = append(ingresses, v1.IngressMapping{
 			ID:          ing.ID,
+			Domain:      ing.Domain,
 			IngressKind: ing.IngressKind,
 			Operation:   ing.Operation,
 			Actor:       ing.Actor,

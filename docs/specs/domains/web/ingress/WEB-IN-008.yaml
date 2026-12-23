@@ -3,6 +3,6 @@ id: WEB-IN-008
 kind: http
 operation: GET /api/verify, /api/report
 actor: human in browser or HTTP client
-rules: [WEB-API-001, WEB-VERIFY-001, TRC-REPORT-001, WEB-SEC-001]
-authorization: [WEB-SEC-001]
-errors: [WEB-VERIFY-001.E1, TRC-REPORT-001.E1, WEB-SEC-001.E3]
+rules: [WEB-API-001, WEB-VERIFY-001, TRC-REPORT-001, TRC-MAP-001, WEB-SEC-002, WEB-SEC-003]
+authorization: [WEB-SEC-002, WEB-SEC-003]
+errors: [WEB-VERIFY-001.E1, TRC-REPORT-001.E1, WEB-SEC-002.E1, WEB-SEC-003.E1]

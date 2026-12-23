@@ -2,7 +2,7 @@ id: INB-0018
 kind: change_request
 target:
   - WEB-RULE-001
-status: open
+status: resolved
 blocking: false
 opened_by: agent
 assigned_to: human
@@ -11,3 +11,9 @@ thread:
   - by: agent
     at: "2026-12-22T17:26:46Z"
     text: The current semantic hash differs from the recorded hash.
+  - by: human
+    at: "2026-12-22T20:29:02Z"
+    text: Rule validated.
+resolution:
+  action: rule_updated
+  ref: WEB-RULE-001

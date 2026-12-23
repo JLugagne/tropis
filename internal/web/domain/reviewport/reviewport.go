@@ -31,4 +31,5 @@ type Review interface {
 	AddComment(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error)
 	ReplyComment(ctx context.Context, id string, in domain.ReplyCommentInput) (*domain.Comment, error)
 	ResolveComment(ctx context.Context, id string, in domain.ResolveCommentInput) (*domain.Comment, error)
+	Sync(ctx context.Context) error
 }

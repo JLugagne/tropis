@@ -53,7 +53,7 @@ func (s *server) handleGetInbox(w http.ResponseWriter, r *http.Request) {
 	httpjson.Respond(w, r, http.StatusOK, toInboxItem(item))
 }
 
-// @implements(WEB-IN-004#15b66722)
+// @implements(WEB-IN-004#09a3f5fa)
 func (s *server) handleOpenInbox(w http.ResponseWriter, r *http.Request) {
 	req, ok := decodeBody[v1.InboxOpenRequest](w, r)
 	if !ok {

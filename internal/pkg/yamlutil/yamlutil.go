@@ -30,12 +30,17 @@ func Unmarshal(data []byte, out any) error {
 
 // ToJSONValue parses one YAML document and returns a JSON-compatible value
 // with json.Number for numbers, suitable for JSON Schema validation.
+// Unquoted YAML timestamps (e.g. YYYY-MM-DD dates) keep their exact lexical
+// string form rather than being coerced to RFC 3339 timestamps.
 func ToJSONValue(data []byte) (any, error) {
-	var raw any
-	if err := yaml.Unmarshal(data, &raw); err != nil {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, err
 	}
-	normalized, err := normalize(raw)
+	if doc.Kind == 0 || len(doc.Content) == 0 {
+		return nil, fmt.Errorf("document is empty")
+	}
+	normalized, err := nodeToValue(doc.Content[0])
 	if err != nil {
 		return nil, err
 	}
@@ -55,44 +60,61 @@ func ToJSONValue(data []byte) (any, error) {
 	return out, nil
 }
 
-func normalize(v any) (any, error) {
-	switch x := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(x))
-		for k, val := range x {
-			n, err := normalize(val)
+func nodeToValue(n *yaml.Node) (any, error) {
+	if n == nil {
+		return nil, nil
+	}
+	for n.Kind == yaml.AliasNode {
+		n = n.Alias
+		if n == nil {
+			return nil, nil
+		}
+	}
+	switch n.Kind {
+	case yaml.DocumentNode:
+		if len(n.Content) == 0 {
+			return nil, nil
+		}
+		return nodeToValue(n.Content[0])
+	case yaml.MappingNode:
+		out := make(map[string]any, len(n.Content)/2)
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, err := nodeToValue(n.Content[i])
 			if err != nil {
 				return nil, err
 			}
-			out[k] = n
-		}
-		return out, nil
-	case map[any]any:
-		out := make(map[string]any, len(x))
-		for k, val := range x {
 			key, ok := k.(string)
 			if !ok {
 				return nil, fmt.Errorf("mapping key %v is not a string", k)
 			}
-			n, err := normalize(val)
+			val, err := nodeToValue(n.Content[i+1])
 			if err != nil {
 				return nil, err
 			}
-			out[key] = n
+			out[key] = val
 		}
 		return out, nil
-	case []any:
-		out := make([]any, len(x))
-		for i, item := range x {
-			n, err := normalize(item)
+	case yaml.SequenceNode:
+		out := make([]any, len(n.Content))
+		for i, item := range n.Content {
+			v, err := nodeToValue(item)
 			if err != nil {
 				return nil, err
 			}
-			out[i] = n
+			out[i] = v
 		}
 		return out, nil
-	default:
+	case yaml.ScalarNode:
+		if n.ShortTag() == "!!timestamp" {
+			return n.Value, nil
+		}
+		var v any
+		if err := n.Decode(&v); err != nil {
+			return nil, err
+		}
 		return v, nil
+	default:
+		return nil, nil
 	}
 }
 

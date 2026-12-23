@@ -82,6 +82,7 @@ func (a *App) AcceptDecision(ctx context.Context, id string) (*domain.Decision, 
 			return nil, err
 		}
 	}
+	a.resolveReopenChangeRequests(ctx, ref, decision.ID(), domain.ResolutionActionADRUpdated, "Decision accepted.")
 	return decision, nil
 }
 

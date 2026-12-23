@@ -57,8 +57,8 @@ func (a *App) check(ctx context.Context, override *pathOverride) (*domain.CheckR
 	findings := append([]domain.Finding(nil), cfgFindings...)
 
 	if override != nil {
-		rel := override.path
-		prefix := listRoot + "/"
+		rel := strings.TrimPrefix(strings.ReplaceAll(override.path, "\\", "/"), "./")
+		prefix := strings.TrimSuffix(strings.ReplaceAll(listRoot, "\\", "/"), "/") + "/"
 		rel = strings.TrimPrefix(rel, prefix)
 		doc, derr := a.repo.Decode(ctx, rel, override.content)
 		if doc.Kind == "" {
@@ -354,15 +354,25 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 				add(path, "links", "SUSPECT_LINK", fmt.Sprintf("rule %s link %s targets unknown document %s", id, l.Type, l.Target))
 			}
 		}
+		seenUnits := map[string]bool{}
+		checkDuplicateUnit := func(unitID string) {
+			if seenUnits[unitID] {
+				add(path, "units", "DUPLICATE_UNIT_ID", fmt.Sprintf("rule %s declares duplicate unit identifier %s", id, unitID))
+			}
+			seenUnits[unitID] = true
+		}
 		for _, inv := range rule.Invariants() {
 			checkUnitID(add, path, id, inv.ID)
+			checkDuplicateUnit(inv.ID)
 		}
 		for _, sc := range rule.Scenarios() {
 			checkUnitID(add, path, id, sc.ID)
+			checkDuplicateUnit(sc.ID)
 			checkVerifyKinds(add, cfg, path, sc.ID, sc.Verify)
 		}
 		for _, ec := range rule.Errors() {
 			checkUnitID(add, path, id, ec.ID)
+			checkDuplicateUnit(ec.ID)
 			checkVerifyKinds(add, cfg, path, ec.ID, ec.Verify)
 		}
 		if rule.Status() == domain.RuleValidated {
@@ -474,7 +484,9 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 				add(path, "links", "SUSPECT_LINK", fmt.Sprintf("decision %s link %s targets unknown document %s", id, l.Type, l.Target))
 			}
 		}
-		if dec.Supersedes() != "" && ref.DecisionByID(dec.Supersedes()) == nil {
+		if dec.Supersedes() == id {
+			add(path, "supersedes", "SELF_SUPERSEDE", fmt.Sprintf("decision %s cannot supersede itself", id))
+		} else if dec.Supersedes() != "" && ref.DecisionByID(dec.Supersedes()) == nil {
 			add(path, "supersedes", "UNKNOWN_SUPERSEDES", fmt.Sprintf("decision %s supersedes unknown decision %s", id, dec.Supersedes()))
 		}
 		if dec.Status() == domain.DecisionAccepted {
@@ -500,7 +512,13 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 			add(path, "id", "FILE_NAME", fmt.Sprintf("inbox item %s is stored in %s.yaml", id, fileStemOf(path)))
 		}
 		for _, target := range item.Targets() {
-			if !allIDs[target] {
+			if strings.HasPrefix(target, "file:") {
+				rel := strings.TrimPrefix(target, "file:")
+				exists, err := a.repo.FileExists(ctx, rel)
+				if err != nil || !exists {
+					add(path, "target", "UNKNOWN_TARGET", fmt.Sprintf("inbox item %s targets unknown file %s", id, rel))
+				}
+			} else if !allIDs[target] {
 				add(path, "target", "UNKNOWN_TARGET", fmt.Sprintf("inbox item %s targets unknown document %s", id, target))
 			}
 		}
@@ -511,8 +529,16 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 			if res.Action != domain.ActionNone && res.Ref == "" {
 				add(path, "resolution", "MISSING_RESOLUTION_REF", fmt.Sprintf("inbox item %s action %s has no reference", id, res.Action))
 			}
-			if res.Ref != "" && !allIDs[res.Ref] {
-				add(path, "resolution", "UNKNOWN_RESOLUTION_REF", fmt.Sprintf("inbox item %s resolution references unknown document %s", id, res.Ref))
+			if res.Ref != "" {
+				if strings.HasPrefix(res.Ref, "file:") {
+					rel := strings.TrimPrefix(res.Ref, "file:")
+					exists, err := a.repo.FileExists(ctx, rel)
+					if err != nil || !exists {
+						add(path, "resolution", "UNKNOWN_RESOLUTION_REF", fmt.Sprintf("inbox item %s resolution references unknown file %s", id, rel))
+					}
+				} else if !allIDs[res.Ref] {
+					add(path, "resolution", "UNKNOWN_RESOLUTION_REF", fmt.Sprintf("inbox item %s resolution references unknown document %s", id, res.Ref))
+				}
 			}
 		}
 	}

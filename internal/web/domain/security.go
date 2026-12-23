@@ -29,10 +29,13 @@ type SecurityConfig struct {
 	ReviewToken string
 	// DisableReviewAuth disables Bearer token checks on review endpoints on loopback.
 	DisableReviewAuth bool
-	// RequireAllAuth makes every mutation require ReviewToken.
+	// RequireAllAuth makes every API request and mutation require ReviewToken.
 	RequireAllAuth bool
+	// Wildcard reports whether the listen address binds all interfaces
+	// (0.0.0.0, :: or empty host), allowing remote Host headers while still
+	// enforcing Bearer authentication.
+	Wildcard bool
 	// AllowedHosts lists non-loopback host names accepted by the Host check.
-	// Loopback host names are always accepted.
 	AllowedHosts []string
 }
 
@@ -70,28 +73,35 @@ func ResolveSecurityWithOptions(addr, token string, noToken bool) (SecurityConfi
 			return SecurityConfig{}, fmt.Errorf("web: generate review token: %w", err)
 		}
 	}
+	wildcard := isWildcardHost(host)
 	cfg := SecurityConfig{
 		Addr:              addr,
 		Loopback:          loopback,
 		ReviewToken:       reviewToken,
 		DisableReviewAuth: loopback && noToken,
 		RequireAllAuth:    !loopback,
+		Wildcard:          wildcard,
 	}
-	if !loopback {
+	if !loopback && !wildcard {
 		cfg.AllowedHosts = []string{strings.ToLower(host)}
 	}
 	return cfg, nil
 }
 
-// AllowedHost reports whether a Host or Origin host value is accepted. Loopback
-// hosts are always accepted; other hosts must match AllowedHosts.
+// AllowedHost reports whether a Host or Origin host value is accepted.
+// Loopback binds accept only loopback hosts; explicit non-loopback binds accept
+// only AllowedHosts; wildcard binds accept any non-empty syntactically valid
+// host (with Bearer authentication required on all API endpoints).
 func (c SecurityConfig) AllowedHost(raw string) bool {
 	host := hostnameOnly(raw)
 	if host == "" {
 		return false
 	}
-	if IsLoopbackHost(host) {
-		return true
+	if c.Wildcard {
+		return !strings.ContainsAny(host, " \t\r\n/@\\")
+	}
+	if c.Loopback {
+		return IsLoopbackHost(host)
 	}
 	for _, allowed := range c.AllowedHosts {
 		if strings.EqualFold(hostnameOnly(allowed), host) {
@@ -99,6 +109,15 @@ func (c SecurityConfig) AllowedHost(raw string) bool {
 		}
 	}
 	return false
+}
+
+func isWildcardHost(host string) bool {
+	h := strings.TrimSpace(host)
+	if h == "" || h == "0.0.0.0" || h == "::" || h == "[::]" {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(h, "[]"))
+	return ip != nil && ip.IsUnspecified()
 }
 
 // IsLoopbackHost reports whether host is localhost or a loopback IP literal.

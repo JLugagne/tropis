@@ -288,20 +288,26 @@ func TestResolveInboxByAgentRefusesSubstantiveItem(t *testing.T) {
 		name     string
 		kind     string
 		blocking bool
+		assigned string
 	}{
 		{name: "question assigned to agent", kind: domain.InboxKindQuestion, blocking: false},
 		{name: "blocking question", kind: domain.InboxKindQuestion, blocking: true},
 		{name: "contradiction", kind: domain.InboxKindContradiction, blocking: false},
 		{name: "missing rule", kind: domain.InboxKindMissingRule, blocking: false},
 		{name: "blocking change request", kind: domain.InboxKindChangeRequest, blocking: true},
+		{name: "human-assigned change request", kind: domain.InboxKindChangeRequest, blocking: false, assigned: domain.AuthorHuman},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			assigned := tc.assigned
+			if assigned == "" {
+				assigned = domain.AuthorAgent
+			}
 			ref := &domain.Referential{
 				Rules: []*domain.RuleState{rule("REV-VAL-001", domain.RuleStatusDraft, "", "", "a", "b")},
 				InboxItems: []*domain.InboxItem{
-					inboxItem("INB-0001", tc.kind, domain.InboxStatusOpen, tc.blocking, []string{"REV-VAL-001"}, domain.AuthorAgent),
+					inboxItem("INB-0001", tc.kind, domain.InboxStatusOpen, tc.blocking, []string{"REV-VAL-001"}, assigned),
 				},
 			}
 			h := newHarness(t, ref)
@@ -320,7 +326,55 @@ func TestResolveInboxByAgentRefusesSubstantiveItem(t *testing.T) {
 			if item.Status() != domain.InboxStatusOpen || item.Resolution() != nil || len(item.Thread()) != 1 {
 				t.Fatalf("item must stay open and unchanged: %+v", item.Data())
 			}
+
+			// Wontfix by agent on substantive/blocking item must also be refused.
+			_, err = h.app.WontfixInbox(context.Background(), "INB-0001", domain.WontfixInboxInput{
+				By:   domain.AuthorAgent,
+				Text: "Attempted agent wontfix.",
+			})
+			requireErrorIs(t, err, domain.ErrForbidden)
+			if len(h.inboxSaves) != 0 {
+				t.Fatalf("refused agent wontfix must not save")
+			}
+			if item.Status() != domain.InboxStatusOpen || len(item.Thread()) != 1 {
+				t.Fatalf("item must stay open after refused wontfix: %+v", item.Data())
+			}
+
+			// Agent setting decision via Reply on substantive item must be refused.
+			dec := "A"
+			_, err = h.app.ReplyInbox(context.Background(), "INB-0001", domain.ReplyInboxInput{
+				By:       domain.AuthorAgent,
+				Text:     "Choosing option A.",
+				Decision: &dec,
+			})
+			requireErrorIs(t, err, domain.ErrForbidden)
+			if len(h.inboxSaves) != 0 {
+				t.Fatalf("refused agent decision reply must not save")
+			}
 		})
+	}
+}
+
+func TestAgentReplyOnHumanAssignedItemKeepsOpenStatus(t *testing.T) {
+	ref := &domain.Referential{
+		InboxItems: []*domain.InboxItem{
+			inboxItem("INB-0001", domain.InboxKindQuestion, domain.InboxStatusOpen, true, []string{"REV-VAL-001"}, domain.AuthorHuman),
+		},
+	}
+	h := newHarness(t, ref)
+
+	got, err := h.app.ReplyInbox(context.Background(), "INB-0001", domain.ReplyInboxInput{
+		By:   domain.AuthorAgent,
+		Text: "Additional context for the human reviewer.",
+	})
+	if err != nil {
+		t.Fatalf("agent context reply: %v", err)
+	}
+	if got.Status() != domain.InboxStatusOpen {
+		t.Fatalf("status = %s, want open when agent replies to human-assigned item", got.Status())
+	}
+	if len(got.Thread()) != 2 {
+		t.Fatalf("thread len = %d, want 2", len(got.Thread()))
 	}
 }
 
@@ -346,8 +400,8 @@ func TestResolveInboxActionNoneNeedsNoReference(t *testing.T) {
 	if res == nil || res.Action != domain.ResolutionActionNone || res.Ref != "" {
 		t.Fatalf("unexpected resolution: %+v", res)
 	}
-	if len(got.Thread()) != 1 {
-		t.Fatalf("resolve without text must not append a thread entry")
+	if len(got.Thread()) != 2 || got.Thread()[1].By != domain.AuthorHuman || got.Thread()[1].Text == "" {
+		t.Fatalf("resolve without text must append a transition thread entry (REV-INB-004), got %+v", got.Thread())
 	}
 }
 
@@ -411,4 +465,35 @@ func TestReplyToResolvedOrWontfixInboxIsRefused(t *testing.T) {
 	if len(h.inboxSaves) != 0 {
 		t.Fatalf("refused replies must not save, got %d saves", len(h.inboxSaves))
 	}
+}
+
+func TestOpenInboxRejectsDuplicateTargetsAndInvalidOptionID(t *testing.T) {
+	ref := &domain.Referential{
+		Rules: []*domain.RuleState{rule("REV-VAL-001", domain.RuleStatusDraft, "", "", "a", "b")},
+	}
+	h := newHarness(t, ref)
+	ctx := context.Background()
+
+	_, err := h.app.OpenInbox(ctx, domain.OpenInboxInput{
+		Kind:    domain.InboxKindQuestion,
+		Targets: []string{"REV-VAL-001", "REV-VAL-001"},
+		Title:   "Duplicate targets",
+	})
+	requireErrorIs(t, err, domain.ErrValidation)
+
+	_, err = h.app.OpenInbox(ctx, domain.OpenInboxInput{
+		Kind:    domain.InboxKindQuestion,
+		Targets: []string{"REV-VAL-001"},
+		Title:   "Bad option ID",
+		Options: []domain.Option{{ID: "bad-lowercase", Text: "Option"}},
+	})
+	requireErrorIs(t, err, domain.ErrInvalidOption)
+
+	_, err = h.app.OpenInbox(ctx, domain.OpenInboxInput{
+		Kind:    domain.InboxKindQuestion,
+		Targets: []string{"REV-VAL-001"},
+		Title:   "Duplicate option ID",
+		Options: []domain.Option{{ID: "A", Text: "One"}, {ID: "A", Text: "Two"}},
+	})
+	requireErrorIs(t, err, domain.ErrInvalidOption)
 }

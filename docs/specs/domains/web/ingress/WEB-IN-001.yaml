@@ -3,6 +3,6 @@ id: WEB-IN-001
 kind: http
 operation: GET / and GET /assets/*
 actor: human in browser
-rules: [WEB-SRV-001, WEB-SEC-001]
-authorization: [WEB-SEC-001]
-errors: [WEB-SEC-001.E1, WEB-SEC-001.E3]
+rules: [WEB-SRV-001, WEB-SEC-001, WEB-SEC-002]
+authorization: [WEB-SEC-002]
+errors: [WEB-SEC-001.E1, WEB-SEC-002.E1]

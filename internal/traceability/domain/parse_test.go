@@ -103,6 +103,23 @@ func TestParseCommentLineMalformed(t *testing.T) {
 			t.Fatalf("malformed = %+v", malformed)
 		}
 	})
+
+	t.Run("empty parentheses", func(t *testing.T) {
+		tags, malformed := domain.ParseCommentLine(allKinds, "a.go", 5, `// @test()`)
+		if len(tags) != 0 {
+			t.Fatalf("want no tags for @test(), got %+v", tags)
+		}
+		if len(malformed) != 1 || malformed[0].Line != 5 {
+			t.Fatalf("want 1 malformed tag for @test(), got %+v", malformed)
+		}
+	})
+
+	t.Run("email or identifier before at-sign is ignored", func(t *testing.T) {
+		tags, malformed := domain.ParseCommentLine(allKinds, "a.go", 6, `// contact user@test(MDL-ID-001.S1)`)
+		if len(tags) != 0 || len(malformed) != 0 {
+			t.Fatalf("embedded @test must be ignored, got tags=%+v malformed=%+v", tags, malformed)
+		}
+	})
 }
 
 func TestParseCommentLineNoHash(t *testing.T) {

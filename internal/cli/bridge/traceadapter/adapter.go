@@ -70,6 +70,11 @@ func (a *adapter) Verify(ctx context.Context) (*clidom.VerifyReport, error) {
 			OldHash: i.OldHash, CurrentHash: i.CurrentHash, Message: i.Message,
 		})
 	}
+	for _, w := range rep.Warnings {
+		out.Warnings = append(out.Warnings, clidom.VerifyWarning{
+			File: w.File, Message: w.Message,
+		})
+	}
 	return out, nil
 }
 

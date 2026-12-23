@@ -131,3 +131,39 @@ func TestIngressAuthorizationSubset(t *testing.T) {
 		t.Fatalf("unexpected ingress: %+v", in.Data())
 	}
 }
+
+func TestParseConfigValueDefaultsAndExplicitEmptyExclude(t *testing.T) {
+	// Omitting defaults.rule_implementation must default to true.
+	cfg, err := domain.ParseConfigValue(map[string]any{
+		"root": "docs/specs",
+	})
+	if err != nil {
+		t.Fatalf("ParseConfigValue minimal: %v", err)
+	}
+	if !cfg.Defaults.RuleImplementation {
+		t.Fatalf("RuleImplementation = false when omitted, want true")
+	}
+	if len(cfg.Scan.Exclude) == 0 {
+		t.Fatalf("omitted scan.exclude should receive default excludes")
+	}
+
+	// Explicit false and explicit empty scan.exclude must be preserved.
+	cfg2, err := domain.ParseConfigValue(map[string]any{
+		"root": "docs/specs",
+		"defaults": map[string]any{
+			"rule_implementation": false,
+		},
+		"scan": map[string]any{
+			"exclude": []any{},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ParseConfigValue explicit: %v", err)
+	}
+	if cfg2.Defaults.RuleImplementation {
+		t.Fatalf("RuleImplementation = true, want explicit false")
+	}
+	if cfg2.Scan.Exclude == nil || len(cfg2.Scan.Exclude) != 0 {
+		t.Fatalf("explicit empty scan.exclude = %#v, want empty non-nil slice", cfg2.Scan.Exclude)
+	}
+}

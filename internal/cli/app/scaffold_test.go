@@ -153,3 +153,19 @@ func TestInstallSkillCustomPath(t *testing.T) {
 		t.Fatal("custom skill path not written")
 	}
 }
+
+func TestInstallSkillRejectsPathOutsideRepoRoot(t *testing.T) {
+	fs, files, _ := newFakeFS()
+	root := t.TempDir()
+	outside := t.TempDir()
+	a := newApp(fs, root)
+
+	for _, badPath := range []string{"../../tmp/pwn", "../escape", outside} {
+		if _, err := a.InstallSkill(context.Background(), domain.InstallSkillInput{Path: badPath}); err == nil {
+			t.Errorf("InstallSkill(%q) succeeded, want confinement error", badPath)
+		}
+	}
+	if len(files) != 0 {
+		t.Fatalf("escaped InstallSkill wrote files: %v", files)
+	}
+}

@@ -195,7 +195,6 @@ func TestIntegrationSyncReopensModifiedAcceptedDecision(t *testing.T) {
 	}
 	edited := strings.Replace(string(raw), "decision: "+accepted.Decision(), "decision: Store specs as structured YAML files.", 1)
 	if edited == string(raw) {
-		edited = string(raw) + "\n"
 		t.Fatalf("failed to edit decision field in:\n%s", string(raw))
 	}
 	writeRepoFile(t, f.root, rel, edited)

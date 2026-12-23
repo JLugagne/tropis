@@ -44,7 +44,11 @@ func (a *Adapter) Load(ctx context.Context) (*domain.Referential, error) {
 		out.Ingresses = append(out.Ingresses, string(ingress.ID()))
 	}
 	for _, rule := range ref.Rules {
-		glossaryHash, _ := modeldomain.GlossaryHash(rule.Terms(), ref.GlossaryFor(rule.Domain()))
+		glossaryHash, gerr := modeldomain.GlossaryHash(rule.Terms(), ref.GlossaryFor(rule.Domain()))
+		glossaryErr := ""
+		if gerr != nil {
+			glossaryErr = gerr.Error()
+		}
 		out.Rules = append(out.Rules, &domain.RuleState{
 			ID:                  string(rule.ID()),
 			Domain:              rule.Domain(),
@@ -55,6 +59,7 @@ func (a *Adapter) Load(ctx context.Context) (*domain.Referential, error) {
 			GlossaryHash:        rule.GlossaryHash(),
 			SemanticHash:        modeldomain.HashRule(rule),
 			CurrentGlossaryHash: glossaryHash,
+			GlossaryError:       glossaryErr,
 			Traceable:           rule.Traceable(),
 			DependsOn:           rule.DependsOn(),
 		})
@@ -163,6 +168,9 @@ func (a *Adapter) SaveRuleState(ctx context.Context, state domain.RuleState) err
 	rule := ref.RuleByID(state.ID)
 	if rule == nil {
 		return domain.ErrUnknownRule
+	}
+	if state.Status == domain.RuleStatusValidated && state.SemanticHash != "" && modeldomain.HashRule(rule) != state.SemanticHash {
+		return domain.Wrap(domain.ErrConflict, "RULE_CHANGED", "rule "+state.ID+" changed before validation could be saved")
 	}
 	data := rule.Data()
 	data.Status = modeldomain.RuleStatus(state.Status)

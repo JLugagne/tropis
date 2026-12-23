@@ -133,7 +133,7 @@ func tagRegexFor(kinds []string) *regexp.Regexp {
 	if len(parts) == 0 {
 		return nil
 	}
-	pattern := `@(` + strings.Join(parts, "|") + `)\(([^)]+)\)`
+	pattern := `(?:^|[^A-Za-z0-9_])@(` + strings.Join(parts, "|") + `)\(([^)]*)\)`
 	if cached, ok := tagRegexCache.Load(pattern); ok {
 		return cached.(*regexp.Regexp)
 	}

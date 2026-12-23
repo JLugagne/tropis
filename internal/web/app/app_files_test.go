@@ -88,7 +88,7 @@ func TestSaveFileRejectsMechanicalFieldChanges(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-001.S9#6713621b, WEB-SEC-001.E5#59f0259f)
+// @test(WEB-SEC-004.S3#6713621b, WEB-SEC-004.E2#59f0259f)
 func TestSaveFileETagConflict(t *testing.T) {
 	ctx := context.Background()
 	files := readMock(rulePath, oldDraftRule, "v1", true)
@@ -139,6 +139,9 @@ func TestSaveFileReopensValidatedRuleOnSemanticChange(t *testing.T) {
 	}
 	var opened domain.OpenInboxInput
 	review := &reviewporttest.MockReview{
+		ListInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+			return nil, nil
+		},
 		OpenInboxFn: func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
 			if !saved {
 				t.Error("OpenInbox called before Save")
@@ -196,6 +199,9 @@ func TestSaveFileReopensValidatedRuleOnGlossaryChange(t *testing.T) {
 	}
 	opened := false
 	review := &reviewporttest.MockReview{
+		ListInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+			return nil, nil
+		},
 		OpenInboxFn: func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
 			opened = true
 			return &domain.InboxItem{}, nil
@@ -233,6 +239,9 @@ func TestSaveFileReopensAcceptedDecision(t *testing.T) {
 	}
 	var opened domain.OpenInboxInput
 	review := &reviewporttest.MockReview{
+		ListInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+			return nil, nil
+		},
 		OpenInboxFn: func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
 			opened = in
 			return &domain.InboxItem{}, nil
@@ -291,7 +300,7 @@ func TestSaveFileKeepsValidatedRuleFreshWhenHashesMatch(t *testing.T) {
 	}
 }
 
-// @test(WEB-FILE-001.S3#4f0f14f7, WEB-FILE-001.E1#ceea3655, WEB-SEC-001.S2#f31bb7c1)
+// @test(WEB-FILE-001.S3#4f0f14f7, WEB-FILE-001.E1#ceea3655, WEB-SEC-004.S1#f31bb7c1)
 func TestSaveFileValidationFailureLeavesFileUnchanged(t *testing.T) {
 	ctx := context.Background()
 	newContent := strings.Replace(oldDraftRule, "Original statement.", "", 1)
@@ -335,10 +344,10 @@ func TestSaveFileInvalidYAML(t *testing.T) {
 
 func TestSaveFileJSONValidationAndWrite(t *testing.T) {
 	ctx := context.Background()
-	schemaPath := "docs/specs/schema/rule.json"
+	jsonPath := "docs/specs/notes.json"
 	files := &filestoretest.MockFileStore{
 		ReadFn: func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error) {
-			return &domain.FileContent{Path: schemaPath, Content: "{}", ETag: "e1", Editable: true, Kind: "schema"}, nil
+			return &domain.FileContent{Path: jsonPath, Content: "{}", ETag: "e1", Editable: true, Kind: "json"}, nil
 		},
 		SaveFn: func(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error) {
 			if string(data) != `{"title":"x"}` || expectedETag != "e1" {
@@ -348,7 +357,7 @@ func TestSaveFileJSONValidationAndWrite(t *testing.T) {
 		},
 	}
 	a := newApp(configMock(), &reviewporttest.MockReview{}, &traceporttest.MockVerify{}, files)
-	result, err := a.SaveFile(ctx, domain.FileSaveInput{Path: schemaPath, Content: `{"title":"x"}`, ETag: "e1"})
+	result, err := a.SaveFile(ctx, domain.FileSaveInput{Path: jsonPath, Content: `{"title":"x"}`, ETag: "e1"})
 	if err != nil {
 		t.Fatalf("SaveFile JSON: %v", err)
 	}
@@ -357,17 +366,58 @@ func TestSaveFileJSONValidationAndWrite(t *testing.T) {
 	}
 
 	files.ReadFn = func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error) {
-		return &domain.FileContent{Path: schemaPath, Content: "{}", ETag: "e1", Editable: true, Kind: "schema"}, nil
+		return &domain.FileContent{Path: jsonPath, Content: "{}", ETag: "e1", Editable: true, Kind: "json"}, nil
 	}
 	files.SaveFn = nil // unset: invalid JSON must not write
 	a = newApp(configMock(), &reviewporttest.MockReview{}, &traceporttest.MockVerify{}, files)
-	_, err = a.SaveFile(ctx, domain.FileSaveInput{Path: schemaPath, Content: "{bad", ETag: "e1"})
+	_, err = a.SaveFile(ctx, domain.FileSaveInput{Path: jsonPath, Content: "{bad", ETag: "e1"})
 	if !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("SaveFile invalid JSON error = %v, want validation error", err)
 	}
 }
 
-// @test(WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.E1#0b00cbb5)
+func TestSaveFileRejectsSchemaAndAuditFieldTampering(t *testing.T) {
+	ctx := context.Background()
+
+	// Schema files are read-only via file save.
+	schemaPath := "docs/specs/schema/rule.json"
+	files := readMock(schemaPath, "{}", "e1", true)
+	a := newApp(configMock(), &reviewporttest.MockReview{}, &traceporttest.MockVerify{}, files)
+	if _, err := a.SaveFile(ctx, domain.FileSaveInput{Path: schemaPath, Content: "{}", ETag: "e1"}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("SaveFile schema error = %v, want ErrForbidden", err)
+	}
+
+	// Uppercase extension cannot bypass YAML mechanical field guards.
+	upperRule := "docs/specs/domains/a/rules/X-A-001.YAML"
+	files = readMock(upperRule, oldDraftRule, "e1", true)
+	a = newApp(configMock(), &reviewporttest.MockReview{}, &traceporttest.MockVerify{}, files)
+	tampered := strings.Replace(oldDraftRule, "status: draft", "status: validated", 1)
+	if _, err := a.SaveFile(ctx, domain.FileSaveInput{Path: upperRule, Content: tampered, ETag: "e1"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("SaveFile uppercase .YAML mechanical tamper error = %v, want ErrValidation", err)
+	}
+
+	// Inbox audit/lifecycle fields cannot be tampered via file save.
+	inboxPath := "docs/specs/inbox/INB-0001.yaml"
+	oldInbox := "id: INB-0001\nkind: question\ntarget:\n  - X-A-001\nstatus: open\nblocking: true\nopened_by: agent\nassigned_to: human\ntitle: Q\nthread:\n  - by: agent\n    at: 2026-01-01T00:00:00Z\n    text: Question?\n"
+	newInbox := strings.Replace(oldInbox, "blocking: true", "blocking: false", 1)
+	files = readMock(inboxPath, oldInbox, "e1", true)
+	a = newApp(configMock(), &reviewporttest.MockReview{}, &traceporttest.MockVerify{}, files)
+	if _, err := a.SaveFile(ctx, domain.FileSaveInput{Path: inboxPath, Content: newInbox, ETag: "e1"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("SaveFile inbox blocking tamper error = %v, want ErrValidation", err)
+	}
+
+	// Comment append-only fields cannot be tampered via file save.
+	commentPath := "docs/specs/comments/CMT-0001.yaml"
+	oldComment := "id: CMT-0001\ntarget: X-A-001\nauthor: human\nat: 2026-01-01T00:00:00Z\nstatus: open\ntext: Original\nreplies: []\n"
+	newComment := strings.Replace(oldComment, "author: human", "author: agent", 1)
+	files = readMock(commentPath, oldComment, "e1", true)
+	a = newApp(configMock(), &reviewporttest.MockReview{}, &traceporttest.MockVerify{}, files)
+	if _, err := a.SaveFile(ctx, domain.FileSaveInput{Path: commentPath, Content: newComment, ETag: "e1"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("SaveFile comment author tamper error = %v, want ErrValidation", err)
+	}
+}
+
+// @test(WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.E1#74cd44a2)
 func TestSaveFileRejectsWriteOutsideTropisRoot(t *testing.T) {
 	ctx := context.Background()
 	files := readMock("README.md", "readme", "e1", false)
@@ -397,6 +447,9 @@ func TestSaveFileKeepsSavedContentWhenOpenInboxFails(t *testing.T) {
 		},
 	}
 	review := &reviewporttest.MockReview{
+		ListInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+			return nil, nil
+		},
 		OpenInboxFn: func(ctx context.Context, in domain.OpenInboxInput) (*domain.InboxItem, error) {
 			return nil, errors.New("disk full")
 		},
@@ -408,5 +461,88 @@ func TestSaveFileKeepsSavedContentWhenOpenInboxFails(t *testing.T) {
 	}
 	if result.ETag != "e2" {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestSaveFileDeduplicatesReopenChangeRequest(t *testing.T) {
+	ctx := context.Background()
+	newContent := strings.Replace(oldValidatedRule, "Original statement.", "Changed statement.", 1)
+	model := configMock()
+	model.HashesOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.HashView, error) {
+		return &domain.HashView{ID: "X-A-001", Kind: "rule", Hash: "cccccccc", GlossaryHash: "bbbbbbbb"}, nil
+	}
+	model.CheckOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.CheckReport, error) {
+		return &domain.CheckReport{OK: true}, nil
+	}
+	files := &filestoretest.MockFileStore{
+		ReadFn: func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error) {
+			return &domain.FileContent{Path: rulePath, Content: oldValidatedRule, ETag: "e1", Editable: true}, nil
+		},
+		SaveFn: func(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error) {
+			return "e2", nil
+		},
+	}
+	// Existing open change_request for X-A-001: OpenInboxFn is unset so calling it panics!
+	review := &reviewporttest.MockReview{
+		ListInboxFn: func(ctx context.Context, filter domain.InboxFilter) ([]domain.InboxItem, error) {
+			return []domain.InboxItem{{
+				ID:     "INB-0001",
+				Kind:   "change_request",
+				Status: "open",
+				Target: []string{"X-A-001"},
+				Title:  "Reopen X-A-001 for review",
+			}}, nil
+		},
+	}
+	a := newApp(model, review, &traceporttest.MockVerify{}, files)
+	if _, err := a.SaveFile(ctx, domain.FileSaveInput{Path: rulePath, Content: newContent, ETag: "e1"}); err != nil {
+		t.Fatalf("SaveFile: %v", err)
+	}
+}
+
+func TestSaveFileGlossaryReopensStaleRulesViaSync(t *testing.T) {
+	ctx := context.Background()
+	glossaryPath := "docs/specs/domains/a/glossary.yaml"
+	oldGlossary := "domain: a\nterms:\n  - term: Foo\n    definition: Old definition.\n"
+	newGlossary := "domain: a\nterms:\n  - term: Foo\n    definition: New definition.\n"
+	model := configMock()
+	model.CheckOverrideFn = func(ctx context.Context, path string, content []byte) (*domain.CheckReport, error) {
+		return &domain.CheckReport{
+			OK: false,
+			Findings: []domain.Finding{{
+				File:    rulePath,
+				Field:   "glossary_hash",
+				Code:    "STALE_GLOSSARY_HASH",
+				Message: "validated rule X-A-001 has stale glossary_hash",
+			}},
+		}, nil
+	}
+	saved := false
+	synced := false
+	files := &filestoretest.MockFileStore{
+		ReadFn: func(ctx context.Context, relPath, tropisRoot string, excluded []string) (*domain.FileContent, error) {
+			return &domain.FileContent{Path: glossaryPath, Content: oldGlossary, ETag: "e1", Editable: true}, nil
+		},
+		SaveFn: func(ctx context.Context, relPath, tropisRoot string, data []byte, expectedETag string) (string, error) {
+			saved = true
+			return "e2", nil
+		},
+	}
+	review := &reviewporttest.MockReview{
+		SyncFn: func(ctx context.Context) error {
+			if !saved {
+				t.Error("Sync called before Save")
+			}
+			synced = true
+			return nil
+		},
+	}
+	a := newApp(model, review, &traceporttest.MockVerify{}, files)
+	res, err := a.SaveFile(ctx, domain.FileSaveInput{Path: glossaryPath, Content: newGlossary, ETag: "e1"})
+	if err != nil {
+		t.Fatalf("SaveFile glossary: %v", err)
+	}
+	if !saved || !synced || res.ETag != "e2" {
+		t.Fatalf("saved=%v synced=%v res=%+v", saved, synced, res)
 	}
 }

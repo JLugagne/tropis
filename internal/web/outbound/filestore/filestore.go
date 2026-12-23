@@ -5,10 +5,13 @@
 package filestore
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -30,6 +33,7 @@ type fileStore struct {
 var _ webfilestore.FileStore = (*fileStore)(nil)
 
 // New returns a file store confined to repoRoot.
+// @implements(WEB-SEC-001#c611cd98)
 func New(repoRoot string) webfilestore.FileStore {
 	if repoRoot == "" {
 		repoRoot = "."
@@ -108,14 +112,25 @@ func (f *fileStore) Read(ctx context.Context, relPath, tropisRoot string, exclud
 	if err != nil {
 		return nil, resolveError(err, relPath)
 	}
+	relResolved, err := filepath.Rel(f.root, resolved)
+	if err != nil {
+		return nil, resolveError(err, relPath)
+	}
+	relResolvedSlash := filepath.ToSlash(relResolved)
+	if hasGitSegment(relResolvedSlash) {
+		return nil, domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)
+	}
+	directCandidate := filepath.Clean(filepath.Join(f.root, filepath.FromSlash(clean)))
+	isSymlinkAlias := directCandidate != resolved
+
 	cleanTropis, tropisErr := atomicfile.CleanRelative(tropisRoot)
 	editable := false
-	if tropisErr == nil {
+	if tropisErr == nil && !isSymlinkAlias {
 		if tropisDir, err := atomicfile.ResolveWithin(f.root, cleanTropis); err == nil {
 			editable = atomicfile.Within(tropisDir, resolved)
 		}
 	}
-	if !editable && isExcluded(clean, excluded) {
+	if !editable && (isExcluded(clean, excluded) || isExcluded(relResolvedSlash, excluded)) {
 		return nil, domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is excluded: "+relPath)
 	}
 	info, err := os.Stat(resolved)
@@ -158,6 +173,16 @@ func (f *fileStore) Save(ctx context.Context, relPath, tropisRoot string, data [
 	resolved, err := atomicfile.ResolveWithin(f.root, clean)
 	if err != nil {
 		return "", resolveError(err, relPath)
+	}
+	relResolved, err := filepath.Rel(f.root, resolved)
+	if err != nil {
+		return "", resolveError(err, relPath)
+	}
+	if hasGitSegment(filepath.ToSlash(relResolved)) {
+		return "", domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)
+	}
+	if filepath.Clean(filepath.Join(f.root, filepath.FromSlash(clean))) != resolved {
+		return "", domain.Wrap(domain.ErrFileOutsideRoot, "SYMLINK_WRITE_FORBIDDEN", "writes through symbolic links are not allowed: "+relPath)
 	}
 	cleanTropis, err := atomicfile.CleanRelative(tropisRoot)
 	if err != nil {
@@ -210,7 +235,7 @@ func resolveError(err error, rel string) error {
 
 func hasGitSegment(rel string) bool {
 	for _, seg := range strings.Split(rel, "/") {
-		if seg == ".git" {
+		if strings.EqualFold(seg, ".git") {
 			return true
 		}
 	}
@@ -294,7 +319,12 @@ func (f *fileStore) ReadHistory(ctx context.Context, relPath string, limit int) 
 		return nil, nil
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	var revisions []domain.FileRevision
+	type logEntry struct {
+		sha string
+		at  string
+	}
+	var entries []logEntry
+	var batchInput bytes.Buffer
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -304,15 +334,53 @@ func (f *fileStore) ReadHistory(ctx context.Context, relPath string, limit int) 
 		if !ok || sha == "" {
 			continue
 		}
-		showCmd := exec.CommandContext(ctx, "git", "-C", f.root, "show", sha+":"+clean) //nolint:gosec // sha is from git log output and clean is confined
-		raw, err := showCmd.Output()
+		entries = append(entries, logEntry{sha: sha, at: at})
+		batchInput.WriteString(sha)
+		batchInput.WriteByte(':')
+		batchInput.WriteString(clean)
+		batchInput.WriteByte('\n')
+	}
+	if len(entries) == 0 {
+		return nil, nil
+	}
+
+	// Fetch all historical blobs in a single git cat-file --batch process.
+	batchCmd := exec.CommandContext(ctx, "git", "-C", f.root, "cat-file", "--batch") //nolint:gosec // fixed git flags; object specs come from git log + confined clean path
+	batchCmd.Stdin = &batchInput
+	batchOut, err := batchCmd.Output()
+	if err != nil {
+		return nil, nil
+	}
+
+	reader := bufio.NewReader(bytes.NewReader(batchOut))
+	revisions := make([]domain.FileRevision, 0, len(entries))
+	for _, entry := range entries {
+		header, err := reader.ReadString('\n')
 		if err != nil {
+			break
+		}
+		header = strings.TrimSuffix(strings.TrimSuffix(header, "\n"), "\r")
+		if strings.HasSuffix(header, " missing") {
 			continue
 		}
+		parts := strings.Split(header, " ")
+		if len(parts) < 3 {
+			break
+		}
+		size, err := strconv.Atoi(parts[2])
+		if err != nil || size < 0 {
+			break
+		}
+		buf := make([]byte, size)
+		if _, err := io.ReadFull(reader, buf); err != nil {
+			break
+		}
+		// Consume the trailing LF written by git cat-file --batch after each object.
+		_, _ = reader.ReadByte()
 		revisions = append(revisions, domain.FileRevision{
-			Commit:  sha,
-			At:      at,
-			Content: string(raw),
+			Commit:  entry.sha,
+			At:      entry.at,
+			Content: string(buf),
 		})
 	}
 	return revisions, nil

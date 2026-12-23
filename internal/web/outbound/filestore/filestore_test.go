@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/web/domain"
-	"github.com/JLugagne/tropis/internal/web/outbound/filestore"
 	outbound "github.com/JLugagne/tropis/internal/web/outbound/filestore"
 )
 
@@ -33,7 +32,7 @@ func etag(content string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// @test(WEB-FILE-001.S1#975892de, WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.S1#52a84624, WEB-SEC-001.E1#0b00cbb5)
+// @test(WEB-FILE-001.S1#975892de, WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.S1#52a84624, WEB-SEC-001.E1#74cd44a2)
 func TestListTropisAndRead(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "docs/specs/domains/a/rules/A-A-001.yaml", "id: A-A-001\n")
@@ -106,7 +105,7 @@ func TestListTropisAndRead(t *testing.T) {
 	}
 }
 
-// @test(WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.E1#0b00cbb5)
+// @test(WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.E1#74cd44a2)
 func TestReadExternalSymlinkRejected(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
@@ -120,7 +119,45 @@ func TestReadExternalSymlinkRejected(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-001.S9#6713621b, WEB-SEC-001.E5#59f0259f, WEB-SEC-001.E1#0b00cbb5)
+// @test(WEB-SEC-001.S2#81857603, WEB-SEC-001.E1#74cd44a2)
+func TestReadAndSaveRejectGitExcludedAndAliasedSymlinks(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, ".git/config", "[core]\n\trepositoryformatversion = 0\n")
+	writeFile(t, root, "secret.env", "TOKEN=abc\n")
+	ruleFile := writeFile(t, root, "docs/specs/domains/a/rules/A-A-001.yaml", "id: A-A-001\nstatus: validated\n")
+
+	if err := os.Symlink(filepath.Join(root, ".git/config"), filepath.Join(root, "docs/specs/gitlink.txt")); err != nil {
+		t.Fatalf("symlink .git: %v", err)
+	}
+	if err := os.Symlink(filepath.Join(root, "secret.env"), filepath.Join(root, "docs/specs/envlink.txt")); err != nil {
+		t.Fatalf("symlink excluded: %v", err)
+	}
+	if err := os.Symlink(ruleFile, filepath.Join(root, "docs/specs/alias.txt")); err != nil {
+		t.Fatalf("symlink alias: %v", err)
+	}
+
+	store := outbound.New(root)
+	ctx := context.Background()
+
+	if _, err := store.Read(ctx, "docs/specs/gitlink.txt", "docs/specs", nil); !errors.Is(err, domain.ErrFileExcluded) {
+		t.Fatalf("Read symlink to .git/config error = %v, want ErrFileExcluded", err)
+	}
+	if _, err := store.Read(ctx, "docs/specs/envlink.txt", "docs/specs", []string{"secret.env"}); !errors.Is(err, domain.ErrFileExcluded) {
+		t.Fatalf("Read symlink to excluded file error = %v, want ErrFileExcluded", err)
+	}
+	aliased, err := store.Read(ctx, "docs/specs/alias.txt", "docs/specs", nil)
+	if err != nil {
+		t.Fatalf("Read internal alias symlink: %v", err)
+	}
+	if aliased.Editable {
+		t.Fatalf("internal symlink alias must not be editable")
+	}
+	if _, err := store.Save(ctx, "docs/specs/alias.txt", "docs/specs", []byte("tampered"), etag("id: A-A-001\nstatus: validated\n")); !errors.Is(err, domain.ErrFileOutsideRoot) {
+		t.Fatalf("Save through symlink error = %v, want ErrFileOutsideRoot", err)
+	}
+}
+
+// @test(WEB-SEC-004.S3#6713621b, WEB-SEC-004.E2#59f0259f, WEB-SEC-001.E1#74cd44a2)
 func TestSaveChecksETagAndWritesAtomically(t *testing.T) {
 	root := t.TempDir()
 	path := writeFile(t, root, "docs/specs/notes.txt", "old\n")
@@ -170,7 +207,7 @@ func TestReadHistoryGitAndNonGit(t *testing.T) {
 	// Non-git directory returns empty slice without error.
 	nonGit := t.TempDir()
 	writeFile(t, nonGit, "docs/specs/rule.yaml", "id: X-A-001\n")
-	store := filestore.New(nonGit)
+	store := outbound.New(nonGit)
 	revs, err := store.ReadHistory(ctx, "docs/specs/rule.yaml", 10)
 	if err != nil {
 		t.Fatalf("ReadHistory non-git: %v", err)
@@ -208,7 +245,7 @@ func TestReadHistoryGitAndNonGit(t *testing.T) {
 	runGit("add", "docs/specs/rule.yaml")
 	runGit("commit", "-q", "-m", "v2")
 
-	gitStore := filestore.New(repo)
+	gitStore := outbound.New(repo)
 	revs, err = gitStore.ReadHistory(ctx, "docs/specs/rule.yaml", 10)
 	if err != nil {
 		t.Fatalf("ReadHistory git: %v", err)

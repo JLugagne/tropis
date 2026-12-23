@@ -12,11 +12,17 @@ import (
 	"github.com/JLugagne/tropis/internal/web/domain"
 )
 
-// withSecurity applies the security checks in order: Host, Origin on
+const defaultCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
+// withSecurity applies security headers and checks in order: Host, Origin on
 // mutations, JSON Content-Type on API mutations and Bearer authentication.
-// @implements(WEB-SEC-001#2acd5dc1)
+// @implements(WEB-SEC-002#41a69bf6, WEB-SEC-003#4ee6892b)
 func withSecurity(next http.Handler, cfg domain.SecurityConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", defaultCSP)
 		if !cfg.AllowedHost(r.Host) {
 			httpjson.Error(w, r, http.StatusForbidden, "FORBIDDEN", "host is not allowed")
 			return
@@ -82,14 +88,23 @@ func originAllowed(origin, host string) bool {
 	if err != nil || parsed.Host == "" {
 		return false
 	}
+	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
+		return false
+	}
+	if parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return false
+	}
 	return strings.EqualFold(parsed.Host, host)
 }
 
 func authRequired(r *http.Request, cfg domain.SecurityConfig) bool {
+	if cfg.RequireAllAuth {
+		return strings.HasPrefix(r.URL.Path, "/api/") || isMutation(r.Method)
+	}
 	if !isMutation(r.Method) {
 		return false
 	}
-	if cfg.DisableReviewAuth && cfg.Loopback && !cfg.RequireAllAuth {
+	if cfg.DisableReviewAuth && cfg.Loopback {
 		return false
 	}
 	return true

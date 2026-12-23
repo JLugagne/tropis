@@ -298,7 +298,7 @@ func TestStaticAssetsAndNoTokenLeak(t *testing.T) {
 	decodeError(t, rec)
 }
 
-// @test(WEB-SEC-001.S7#82eb17ec, WEB-SEC-001.E3#b35eca3c)
+// @test(WEB-SEC-002.S4#82eb17ec, WEB-SEC-002.E1#1901c66b)
 func TestHostHeaderAllowedAndRejected(t *testing.T) {
 	handler := webhttp.SetupRouter(&stubApp{}, testAssets(), loopbackConfig("tok"))
 
@@ -333,7 +333,7 @@ func TestHostHeaderAllowedAndRejected(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-001.S1#52a84624, WEB-SEC-001.S5#a7611863, WEB-SEC-001.S6#d695b8c1, WEB-SEC-001.S10#69ffbbd6, WEB-SEC-001.E3#b35eca3c)
+// @test(WEB-SEC-001.S1#52a84624, WEB-SEC-002.S2#a7611863, WEB-SEC-002.S3#d695b8c1, WEB-SEC-002.S5#69ffbbd6, WEB-SEC-002.E1#1901c66b)
 func TestOriginChecksOnMutations(t *testing.T) {
 	calls := 0
 	app := &stubApp{
@@ -386,7 +386,7 @@ func TestOriginChecksOnMutations(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-001.S10#69ffbbd6, WEB-SEC-001.E3#b35eca3c)
+// @test(WEB-SEC-002.S5#69ffbbd6, WEB-SEC-002.E1#1901c66b)
 func TestContentTypeChecks(t *testing.T) {
 	app := &stubApp{
 		addCommentFn: func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error) {
@@ -422,7 +422,7 @@ func TestContentTypeChecks(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-001.S11#af936279, WEB-SEC-001.E4#ed588548)
+// @test(WEB-SEC-003.S1#af936279, WEB-SEC-003.E1#cf3ea9bd)
 func TestReviewEndpointsRequireTokenOnLoopback(t *testing.T) {
 	app := &stubApp{
 		validateRuleFn: func(ctx context.Context, id string) (*domain.RuleDetail, error) {
@@ -531,7 +531,7 @@ func TestDefaultHandlerRejectsReviewWithEmptyToken(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-001.S12#ceb5241c)
+// @test(WEB-SEC-003.S2#3559ae5e)
 func TestLoopbackNoTokenAllowsReviewAndEnforcesHostAndOrigin(t *testing.T) {
 	app := &stubApp{
 		validateRuleFn: func(ctx context.Context, id string) (*domain.RuleDetail, error) {
@@ -588,13 +588,16 @@ func TestLoopbackNoTokenAllowsReviewAndEnforcesHostAndOrigin(t *testing.T) {
 	}
 }
 
-// @test(WEB-SEC-001.S8#b0ff2f0d, WEB-SEC-001.E4#ed588548)
+// @test(WEB-SEC-003.S3#d2647979, WEB-SEC-003.E1#cf3ea9bd)
 func TestRequireAllAuthOutsideLoopback(t *testing.T) {
 	calls := 0
 	app := &stubApp{
 		addCommentFn: func(ctx context.Context, in domain.AddCommentInput) (*domain.Comment, error) {
 			calls++
 			return &domain.Comment{ID: "CMT-0001", Target: in.Target, Text: in.Text, Status: "open"}, nil
+		},
+		listRulesFn: func(ctx context.Context) ([]domain.RuleSummary, error) {
+			return []domain.RuleSummary{}, nil
 		},
 	}
 	cfg, err := domain.ResolveSecurity("0.0.0.0:8080", "secret")
@@ -604,8 +607,36 @@ func TestRequireAllAuthOutsideLoopback(t *testing.T) {
 	handler := webhttp.SetupRouter(app, testAssets(), cfg)
 	body := `{"target":"X-A-001","text":"hi"}`
 
+	// Unauthenticated GET /api/* must also be rejected on non-loopback binds.
+	getReq := httptest.NewRequest(http.MethodGet, "/api/rules", nil)
+	getReq.Host = "10.0.0.5:8080"
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusUnauthorized {
+		t.Fatalf("GET /api/rules without token on non-loopback status = %d, want 401", getRec.Code)
+	}
+
+	// Authenticated GET /api/* succeeds with real remote Host on wildcard bind.
+	getAuthReq := httptest.NewRequest(http.MethodGet, "/api/rules", nil)
+	getAuthReq.Host = "10.0.0.5:8080"
+	getAuthReq.Header.Set("Authorization", "Bearer secret")
+	getAuthRec := httptest.NewRecorder()
+	handler.ServeHTTP(getAuthRec, getAuthReq)
+	if getAuthRec.Code != http.StatusOK {
+		t.Fatalf("GET /api/rules with token on non-loopback status = %d, want 200: %s", getAuthRec.Code, getAuthRec.Body.String())
+	}
+
+	// Embedded SPA shell remains accessible so browser can prompt for token.
+	shellReq := httptest.NewRequest(http.MethodGet, "/", nil)
+	shellReq.Host = "10.0.0.5:8080"
+	shellRec := httptest.NewRecorder()
+	handler.ServeHTTP(shellRec, shellReq)
+	if shellRec.Code != http.StatusOK {
+		t.Fatalf("GET / on non-loopback status = %d, want 200", shellRec.Code)
+	}
+
 	req := httptest.NewRequest(http.MethodPost, "/api/comments", strings.NewReader(body))
-	req.Host = "127.0.0.1:8080"
+	req.Host = "10.0.0.5:8080"
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -617,13 +648,51 @@ func TestRequireAllAuthOutsideLoopback(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodPost, "/api/comments", strings.NewReader(body))
-	req.Host = "127.0.0.1:8080"
+	req.Host = "10.0.0.5:8080"
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer secret")
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("authenticated mutation status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSecurityHeadersAndStrictOriginParsing(t *testing.T) {
+	handler := webhttp.SetupRouter(&stubApp{}, testAssets(), loopbackConfig("tok"))
+
+	// Security headers are present on HTML and asset responses.
+	rec := doRequest(t, handler, http.MethodGet, "/", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / status = %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
+		t.Errorf("X-Frame-Options = %q, want DENY", got)
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Errorf("Content-Security-Policy = %q, want strict script-src and frame-ancestors", csp)
+	}
+
+	// Malformed/non-http origins sharing the host string must be rejected.
+	for _, badOrigin := range []string{
+		"javascript://127.0.0.1:8080",
+		"http://user@127.0.0.1:8080",
+		"http://127.0.0.1:8080/path",
+		"http://127.0.0.1:8080?x=1",
+		"http://127.0.0.1:8080#frag",
+		"file://127.0.0.1:8080",
+	} {
+		rec := doRequest(t, handler, http.MethodPost, "/api/comments", `{"target":"X-A-001","text":"hi"}`, map[string]string{
+			"Content-Type":  "application/json",
+			"Authorization": "Bearer tok",
+			"Origin":        badOrigin,
+		})
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("Origin %q status = %d, want 403", badOrigin, rec.Code)
+		}
 	}
 }
 
@@ -708,7 +777,7 @@ func TestDomainsAndReportEndpoints(t *testing.T) {
 	}
 }
 
-// @test(WEB-API-001.S3#0693454e, WEB-SEC-001.E5#59f0259f)
+// @test(WEB-API-001.S3#0693454e, WEB-SEC-004.E2#59f0259f)
 func TestValidationDetailsAndConflictErrors(t *testing.T) {
 	app := &stubApp{
 		rejectRuleFn: func(ctx context.Context, id, reason string) (*domain.RuleDetail, error) {
@@ -883,7 +952,7 @@ func TestDecisionReviewErrorResponses(t *testing.T) {
 	}
 }
 
-// @test(WEB-FILE-001.S4#f4feeafe, WEB-FILE-001.S5#977ee727, WEB-FILE-001.E1#ceea3655, WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.E1#0b00cbb5, WEB-SEC-001.E2#ce74feac)
+// @test(WEB-FILE-001.S4#f4feeafe, WEB-FILE-001.S5#977ee727, WEB-FILE-001.E1#ceea3655, WEB-FILE-001.E2#0f2049a6, WEB-SEC-001.E1#74cd44a2, WEB-SEC-004.E1#ce74feac)
 func TestFileEndpointsAndErrors(t *testing.T) {
 	fileTarget := "file:docs/specs/domains/web/rules/WEB-FILE-001.yaml"
 	storedComments := []domain.Comment{}

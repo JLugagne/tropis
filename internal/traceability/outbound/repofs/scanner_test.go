@@ -112,6 +112,26 @@ func TestScannerSkipsSymlinkOutsideRoot(t *testing.T) {
 	}
 }
 
+func TestScannerSkipsSymlinkToTropisRootOrExcludedPath(t *testing.T) {
+	root := t.TempDir()
+	specFile := writeFile(t, root, "docs/specs/example.md", "// @test(ABC-DEF-001.S1)\n")
+	excludedFile := writeFile(t, root, "skipme/a.go", "// @test(ABC-DEF-001.S1)\n")
+	if err := os.Symlink(specFile, filepath.Join(root, "link_spec.go")); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	if err := os.Symlink(excludedFile, filepath.Join(root, "link_excl.go")); err != nil {
+		t.Skipf("symlink not supported: %v", err)
+	}
+	scanner := repofs.NewScanner(root)
+	tags, malformed, warnings, err := scanner.Scan(context.Background(), "docs/specs", []string{"skipme"}, testKinds)
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if len(tags) != 0 || len(malformed) != 0 || len(warnings) != 0 {
+		t.Fatalf("symlink to tropis root or excluded path must be skipped: tags=%+v", tags)
+	}
+}
+
 // @test(TRC-SCAN-001.E1#e46154bc)
 func TestScannerUnreadableFileWarning(t *testing.T) {
 	if os.Geteuid() == 0 {
