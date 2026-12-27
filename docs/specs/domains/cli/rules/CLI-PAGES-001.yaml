@@ -1,0 +1,50 @@
+id: CLI-PAGES-001
+domain: cli
+title: The pages command generates a static documentation site for static hosts
+status: validated
+rev: 2
+validated_hash: 70b87df2
+glossary_hash: d78b3527
+statement: The pages command writes a static documentation site from the Web UI assets and a snapshot of the referential. The default output directory is public.
+terms:
+  - Command
+  - Repository root
+  - Compact JSON
+  - Output stream
+  - Exit code
+invariants:
+  - id: CLI-PAGES-001.I1
+    text: The command accepts the optional --out flag and defaults to public. The command rejects an empty output path with exit code 2.
+  - id: CLI-PAGES-001.I2
+    text: A relative output path resolves inside the repository root. The command rejects traversal segments and paths that leave the repository root. Each generated file uses an atomic write.
+  - id: CLI-PAGES-001.I3
+    text: On success, the command writes compact JSON to the standard output stream with the out field and the files field. The files field lists the generated relative paths in sorted order.
+  - id: CLI-PAGES-001.I4
+    text: On a generation or write error, the exit code is 1 and standard error has one diagnostic line.
+scenarios:
+  - id: CLI-PAGES-001.S1
+    given: A repository initialized with tropis init.
+    when: A human runs tropis pages.
+    then: The command creates public/index.html, public/data.json and public/assets, writes compact JSON with out public and the file list to standard output, and exits 0.
+  - id: CLI-PAGES-001.S2
+    given: A repository initialized with tropis init.
+    when: A human runs tropis pages --out site.
+    then: The command writes the static documentation site to the site directory inside the repository root.
+  - id: CLI-PAGES-001.S3
+    given: A repository initialized with tropis init.
+    when: A human runs tropis pages --out "".
+    then: The command exits 2 with a usage diagnostic.
+errors:
+  - id: CLI-PAGES-001.E1
+    when: The output directory cannot be created or a generated file cannot be written.
+    response: Exit code 1 with one diagnostic line on standard error and no change to a specification document.
+  - id: CLI-PAGES-001.E2
+    when: The output path is empty, contains a traversal segment or leaves the repository root.
+    response: Exit code 2 for an empty path or exit code 1 for an invalid path, with a diagnostic on standard error.
+links:
+  - type: depends_on
+    target: CLI-SAFE-001
+  - type: depends_on
+    target: WEB-PAGES-001
+  - type: relates_to
+    target: CLI-OUT-001

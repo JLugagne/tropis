@@ -16,7 +16,8 @@
     dialogSeq: 0,
     idSeq: 0,
     queue: null, // { kind: 'rule'|'decision'|'inbox', ids: [...] }
-    fileDirty: false
+    fileDirty: false,
+    staticMode: false
   };
 
   // ---------------------------------------------------------------------------
@@ -270,7 +271,125 @@
   ApiError.prototype = Object.create(Error.prototype);
   ApiError.prototype.constructor = ApiError;
 
+  // @implements(WEB-PAGES-001#0bda9385)
+  var staticSnapshotPromise = null;
+
+  async function loadStaticSnapshot() {
+    if (staticSnapshotPromise) return staticSnapshotPromise;
+    staticSnapshotPromise = (async function () {
+      var response;
+      try {
+        response = await fetch('data.json', { cache: 'no-store' });
+      } catch (error) {
+        throw new ApiError(0, 'NETWORK_ERROR', 'Cannot load the static snapshot data.json.');
+      }
+      if (!response || !response.ok) {
+        throw new ApiError(response ? response.status : 0, 'SNAPSHOT_ERROR', 'Cannot load the static snapshot data.json.');
+      }
+      try {
+        return await response.json();
+      } catch (error) {
+        throw new ApiError(0, 'INVALID_SNAPSHOT', 'The static snapshot data.json is not valid JSON.');
+      }
+    })();
+    try {
+      return await staticSnapshotPromise;
+    } catch (error) {
+      staticSnapshotPromise = null;
+      throw error;
+    }
+  }
+
+  function staticApiError(status, code, message) {
+    return new ApiError(status, code, message);
+  }
+
+  async function staticApi(path, options) {
+    var opts = options || {};
+    var method = opts.method || 'GET';
+    if (method !== 'GET') {
+      throw staticApiError(405, 'READ_ONLY', 'This static documentation site is read-only. Run tropis serve for review actions.');
+    }
+    var url = new URL(String(path), 'http://tropis.invalid');
+    var pathname = url.pathname;
+    var params = url.searchParams;
+    var snap = await loadStaticSnapshot();
+    if (pathname === '/api/overview') return snap.overview;
+    if (pathname === '/api/domains') return Array.isArray(snap.domains) ? snap.domains : [];
+    if (pathname.indexOf('/api/domains/') === 0) {
+      var dname = decodeURIComponent(pathname.slice('/api/domains/'.length));
+      var dom = snap.domain_details ? snap.domain_details[dname] : null;
+      if (!dom) throw staticApiError(404, 'DOMAIN_NOT_FOUND', 'domain ' + dname + ' does not exist');
+      return dom;
+    }
+    if (pathname === '/api/rules') return Array.isArray(snap.rules) ? snap.rules : [];
+    if (pathname.indexOf('/api/rules/') === 0) {
+      var rid = decodeURIComponent(pathname.slice('/api/rules/'.length));
+      var rule = snap.rule_details ? snap.rule_details[rid] : null;
+      if (!rule) throw staticApiError(404, 'RULE_NOT_FOUND', 'rule ' + rid + ' does not exist');
+      return rule;
+    }
+    if (pathname === '/api/ingresses') return Array.isArray(snap.ingresses) ? snap.ingresses : [];
+    if (pathname.indexOf('/api/ingresses/') === 0) {
+      var iid = decodeURIComponent(pathname.slice('/api/ingresses/'.length));
+      var ing = snap.ingress_details ? snap.ingress_details[iid] : null;
+      if (!ing) throw staticApiError(404, 'INGRESS_NOT_FOUND', 'ingress point ' + iid + ' does not exist');
+      return ing;
+    }
+    if (pathname === '/api/inbox') {
+      var items = Array.isArray(snap.inbox) ? snap.inbox.slice() : [];
+      var statusFilter = params.get('status') || '';
+      var assignedFilter = params.get('assigned') || '';
+      if (statusFilter) items = items.filter(function (item) { return item.status === statusFilter; });
+      if (assignedFilter) items = items.filter(function (item) { return item.assigned_to === assignedFilter; });
+      if (params.has('blocking')) {
+        var rawBlocking = params.get('blocking');
+        if (rawBlocking !== 'true' && rawBlocking !== 'false') {
+          throw staticApiError(400, 'INVALID_BLOCKING', 'blocking must be true or false');
+        }
+        var wantBlocking = rawBlocking === 'true';
+        items = items.filter(function (item) { return Boolean(item.blocking) === wantBlocking; });
+      }
+      return items;
+    }
+    if (pathname.indexOf('/api/inbox/') === 0) {
+      var inbId = decodeURIComponent(pathname.slice('/api/inbox/'.length));
+      var inb = (Array.isArray(snap.inbox) ? snap.inbox : []).filter(function (item) { return item.id === inbId; })[0];
+      if (!inb) throw staticApiError(404, 'INBOX_NOT_FOUND', 'inbox item ' + inbId + ' does not exist');
+      return inb;
+    }
+    if (pathname === '/api/decisions') return Array.isArray(snap.decisions) ? snap.decisions : [];
+    if (pathname.indexOf('/api/decisions/') === 0) {
+      var decId = decodeURIComponent(pathname.slice('/api/decisions/'.length));
+      var dec = snap.decision_details ? snap.decision_details[decId] : null;
+      if (!dec) throw staticApiError(404, 'DECISION_NOT_FOUND', 'decision ' + decId + ' does not exist');
+      return dec;
+    }
+    if (pathname === '/api/comments') {
+      var comments = Array.isArray(snap.comments) ? snap.comments.slice() : [];
+      var targetFilter = params.get('target') || '';
+      var commentStatus = params.get('status') || '';
+      if (targetFilter) comments = comments.filter(function (comment) { return comment.target === targetFilter; });
+      if (commentStatus) comments = comments.filter(function (comment) { return comment.status === commentStatus; });
+      return comments;
+    }
+    if (pathname === '/api/files') return snap.files || { files: [] };
+    if (pathname === '/api/files/content') {
+      var filePath = params.get('path') || '';
+      if (!filePath) throw staticApiError(400, 'MISSING_PATH', 'path query parameter is required');
+      var content = snap.file_contents ? snap.file_contents[filePath] : null;
+      if (!content) throw staticApiError(404, 'FILE_NOT_FOUND', 'file ' + filePath + ' does not exist');
+      return content;
+    }
+    if (pathname === '/api/verify') return snap.verify || { ok: true, documents: [] };
+    if (pathname === '/api/report') return snap.report || { rules: [], ingresses: [] };
+    throw staticApiError(404, 'NOT_FOUND', 'route not found');
+  }
+
   async function api(path, options) {
+    if (state.staticMode) {
+      return staticApi(path, options);
+    }
     var opts = options || {};
     var method = opts.method || 'GET';
     var init = {
@@ -5780,6 +5899,14 @@
   }
 
   async function init() {
+    state.staticMode = Boolean(document.querySelector('meta[name="tropis-pages"][content="static"]'));
+    if (state.staticMode) {
+      document.body.classList.add('is-static');
+      var sidebarNote = document.getElementById('sidebar-note');
+      if (sidebarNote) {
+        sidebarNote.textContent = 'Static snapshot — read-only documentation generated by tropis pages.';
+      }
+    }
     state.token = readStoredToken();
     updateTokenButton();
     applyTheme(readStoredTheme());

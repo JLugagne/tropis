@@ -396,3 +396,16 @@ func commentsToDTO(items []domain.Comment) []commentDTO {
 	}
 	return out
 }
+
+type pagesDTO struct {
+	Out   string   `json:"out"`
+	Files []string `json:"files"`
+}
+
+func pagesToDTO(report *domain.PagesReport) pagesDTO {
+	files := report.Files
+	if files == nil {
+		files = []string{}
+	}
+	return pagesDTO{Out: report.Out, Files: files}
+}

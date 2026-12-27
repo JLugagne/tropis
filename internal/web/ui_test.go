@@ -1110,6 +1110,12 @@ function bootUI(initialHash, routes, opts) {
   const htmlEl = new Element('html');
   const bodyEl = new Element('body');
   htmlEl.appendChild(bodyEl);
+  if (opts.static) {
+    const metaEl = new Element('meta');
+    metaEl.setAttribute('name', 'tropis-pages');
+    metaEl.setAttribute('content', 'static');
+    htmlEl.appendChild(metaEl);
+  }
   const rawHTML = fs.readFileSync(__CFG.indexPath, 'utf8');
   const bodyMatch = rawHTML.match(/<body[^>]*>([\s\S]*)<\/body>/i);
   bodyEl.innerHTML = bodyMatch ? bodyMatch[1] : rawHTML;
@@ -1221,7 +1227,11 @@ function bootUI(initialHash, routes, opts) {
       ok: res.status >= 200 && res.status < 300,
       status: res.status,
       headers: { get(k) { return hdrs[k] || hdrs[k.toLowerCase()] || null; } },
-      async text() { return res.body === undefined || res.body === null ? '' : JSON.stringify(res.body); }
+      async text() { return res.body === undefined || res.body === null ? '' : JSON.stringify(res.body); },
+      async json() {
+        if (res.body === undefined || res.body === null) throw new Error('empty body');
+        return JSON.parse(JSON.stringify(res.body));
+      }
     };
   };
 

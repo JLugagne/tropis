@@ -128,6 +128,13 @@ func (a *App) Serve(ctx context.Context, in domain.ServeInput) error {
 	return a.server.Serve(ctx, in)
 }
 
+func (a *App) Pages(ctx context.Context, in domain.PagesInput) (*domain.PagesReport, error) {
+	if a.pages == nil {
+		return nil, domain.Wrap(domain.ErrUsage, "PAGES_UNAVAILABLE", "the static site exporter is not configured")
+	}
+	return a.pages.Generate(ctx, in)
+}
+
 func (a *App) Lsp(ctx context.Context, in domain.LspInput) (int, error) {
 	if a.lsp == nil {
 		return 0, domain.Wrap(domain.ErrUsage, "LSP_UNAVAILABLE", "the language server is not configured")

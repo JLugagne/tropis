@@ -77,6 +77,7 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Trace:          traceModule.Queries(),
 		Ack:            traceModule.Commands(),
 		Web:            webModule,
+		Pages:          webModule,
 		LSP:            lspModule,
 	})
 	if err != nil {

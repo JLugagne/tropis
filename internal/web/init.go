@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	nethttp "net/http"
+	"strings"
 	"time"
 
 	"github.com/JLugagne/tropis/internal/model/domain/usecases/tropisuc"
@@ -22,8 +23,10 @@ import (
 	"github.com/JLugagne/tropis/internal/web/bridge/traceadapter"
 	"github.com/JLugagne/tropis/internal/web/domain"
 	domainfilestore "github.com/JLugagne/tropis/internal/web/domain/filestore"
+	"github.com/JLugagne/tropis/internal/web/domain/sitewriter"
 	httpinbound "github.com/JLugagne/tropis/internal/web/inbound/http"
 	outboundfilestore "github.com/JLugagne/tropis/internal/web/outbound/filestore"
+	outboundpagefs "github.com/JLugagne/tropis/internal/web/outbound/pagefs"
 )
 
 //go:embed assets/*
@@ -40,15 +43,21 @@ type Deps struct {
 	Logger         *slog.Logger
 	// FileStore overrides the confined filesystem store when set (tests).
 	FileStore domainfilestore.FileStore
+	// PageWriter overrides the static site writer when set (tests).
+	PageWriter sitewriter.Writer
 }
 
 // Module exposes the web HTTP handler and local server.
 type Module struct {
 	app    *app.App
 	assets fs.FS
+	pages  sitewriter.Writer
 }
 
-var _ domain.Server = (*Module)(nil)
+var (
+	_ domain.Server       = (*Module)(nil)
+	_ domain.SiteExporter = (*Module)(nil)
+)
 
 // New builds the web context.
 func New(d Deps) (*Module, error) {
@@ -83,7 +92,11 @@ func New(d Deps) (*Module, error) {
 	if err != nil {
 		return nil, fmt.Errorf("web: embedded assets: %w", err)
 	}
-	return &Module{app: application, assets: assets}, nil
+	pageWriter := d.PageWriter
+	if pageWriter == nil {
+		pageWriter = outboundpagefs.New(root)
+	}
+	return &Module{app: application, assets: assets, pages: pageWriter}, nil
 }
 
 // Handler returns the router with the default loopback configuration and no
@@ -106,4 +119,22 @@ func (m *Module) Serve(ctx context.Context, in domain.ServeInput) error {
 	}
 	handler := httpinbound.SetupRouter(m.app, m.assets, sec)
 	return httpinbound.Serve(ctx, handler, sec.Addr, sec.ReviewToken, in.OnReady)
+}
+
+// GeneratePages writes a read-only static documentation site for static hosts.
+// @implements(WEB-PAGES-001#0bda9385)
+func (m *Module) GeneratePages(ctx context.Context, in domain.PagesInput) (*domain.PagesReport, error) {
+	outDir := strings.TrimSpace(in.OutDir)
+	if outDir == "" {
+		return nil, domain.Wrap(domain.ErrBadRequest, "OUTPUT_DIR_REQUIRED", "output directory is required")
+	}
+	files, err := httpinbound.BuildPages(ctx, m.app, m.assets)
+	if err != nil {
+		return nil, err
+	}
+	written, err := m.pages.WriteSite(ctx, outDir, files)
+	if err != nil {
+		return nil, err
+	}
+	return &domain.PagesReport{OutDir: outDir, Files: written}, nil
 }

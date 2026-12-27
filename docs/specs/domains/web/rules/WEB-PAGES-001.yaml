@@ -1,0 +1,57 @@
+id: WEB-PAGES-001
+domain: web
+title: The pages command generates a read-only static site with relative assets
+status: validated
+rev: 2
+validated_hash: 0bda9385
+glossary_hash: fa91d923
+statement: The pages command writes a static site with the Web UI and a static snapshot of the referential. The static site uses relative asset paths so it works at a domain root or a subpath.
+terms:
+  - Web UI
+  - Embedded asset
+  - Static site
+  - Static snapshot
+  - UI view
+  - API endpoint
+invariants:
+  - id: WEB-PAGES-001.I1
+    text: The output directory contains index.html, data.json, .nojekyll and each embedded asset under assets. Each asset reference in index.html is relative. The document contains a meta element that marks the static site mode.
+  - id: WEB-PAGES-001.I2
+    text: The data.json file contains the read responses for each UI view. File list entries and file contents have editable set to false. The views need no API endpoint.
+  - id: WEB-PAGES-001.I3
+    text: The Web UI loads data.json relative to index.html. A view makes no request to an API endpoint. The static site needs no external resource.
+  - id: WEB-PAGES-001.I4
+    text: A write action in the static site shows a read-only error and sends no request. The token control is hidden. The sidebar shows that the site is a static snapshot.
+  - id: WEB-PAGES-001.I5
+    text: Two generation runs on the same repository content write the same bytes to data.json.
+scenarios:
+  - id: WEB-PAGES-001.S1
+    given: A repository with validated rules.
+    when: A human runs tropis pages --out public.
+    then: The public directory contains index.html, data.json, .nojekyll and the assets. The index.html references assets/styles.css and the meta element.
+  - id: WEB-PAGES-001.S2
+    given: A static site served under a project subpath.
+    when: A human opens the overview view from a browser.
+    then: The browser loads data.json from the subpath and shows the domains and rules.
+  - id: WEB-PAGES-001.S3
+    given: A static site open in a browser.
+    when: A human uses a write action.
+    then: The UI shows a read-only error and sends no API request.
+  - id: WEB-PAGES-001.S4
+    given: A repository with no content change.
+    when: A human runs tropis pages two times.
+    then: The two data.json files are byte-identical.
+errors:
+  - id: WEB-PAGES-001.E1
+    when: The output directory cannot be created or a file write fails.
+    response: pages exits 1 with a diagnostic on standard error and changes no specification document.
+  - id: WEB-PAGES-001.E2
+    when: The static site requests an unknown resource or a write action.
+    response: The UI shows an error message and changes no file.
+links:
+  - type: depends_on
+    target: WEB-SRV-001
+  - type: depends_on
+    target: WEB-API-001
+  - type: relates_to
+    target: CLI-PAGES-001

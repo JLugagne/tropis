@@ -111,6 +111,7 @@ tropis inbox list|show|open|reply|resolve|wontfix ...
 tropis comment list|add|reply|resolve ...
 tropis skill [--install] [--path dir] [--force]
 tropis serve [--addr 127.0.0.1:8080] [--token <secret> | --no-token]
+tropis pages [--out dir]
 ```
 
 Output is compact JSON by default. The `describe` command outputs Markdown by

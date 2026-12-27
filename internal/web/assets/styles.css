@@ -2838,3 +2838,14 @@ body.has-mermaid-fullscreen {
   font-weight: 650;
 }
 
+body.is-static #token-button,
+body.is-static #inbox-new-btn,
+body.is-static #dec-new-btn,
+body.is-static #rule-open-inbox,
+body.is-static #dec-open-inbox,
+body.is-static #ing-open-inbox,
+body.is-static .rail-card--review,
+body.is-static .comment-add-form,
+body.is-static .comment-actions {
+  display: none !important;
+}

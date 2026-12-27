@@ -17,6 +17,7 @@ import (
 	"github.com/JLugagne/tropis/internal/cli/bridge/reviewadapter"
 	"github.com/JLugagne/tropis/internal/cli/bridge/traceadapter"
 	"github.com/JLugagne/tropis/internal/cli/bridge/webadapter"
+	"github.com/JLugagne/tropis/internal/cli/domain/pagesport"
 	"github.com/JLugagne/tropis/internal/cli/domain/scaffoldfs"
 	"github.com/JLugagne/tropis/internal/cli/domain/usecases/cliuc"
 	"github.com/JLugagne/tropis/internal/cli/inbound/commands"
@@ -41,6 +42,7 @@ type Deps struct {
 	Trace          verifyuc.VerifyQueries
 	Ack            verifyuc.AckCommands
 	Web            webdom.Server
+	Pages          webdom.SiteExporter
 	LSP            lspdom.Runner
 	FS             scaffoldfs.FileSystem
 }
@@ -69,11 +71,16 @@ func New(d Deps) (*Module, error) {
 	if err != nil {
 		return nil, err
 	}
+	var pages pagesport.Pages
+	if d.Pages != nil {
+		pages = webadapter.NewPages(d.Pages)
+	}
 	application := app.New(app.Deps{
 		Model:    modeladapter.New(d.Model, d.ModelCommands),
 		Review:   reviewadapter.New(d.Review, d.ReviewCommands),
 		Trace:    traceadapter.New(d.Trace, d.Ack),
 		Server:   webadapter.New(d.Web),
+		Pages:    pages,
 		LSP:      lspadapter.New(d.LSP),
 		FS:       fileSystem,
 		RepoRoot: d.RepoRoot,

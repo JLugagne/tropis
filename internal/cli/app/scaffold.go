@@ -30,6 +30,8 @@ scan:
     - vendor
     - dist
     - build
+    - public
+    - _site
     - docs/specs
 `
 

@@ -59,6 +59,28 @@ func (r *runner) skillCmd() *cobra.Command {
 	return cmd
 }
 
+// @implements(CLI-PAGES-001#70b87df2, CLI-IN-018#f6a481ea)
+func (r *runner) pagesCmd() *cobra.Command {
+	var out string
+	cmd := &cobra.Command{
+		Use:   "pages",
+		Short: "Generate a static documentation site for static hosts",
+		Args:  cobra.NoArgs,
+		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if err := requireString(out, "out"); err != nil {
+				return err
+			}
+			report, err := r.c.Pages(cmd.Context(), domain.PagesInput{Out: out})
+			if err != nil {
+				return err
+			}
+			return r.writeJSON(pagesToDTO(report))
+		}),
+	}
+	cmd.Flags().StringVar(&out, "out", "public", "output directory for the static site")
+	return cmd
+}
+
 // @implements(CLI-IN-012#1888ae60)
 func (r *runner) serveCmd() *cobra.Command {
 	var addr, token string

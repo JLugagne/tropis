@@ -124,7 +124,7 @@ defaults:
   verify_mode: any            # any | all (for scenarios/errors without explicit verify)
   rule_implementation: true   # validated rules require @implements
 scan:
-  exclude: [.git, node_modules, vendor, dist, build, docs/specs]
+  exclude: [.git, node_modules, vendor, dist, build, public, _site, docs/specs]
 ```
 
 Identifiers are **stable and never reused**. Removed rules transition to `deprecated`.
@@ -284,6 +284,68 @@ and JSON API under `/api` — no build step, no CDN, reads directly from disk on
   tooltips, interactive Mermaid graphs with a node inspector drawer, inbox & decision review flows,
   verification report, and validated file browser.
 
+### Static documentation for GitHub Pages / GitLab Pages (`tropis pages`)
+
+`tropis pages [--out public]` generates a **read-only static snapshot** of the same Web UI so the
+specifications can be published from GitHub Pages or GitLab Pages without running a server:
+
+```bash
+./tropis pages --out public
+```
+
+The output directory contains `index.html`, `data.json`, `.nojekyll`, and `assets/` (CSS, JS,
+Mermaid, DOMPurify, favicon). Asset links and the `data.json` fetch are relative, so the site works
+at a domain root or under a project subpath such as `https://user.github.io/repo/`. The UI loads the
+snapshot from `data.json` with no `/api` request and hides review/mutation controls; write actions
+show a read-only error. Add the output directory to `scan.exclude` if you publish somewhere other
+than `public` or `_site` (both are excluded by the default `tropis init` configuration).
+
+GitHub Actions (Pages) example:
+
+```yaml
+name: Pages
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go run . pages --out public
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deployment
+        uses: actions/deploy-pages@v4
+```
+
+GitLab CI (Pages) example:
+
+```yaml
+pages:
+  image: golang:1.27
+  script:
+    - go build -o tropis .
+    - ./tropis pages --out public
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+```
+
 ---
 
 ## Human validation guardrails & CI (`cmd/ci-guard`)
@@ -331,6 +393,7 @@ tropis comment list|add|reply|resolve ...
 tropis skill [--install] [--path dir] [--force]
 tropis lsp                                 # stdio JSON-RPC 2.0 language server for verification tags
 tropis serve [--addr 127.0.0.1:8080] [--token <secret> | --no-token]
+tropis pages [--out dir]                  # static read-only Web UI + data.json for GitHub/GitLab Pages
 ```
 
 ## Normative writing style (ASD-STE100)

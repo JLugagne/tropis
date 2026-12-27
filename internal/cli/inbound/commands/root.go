@@ -110,6 +110,7 @@ func Root(q cliuc.Queries, c cliuc.Commands, out, errw io.Writer) *cobra.Command
 	root.AddCommand(r.skillCmd())
 	root.AddCommand(r.initCmd())
 	root.AddCommand(r.serveCmd())
+	root.AddCommand(r.pagesCmd())
 	root.AddCommand(r.lspCmd())
 	return root
 }

@@ -58,3 +58,11 @@ terms:
     definition: >-
       A side drawer that shows details of a diagram node without a page change.
       It keeps the diagram zoom and position on the screen.
+  - term: Static site
+    definition: >-
+      A directory of HTML, CSS, JavaScript and JSON files that a static host
+      serves without the local server.
+  - term: Static snapshot
+    definition: >-
+      The read-only JSON data in a static site. It holds the responses of the
+      API endpoints for one generation run.
