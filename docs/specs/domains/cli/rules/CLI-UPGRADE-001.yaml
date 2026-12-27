@@ -1,0 +1,56 @@
+id: CLI-UPGRADE-001
+domain: cli
+title: The upgrade subcommand updates the executable from GitHub Releases and the version subcommand prints the version
+status: validated
+rev: 1
+validated_hash: ecd7f4e1
+glossary_hash: 61d43971
+statement: The upgrade subcommand checks GitHub Releases over HTTPS, verifies the SHA-256 checksum of the release archive and replaces the current executable atomically. The version subcommand prints the current executable version.
+terms:
+  - Command
+  - Subcommand
+  - Compact JSON
+  - Report format
+  - Output stream
+  - Exit code
+invariants:
+  - id: CLI-UPGRADE-001.I1
+    text: The upgrade subcommand queries GitHub Releases over HTTPS for the latest stable release or the tag in --version. It sends GITHUB_TOKEN when set.
+  - id: CLI-UPGRADE-001.I2
+    text: The upgrade subcommand downloads only HTTPS URLs, checks checksums.txt for the target archive and verifies the SHA-256 digest before replacement.
+  - id: CLI-UPGRADE-001.I3
+    text: The upgrade subcommand resolves symbolic links on the current executable, writes a temporary file in the same directory and replaces the executable atomically without elevated privileges.
+  - id: CLI-UPGRADE-001.I4
+    text: The upgrade subcommand writes compact JSON by default with current_version, target_version, update_available, upgraded and path, or Markdown with --format md. The version subcommand writes compact JSON with version or Markdown with --format md.
+scenarios:
+  - id: CLI-UPGRADE-001.S1
+    given: An executable at v0.1.0 and a GitHub Release v0.2.0 with a valid archive and checksums.txt.
+    when: A user runs tropis upgrade.
+    then: The command downloads the archive, verifies its SHA-256 digest, replaces the executable atomically, prints upgraded true and exits 0.
+  - id: CLI-UPGRADE-001.S2
+    given: An executable already at v0.2.0 and a latest GitHub Release v0.2.0.
+    when: A user runs tropis upgrade, then tropis upgrade --force.
+    then: The first run downloads nothing and reports upgraded false. The second run reinstalls the executable and reports upgraded true.
+  - id: CLI-UPGRADE-001.S3
+    given: An executable at v0.1.0 and a latest GitHub Release v0.2.0.
+    when: A user runs tropis upgrade --check.
+    then: The command reports update_available true and upgraded false, changes no file and exits 0.
+  - id: CLI-UPGRADE-001.S4
+    given: A compiled tropis command with version v0.1.0.
+    when: A user runs tropis version or tropis --version.
+    then: The command prints the current version on the output stream and exits 0.
+errors:
+  - id: CLI-UPGRADE-001.E1
+    when: The release lacks checksums.txt, lacks an entry for the target archive or has a SHA-256 mismatch.
+    response: Exit code 1 with one diagnostic line on standard error and no change to the executable.
+  - id: CLI-UPGRADE-001.E2
+    when: The GitHub API request fails, an asset URL is not HTTPS, the release is not found or the executable directory is not writable.
+    response: Exit code 1 with one diagnostic line on standard error and no change to the executable.
+  - id: CLI-UPGRADE-001.E3
+    when: A user passes an empty --version value or an unsupported --format value.
+    response: Exit code 2 with usage details on standard error.
+links:
+  - type: relates_to
+    target: CLI-ACCESS-001
+  - type: relates_to
+    target: CLI-OUT-001

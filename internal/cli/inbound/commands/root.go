@@ -89,9 +89,11 @@ func Root(q cliuc.Queries, c cliuc.Commands, out, errw io.Writer) *cobra.Command
 	root := &cobra.Command{
 		Use:           "tropis",
 		Short:         "Manage the YAML specification referential",
+		Version:       q.Version(context.Background()).Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	root.SetVersionTemplate("{{.Version}}\n")
 	root.SetOut(out)
 	root.SetErr(errw)
 	root.AddCommand(r.describeCmd())
@@ -112,12 +114,14 @@ func Root(q cliuc.Queries, c cliuc.Commands, out, errw io.Writer) *cobra.Command
 	root.AddCommand(r.serveCmd())
 	root.AddCommand(r.pagesCmd())
 	root.AddCommand(r.lspCmd())
+	root.AddCommand(r.upgradeCmd())
+	root.AddCommand(r.versionCmd())
 	return root
 }
 
 // Execute runs the CLI with args and returns the process exit code: 0 on
 // success, 1 on a failed check, gate or operation, and 2 on bad usage.
-// @implements(CLI-ACCESS-001#11465350, CLI-OUT-001#94bcf28d)
+// @implements(CLI-ACCESS-001#942ae33d, CLI-OUT-001#94bcf28d)
 func Execute(ctx context.Context, q cliuc.Queries, c cliuc.Commands, out, errw io.Writer, args []string) int {
 	root := Root(q, c, out, errw)
 	return executeRoot(ctx, root, errw, args)

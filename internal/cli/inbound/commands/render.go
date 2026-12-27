@@ -693,3 +693,20 @@ func renderCommentMarkdownList(items []domain.Comment) string {
 	}
 	return b.String()
 }
+
+func renderUpgrade(rep *domain.UpgradeReport) string {
+	var b strings.Builder
+	b.WriteString("# Upgrade\n\n")
+	fmt.Fprintf(&b, "- Current version: %s\n", rep.CurrentVersion)
+	fmt.Fprintf(&b, "- Target version: %s\n", rep.TargetVersion)
+	fmt.Fprintf(&b, "- Path: %s\n", rep.Path)
+	switch {
+	case rep.Upgraded:
+		fmt.Fprintf(&b, "- Status: Upgraded to %s\n", rep.TargetVersion)
+	case rep.UpdateAvailable:
+		fmt.Fprintf(&b, "- Status: Update available (%s)\n", rep.TargetVersion)
+	default:
+		b.WriteString("- Status: Already up to date\n")
+	}
+	return b.String()
+}

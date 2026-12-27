@@ -35,4 +35,8 @@ var (
 	ErrUsageError      = Wrap(ErrUsage, "USAGE", "bad usage")
 	ErrMissingFlag     = Wrap(ErrUsage, "MISSING_FLAG", "a required flag is missing")
 	ErrInvalidFormat   = Wrap(ErrUsage, "INVALID_FORMAT", "unsupported output format")
+	ErrUpgradeFailed   = NewError("UPGRADE_FAILED", "upgrade failed")
+	ErrChecksumFailed  = Wrap(ErrUpgradeFailed, "CHECKSUM_MISMATCH", "release archive checksum verification failed")
+	ErrReleaseNotFound = Wrap(ErrNotFound, "RELEASE_NOT_FOUND", "release or asset not found")
+	ErrInsecureURL     = Wrap(ErrForbidden, "INSECURE_URL", "only HTTPS release URLs are allowed")
 )

@@ -450,3 +450,36 @@ type PagesReport struct {
 	Out   string
 	Files []string
 }
+
+// VersionInfo describes the running tropis binary version.
+type VersionInfo struct {
+	Version string
+}
+
+// UpgradeInput configures the tropis upgrade command.
+type UpgradeInput struct {
+	Check   bool
+	Version string
+	Force   bool
+}
+
+// UpgradeReport describes the result of a tropis upgrade or check operation.
+type UpgradeReport struct {
+	CurrentVersion  string
+	TargetVersion   string
+	UpdateAvailable bool
+	Upgraded        bool
+	Path            string
+}
+
+// ReleaseAsset describes one downloadable file attached to a GitHub release.
+type ReleaseAsset struct {
+	Name        string
+	DownloadURL string
+}
+
+// Release describes a GitHub release metadata record.
+type Release struct {
+	TagName string
+	Assets  []ReleaseAsset
+}

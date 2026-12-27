@@ -397,6 +397,8 @@ tropis skill [--install] [--path dir] [--force]
 tropis lsp                                 # stdio JSON-RPC 2.0 language server for verification tags
 tropis serve [--addr 127.0.0.1:8080] [--token <secret> | --no-token]
 tropis pages [--out dir]                  # static read-only Web UI + data.json for GitHub/GitLab Pages
+tropis upgrade [--check] [--version tag] [--force] [--format md|json]
+tropis version [--format md|json]         # also available via --version
 ```
 
 ## Normative writing style (ASD-STE100)

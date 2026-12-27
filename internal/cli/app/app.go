@@ -9,6 +9,7 @@ import (
 	"github.com/JLugagne/tropis/internal/cli/domain/scaffoldfs"
 	"github.com/JLugagne/tropis/internal/cli/domain/serverport"
 	"github.com/JLugagne/tropis/internal/cli/domain/traceport"
+	"github.com/JLugagne/tropis/internal/cli/domain/upgradeport"
 )
 
 // Assets holds the embedded files that the CLI ships in its binary.
@@ -26,6 +27,8 @@ type Deps struct {
 	Pages    pagesport.Pages
 	LSP      lspport.Server
 	FS       scaffoldfs.FileSystem
+	Upgrader upgradeport.Upgrader
+	Version  string
 	RepoRoot string
 	Assets   Assets
 }
@@ -39,12 +42,18 @@ type App struct {
 	pages    pagesport.Pages
 	lsp      lspport.Server
 	fs       scaffoldfs.FileSystem
+	upgrader upgradeport.Upgrader
+	version  string
 	repoRoot string
 	assets   Assets
 }
 
 // New creates the CLI application.
 func New(deps Deps) *App {
+	ver := deps.Version
+	if ver == "" {
+		ver = "dev"
+	}
 	return &App{
 		model:    deps.Model,
 		review:   deps.Review,
@@ -53,6 +62,8 @@ func New(deps Deps) *App {
 		pages:    deps.Pages,
 		lsp:      deps.LSP,
 		fs:       deps.FS,
+		upgrader: deps.Upgrader,
+		version:  ver,
 		repoRoot: deps.RepoRoot,
 		assets:   deps.Assets,
 	}

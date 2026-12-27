@@ -79,6 +79,7 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Web:            webModule,
 		Pages:          webModule,
 		LSP:            lspModule,
+		Version:        ResolveVersion(Version),
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "tropis: %v\n", err)

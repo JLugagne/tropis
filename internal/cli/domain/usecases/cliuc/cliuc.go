@@ -20,6 +20,7 @@ type Queries interface {
 	CommentList(ctx context.Context, filter domain.CommentFilter) ([]domain.Comment, error)
 	SyncCheck(ctx context.Context) (*domain.SyncReport, error)
 	SkillText(ctx context.Context) string
+	Version(ctx context.Context) domain.VersionInfo
 }
 
 // Commands change the referential or run a process.
@@ -43,4 +44,5 @@ type Commands interface {
 	Serve(ctx context.Context, in domain.ServeInput) error
 	Pages(ctx context.Context, in domain.PagesInput) (*domain.PagesReport, error)
 	Lsp(ctx context.Context, in domain.LspInput) (int, error)
+	Upgrade(ctx context.Context, in domain.UpgradeInput) (*domain.UpgradeReport, error)
 }

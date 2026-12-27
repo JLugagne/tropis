@@ -2,10 +2,10 @@ id: CLI-ACCESS-001
 domain: cli
 title: The CLI uses the permissions of the user that runs it and opens no listener except serve
 status: validated
-rev: 2
-validated_hash: "11465350"
+rev: 3
+validated_hash: 942ae33d
 glossary_hash: 356bf358
-statement: The tropis command reads and writes with the filesystem permissions of the user that runs it. It never elevates privileges. It performs no network access and opens a network listener only for the serve command.
+statement: The tropis command reads and writes with the filesystem permissions of the user that runs it. It never elevates privileges. Only the serve command opens a network listener, and only the upgrade command makes outbound HTTPS requests to GitHub Releases.
 terms:
   - Command
   - Repository root
@@ -15,7 +15,7 @@ invariants:
   - id: CLI-ACCESS-001.I2
     text: Only the serve subcommand opens a network listener. The listener binds only to the address in --addr and defaults to loopback.
   - id: CLI-ACCESS-001.I3
-    text: Each other subcommand performs no network access.
+    text: Only the upgrade subcommand makes outbound network requests, and it uses HTTPS only. Each other subcommand performs no network access.
 scenarios:
   - id: CLI-ACCESS-001.S1
     given: A read-only repository checkout.

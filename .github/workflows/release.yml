@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run Go test suite
+        run: go test -race -failfast ./...
+
+      - name: Build cross-platform release archives and checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VER="${TAG#v}"
+          rm -rf dist
+          mkdir -p dist
+
+          targets=(
+            "linux amd64"
+            "linux arm64"
+            "darwin amd64"
+            "darwin arm64"
+            "windows amd64"
+            "windows arm64"
+          )
+
+          for target in "${targets[@]}"; do
+            read -r goos goarch <<< "$target"
+            stage="dist/stage_${goos}_${goarch}"
+            mkdir -p "$stage"
+            bin="tropis"
+            if [ "$goos" = "windows" ]; then
+              bin="tropis.exe"
+            fi
+
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+              go build -trimpath \
+                -ldflags "-s -w -X github.com/JLugagne/tropis/cmd/tropis.Version=${TAG}" \
+                -o "${stage}/${bin}" .
+
+            cp LICENSE THIRD_PARTY_NOTICES.md README.md "${stage}/"
+
+            if [ "$goos" = "windows" ]; then
+              (cd "$stage" && zip -q "../tropis_${VER}_${goos}_${goarch}.zip" "$bin" LICENSE THIRD_PARTY_NOTICES.md README.md)
+            else
+              tar -C "$stage" -czf "dist/tropis_${VER}_${goos}_${goarch}.tar.gz" "$bin" LICENSE THIRD_PARTY_NOTICES.md README.md
+            fi
+            rm -rf "$stage"
+          done
+
+          (cd dist && sha256sum tropis_*.tar.gz tropis_*.zip > checksums.txt)
+          cat dist/checksums.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          extra_flags=()
+          if [[ "$TAG" == *-* ]]; then
+            extra_flags+=(--prerelease)
+          fi
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --generate-notes \
+            "${extra_flags[@]}" \
+            dist/tropis_*.tar.gz \
+            dist/tropis_*.zip \
+            dist/checksums.txt

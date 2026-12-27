@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path"
 
 	"github.com/JLugagne/tropis/internal/cli/app"
@@ -19,8 +20,10 @@ import (
 	"github.com/JLugagne/tropis/internal/cli/bridge/webadapter"
 	"github.com/JLugagne/tropis/internal/cli/domain/pagesport"
 	"github.com/JLugagne/tropis/internal/cli/domain/scaffoldfs"
+	"github.com/JLugagne/tropis/internal/cli/domain/upgradeport"
 	"github.com/JLugagne/tropis/internal/cli/domain/usecases/cliuc"
 	"github.com/JLugagne/tropis/internal/cli/inbound/commands"
+	"github.com/JLugagne/tropis/internal/cli/outbound/githubrelease"
 	"github.com/JLugagne/tropis/internal/cli/outbound/osfs"
 	lspdom "github.com/JLugagne/tropis/internal/lsp/domain"
 	"github.com/JLugagne/tropis/internal/model/domain/usecases/tropisuc"
@@ -45,6 +48,8 @@ type Deps struct {
 	Pages          webdom.SiteExporter
 	LSP            lspdom.Runner
 	FS             scaffoldfs.FileSystem
+	Upgrader       upgradeport.Upgrader
+	Version        string
 }
 
 // Module exposes the CLI use-case ports.
@@ -75,6 +80,17 @@ func New(d Deps) (*Module, error) {
 	if d.Pages != nil {
 		pages = webadapter.NewPages(d.Pages)
 	}
+	version := d.Version
+	if version == "" {
+		version = "dev"
+	}
+	upgrader := d.Upgrader
+	if upgrader == nil {
+		upgrader = githubrelease.New(githubrelease.Options{
+			Token:     os.Getenv("GITHUB_TOKEN"),
+			UserAgent: "tropis/" + version,
+		})
+	}
 	application := app.New(app.Deps{
 		Model:    modeladapter.New(d.Model, d.ModelCommands),
 		Review:   reviewadapter.New(d.Review, d.ReviewCommands),
@@ -83,6 +99,8 @@ func New(d Deps) (*Module, error) {
 		Pages:    pages,
 		LSP:      lspadapter.New(d.LSP),
 		FS:       fileSystem,
+		Upgrader: upgrader,
+		Version:  version,
 		RepoRoot: d.RepoRoot,
 		Assets:   assets,
 	})

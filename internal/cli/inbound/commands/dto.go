@@ -409,3 +409,29 @@ func pagesToDTO(report *domain.PagesReport) pagesDTO {
 	}
 	return pagesDTO{Out: report.Out, Files: files}
 }
+
+type versionDTO struct {
+	Version string `json:"version"`
+}
+
+func versionToDTO(info domain.VersionInfo) versionDTO {
+	return versionDTO{Version: info.Version}
+}
+
+type upgradeDTO struct {
+	CurrentVersion  string `json:"current_version"`
+	TargetVersion   string `json:"target_version"`
+	UpdateAvailable bool   `json:"update_available"`
+	Upgraded        bool   `json:"upgraded"`
+	Path            string `json:"path"`
+}
+
+func upgradeToDTO(rep *domain.UpgradeReport) upgradeDTO {
+	return upgradeDTO{
+		CurrentVersion:  rep.CurrentVersion,
+		TargetVersion:   rep.TargetVersion,
+		UpdateAvailable: rep.UpdateAvailable,
+		Upgraded:        rep.Upgraded,
+		Path:            rep.Path,
+	}
+}
