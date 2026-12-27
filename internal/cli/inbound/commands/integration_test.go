@@ -234,12 +234,17 @@ func TestRealRepositorySkillAndInit(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("skill install exit=%d stderr=%s", code, errw)
 	}
-	wantSkillPath := filepath.Join(dir, ".claude", "skills", "tropis", "SKILL.md")
-	if !strings.Contains(out, "SKILL.md") {
-		t.Fatalf("skill install output missing path: %s", out)
+	if !strings.Contains(out, filepath.Join(dir, ".claude", "skills", "tropis", "SKILL.md")) ||
+		!strings.Contains(out, filepath.Join(dir, ".agents", "skills", "tropis", "SKILL.md")) {
+		t.Fatalf("skill install output missing paths: %s", out)
 	}
-	if _, err := os.Stat(wantSkillPath); err != nil {
-		t.Fatalf("installed skill missing: %v", err)
+	for _, rel := range []string{
+		".claude/skills/tropis/SKILL.md",
+		".agents/skills/tropis/SKILL.md",
+	} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("installed skill missing at %s: %v", rel, err)
+		}
 	}
 }
 

@@ -238,7 +238,7 @@ func initToDTO(r *domain.InitReport) initDTO {
 }
 
 func skillToDTO(r *domain.SkillReport) skillDTO {
-	return skillDTO{Path: r.Path, Written: r.Written, Skipped: r.Skipped}
+	return skillDTO{Path: r.Path, Paths: stringsOrEmpty(r.Paths), Written: r.Written, Skipped: r.Skipped}
 }
 
 // ---- Markdown renderers ----

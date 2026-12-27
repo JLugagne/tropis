@@ -89,8 +89,8 @@ are mechanical fields. Only the CLI or the web API writes them.
 ## Skill installation
 
 Run `tropis skill` to print the complete agent skill. Run `tropis skill --install`
-to write it to `.claude/skills/tropis/SKILL.md`. The skill includes this workflow,
-the ASD-STE100 style rules and the CLI commands.
+to write it to `.claude/skills/tropis/SKILL.md` and `.agents/skills/tropis/SKILL.md`.
+The skill includes this workflow, the ASD-STE100 style rules and the CLI commands.
 
 ## Commands
 

@@ -709,14 +709,19 @@ func TestInstalledSkillInstructsASDSTE100AndHashUsage(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("skill --install exit=%d stderr=%s", code, errw)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, ".claude", "skills", "tropis", "SKILL.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(data)
-	for _, want := range []string{"ASD-STE100", "tropis hash", "Never compute a hash"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("installed skill missing %q", want)
+	for _, skillPath := range []string{
+		filepath.Join(dir, ".claude", "skills", "tropis", "SKILL.md"),
+		filepath.Join(dir, ".agents", "skills", "tropis", "SKILL.md"),
+	} {
+		data, err := os.ReadFile(skillPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		for _, want := range []string{"ASD-STE100", "tropis hash", "Never compute a hash"} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("installed skill %s missing %q", skillPath, want)
+			}
 		}
 	}
 }

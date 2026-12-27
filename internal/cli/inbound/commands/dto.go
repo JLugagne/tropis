@@ -270,9 +270,10 @@ type initDTO struct {
 }
 
 type skillDTO struct {
-	Path    string `json:"path"`
-	Written bool   `json:"written"`
-	Skipped bool   `json:"skipped"`
+	Path    string   `json:"path"`
+	Paths   []string `json:"paths"`
+	Written bool     `json:"written"`
+	Skipped bool     `json:"skipped"`
 }
 
 type optionDTO struct {

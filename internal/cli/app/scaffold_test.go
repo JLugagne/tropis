@@ -77,7 +77,10 @@ func TestInitCreatesLayoutAndIsIdempotent(t *testing.T) {
 		t.Fatal("expected rule schema to be written")
 	}
 	if _, ok := files[filepath.Join(root, ".claude/skills/tropis/SKILL.md")]; !ok {
-		t.Fatal("expected skill to be written")
+		t.Fatal("expected Claude skill to be written")
+	}
+	if _, ok := files[filepath.Join(root, ".agents/skills/tropis/SKILL.md")]; !ok {
+		t.Fatal("expected Agents skill to be written")
 	}
 	if !dirs[filepath.Join(root, "docs/specs/inbox")] {
 		t.Fatal("expected inbox directory")
@@ -110,8 +113,10 @@ func TestInitRefusesFileTarget(t *testing.T) {
 func TestInstallSkillSkipsExistingUnlessForced(t *testing.T) {
 	fs, files, _ := newFakeFS()
 	root := t.TempDir()
-	dest := filepath.Join(root, ".claude", "skills", "tropis", "SKILL.md")
-	files[dest] = []byte("custom")
+	claudeDest := filepath.Join(root, ".claude", "skills", "tropis", "SKILL.md")
+	agentsDest := filepath.Join(root, ".agents", "skills", "tropis", "SKILL.md")
+	files[claudeDest] = []byte("custom")
+	files[agentsDest] = []byte("custom")
 	a := newApp(fs, root)
 	ctx := context.Background()
 
@@ -122,7 +127,10 @@ func TestInstallSkillSkipsExistingUnlessForced(t *testing.T) {
 	if !rep.Skipped || rep.Written {
 		t.Fatalf("expected skipped report, got %+v", rep)
 	}
-	if string(files[dest]) != "custom" {
+	if len(rep.Paths) != 2 {
+		t.Fatalf("expected two skill paths, got %v", rep.Paths)
+	}
+	if string(files[claudeDest]) != "custom" || string(files[agentsDest]) != "custom" {
 		t.Fatal("existing skill changed without force")
 	}
 
@@ -133,8 +141,34 @@ func TestInstallSkillSkipsExistingUnlessForced(t *testing.T) {
 	if !rep.Written {
 		t.Fatalf("expected written report, got %+v", rep)
 	}
-	if string(files[dest]) != "# Skill\n" {
-		t.Fatalf("skill not overwritten: %q", files[dest])
+	if string(files[claudeDest]) != "# Skill\n" || string(files[agentsDest]) != "# Skill\n" {
+		t.Fatalf("skill not overwritten: %q %q", files[claudeDest], files[agentsDest])
+	}
+}
+
+func TestInstallSkillWritesMissingDefaultDestinationWithoutForce(t *testing.T) {
+	fs, files, _ := newFakeFS()
+	root := t.TempDir()
+	claudeDest := filepath.Join(root, ".claude", "skills", "tropis", "SKILL.md")
+	agentsDest := filepath.Join(root, ".agents", "skills", "tropis", "SKILL.md")
+	files[claudeDest] = []byte("custom")
+	a := newApp(fs, root)
+
+	rep, err := a.InstallSkill(context.Background(), domain.InstallSkillInput{})
+	if err != nil {
+		t.Fatalf("InstallSkill: %v", err)
+	}
+	if !rep.Skipped || !rep.Written {
+		t.Fatalf("expected mixed report, got %+v", rep)
+	}
+	if rep.Path != claudeDest {
+		t.Fatalf("path = %q, want %q", rep.Path, claudeDest)
+	}
+	if string(files[claudeDest]) != "custom" {
+		t.Fatal("existing Claude skill changed without force")
+	}
+	if string(files[agentsDest]) != "# Skill\n" {
+		t.Fatalf("missing Agents skill not written: %q", files[agentsDest])
 	}
 }
 
@@ -237,6 +271,7 @@ func TestInitAndInstallSkillWithRealFilesystemLayout(t *testing.T) {
 		".tropis.yaml",
 		"docs/specs/schema/rule.json",
 		".claude/skills/tropis/SKILL.md",
+		".agents/skills/tropis/SKILL.md",
 	} {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
 			t.Errorf("expected %s inside target root: %v", rel, err)
@@ -250,7 +285,12 @@ func TestInitAndInstallSkillWithRealFilesystemLayout(t *testing.T) {
 	if !installed.Written {
 		t.Fatalf("expected skill to be written, got %+v", installed)
 	}
-	if data, err := os.ReadFile(filepath.Join(root, ".claude", "skills", "tropis", "SKILL.md")); err != nil || string(data) != "# embedded skill\n" {
-		t.Fatalf("skill content = %q, err %v", string(data), err)
+	for _, rel := range []string{
+		".claude/skills/tropis/SKILL.md",
+		".agents/skills/tropis/SKILL.md",
+	} {
+		if data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))); err != nil || string(data) != "# embedded skill\n" {
+			t.Fatalf("%s content = %q, err %v", rel, string(data), err)
+		}
 	}
 }

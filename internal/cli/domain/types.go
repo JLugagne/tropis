@@ -339,6 +339,7 @@ type InstallSkillInput struct {
 
 type SkillReport struct {
 	Path    string
+	Paths   []string
 	Written bool
 	Skipped bool
 }

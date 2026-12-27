@@ -93,7 +93,10 @@ func (a *App) Init(ctx context.Context, in domain.InitInput) (*domain.InitReport
 		entries = append(entries, entry{rel: path.Join("docs/specs/schema", name), data: a.assets.Schemas[name]})
 	}
 	if len(a.assets.Skill) > 0 {
-		entries = append(entries, entry{rel: ".claude/skills/tropis/SKILL.md", data: a.assets.Skill})
+		entries = append(entries,
+			entry{rel: ".claude/skills/tropis/SKILL.md", data: a.assets.Skill},
+			entry{rel: ".agents/skills/tropis/SKILL.md", data: a.assets.Skill},
+		)
 	}
 
 	for _, e := range entries {
@@ -133,53 +136,66 @@ func (a *App) SkillText(_ context.Context) string {
 }
 
 // InstallSkill writes the embedded agent skill under the target directory
-// confined to the repository root.
+// confined to the repository root. By default it writes both .claude/skills
+// and .agents/skills.
 func (a *App) InstallSkill(_ context.Context, in domain.InstallSkillInput) (*domain.SkillReport, error) {
 	rootReal, err := atomicfile.ResolveRoot(a.repoRoot)
 	if err != nil {
 		return nil, err
 	}
-	var base string
+	var baseDirs []string
 	if in.Path == "" {
-		base, err = atomicfile.ResolveWithin(rootReal, ".claude/skills")
-		if err != nil {
-			return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+		for _, baseRel := range []string{".claude/skills", ".agents/skills"} {
+			base, err := atomicfile.ResolveWithin(rootReal, baseRel)
+			if err != nil {
+				return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+			}
+			baseDirs = append(baseDirs, base)
 		}
 	} else if filepath.IsAbs(in.Path) {
 		resolved, rerr := atomicfile.ResolveRoot(in.Path)
 		if rerr != nil || !atomicfile.Within(rootReal, resolved) {
 			return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
 		}
-		base = resolved
+		baseDirs = []string{resolved}
 	} else {
-		base, err = atomicfile.ResolveWithin(rootReal, in.Path)
+		base, err := atomicfile.ResolveWithin(rootReal, in.Path)
 		if err != nil {
 			return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
 		}
+		baseDirs = []string{base}
 	}
-	relDest, err := filepath.Rel(rootReal, filepath.Join(base, "tropis", "SKILL.md"))
-	if err != nil {
-		return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+
+	dests := make([]string, 0, len(baseDirs))
+	for _, base := range baseDirs {
+		relDest, err := filepath.Rel(rootReal, filepath.Join(base, "tropis", "SKILL.md"))
+		if err != nil {
+			return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+		}
+		dest, err := atomicfile.ResolveWithin(rootReal, filepath.ToSlash(relDest))
+		if err != nil {
+			return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+		}
+		dests = append(dests, dest)
 	}
-	dest, err := atomicfile.ResolveWithin(rootReal, filepath.ToSlash(relDest))
-	if err != nil {
-		return nil, domain.Wrap(domain.ErrUsage, "PATH_OUTSIDE_REPO", "skill install path must stay inside the repository root")
+
+	report := &domain.SkillReport{Path: dests[0], Paths: dests}
+	for _, dest := range dests {
+		exists, err := a.fs.Exists(dest)
+		if err != nil {
+			return nil, err
+		}
+		if exists && !in.Force {
+			report.Skipped = true
+			continue
+		}
+		if err := a.fs.EnsureDir(filepath.Dir(dest)); err != nil {
+			return nil, err
+		}
+		if err := a.fs.WriteFile(dest, a.assets.Skill); err != nil {
+			return nil, err
+		}
+		report.Written = true
 	}
-	report := &domain.SkillReport{Path: dest}
-	exists, err := a.fs.Exists(dest)
-	if err != nil {
-		return nil, err
-	}
-	if exists && !in.Force {
-		report.Skipped = true
-		return report, nil
-	}
-	if err := a.fs.EnsureDir(filepath.Dir(dest)); err != nil {
-		return nil, err
-	}
-	if err := a.fs.WriteFile(dest, a.assets.Skill); err != nil {
-		return nil, err
-	}
-	report.Written = true
 	return report, nil
 }
