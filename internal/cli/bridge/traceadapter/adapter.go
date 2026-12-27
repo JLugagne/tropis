@@ -26,8 +26,7 @@ func mapErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	var e *tracedom.Error
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*tracedom.Error](err); ok {
 		return &clidom.Error{Code: e.Code, Message: e.Message}
 	}
 	return err

@@ -156,7 +156,7 @@ func gitChangedFiles(repoDir, baseSHA, headSHA string) ([]string, error) {
 		return nil, fmt.Errorf("git diff --name-only %s %s: %w (%s)", baseSHA, headSHA, err, strings.TrimSpace(stderr.String()))
 	}
 	var files []string
-	for _, entry := range strings.Split(stdout.String(), "\x00") {
+	for entry := range strings.SplitSeq(stdout.String(), "\x00") {
 		if entry != "" {
 			files = append(files, entry)
 		}
@@ -168,8 +168,7 @@ func gitShowFile(repoDir, rev, rel string) ([]byte, bool, error) {
 	// Verify object exists at rev via cat-file -e before reading.
 	check := exec.CommandContext(context.Background(), "git", "-C", repoDir, "cat-file", "-e", rev+":"+rel) //nolint:gosec // fixed git flags
 	if err := check.Run(); err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if _, ok := errors.AsType[*exec.ExitError](err); ok {
 			return nil, false, nil
 		}
 		return nil, false, err

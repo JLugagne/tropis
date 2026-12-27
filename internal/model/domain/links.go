@@ -1,5 +1,7 @@
 package domain
 
+import "slices"
+
 import "sort"
 
 // PathStep is one node and the link type that reaches it.
@@ -90,12 +92,9 @@ func TransitiveDependents(r *Referential, target string) []string {
 			if visited[id] {
 				continue
 			}
-			for _, dep := range rule.DependsOn() {
-				if dep == cur {
-					visited[id] = true
-					stack = append(stack, id)
-					break
-				}
+			if slices.Contains(rule.DependsOn(), cur) {
+				visited[id] = true
+				stack = append(stack, id)
 			}
 		}
 	}

@@ -352,19 +352,15 @@ func TestConcurrentMutationsAreSerialized(t *testing.T) {
 	var firstRes, secondRes *domain.Comment
 	var firstErr, secondErr error
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		firstRes, firstErr = a.ReplyComment(ctx, "CMT-0001", domain.ReplyCommentInput{Text: "first"})
-	}()
+	})
 
 	<-startedFirst
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		secondRes, secondErr = a.ReplyComment(ctx, "CMT-0001", domain.ReplyCommentInput{Text: "second"})
-	}()
+	})
 
 	close(releaseFirst)
 	wg.Wait()

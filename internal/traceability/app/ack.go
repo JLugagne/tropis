@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/JLugagne/tropis/internal/traceability/domain"
@@ -80,8 +81,8 @@ func (a *App) Ack(ctx context.Context, target, file string) (*domain.AckResult, 
 			continue
 		}
 		buf := []byte(parseLine)
-		for j := len(reps) - 1; j >= 0; j-- {
-			copy(buf[reps[j].start:reps[j].end], []byte(reps[j].newHash))
+		for _, rep := range slices.Backward(reps) {
+			copy(buf[rep.start:rep.end], []byte(rep.newHash))
 		}
 		lines[i] = string(buf) + cr
 		changed = true
@@ -103,8 +104,8 @@ func (a *App) Ack(ctx context.Context, target, file string) (*domain.AckResult, 
 }
 
 func splitAckTarget(target string) (doc, unit string, hasUnit bool) {
-	if i := strings.Index(target, "."); i >= 0 {
-		return target[:i], target[i+1:], true
+	if before, after, ok := strings.Cut(target, "."); ok {
+		return before, after, true
 	}
 	return target, "", false
 }

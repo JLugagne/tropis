@@ -6,6 +6,7 @@ package modeladapter
 import (
 	"context"
 	"errors"
+	"maps"
 
 	modeldomain "github.com/JLugagne/tropis/internal/model/domain"
 	"github.com/JLugagne/tropis/internal/model/domain/usecases/tropisuc"
@@ -37,9 +38,7 @@ func (a *Adapter) Load(ctx context.Context) (*domain.Referential, error) {
 	if ref == nil {
 		return out, nil
 	}
-	for id, path := range ref.Files {
-		out.Paths[id] = path
-	}
+	maps.Copy(out.Paths, ref.Files)
 	for _, ingress := range ref.Ingresses {
 		out.Ingresses = append(out.Ingresses, string(ingress.ID()))
 	}

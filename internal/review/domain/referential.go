@@ -1,5 +1,7 @@
 package domain
 
+import "slices"
+
 import "sort"
 
 // Referential is the review context's loaded view of the specification
@@ -56,12 +58,7 @@ func (r *Referential) CommentByID(id string) *Comment {
 
 // HasIngress reports whether id names an ingress point.
 func (r *Referential) HasIngress(id string) bool {
-	for _, ingress := range r.Ingresses {
-		if ingress == id {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(r.Ingresses, id)
 }
 
 // DocumentExists reports whether id names a rule, ingress point, decision

@@ -54,7 +54,7 @@ func TestListInboxFiltersAndOrder(t *testing.T) {
 		t.Fatalf("unexpected assigned inbox: %+v", assigned)
 	}
 
-	blocking, err := h.app.ListInbox(ctx, domain.InboxFilter{Blocking: ptrBool(true)})
+	blocking, err := h.app.ListInbox(ctx, domain.InboxFilter{Blocking: new(true)})
 	if err != nil {
 		t.Fatalf("list blocking: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestListInboxFiltersAndOrder(t *testing.T) {
 	combined, err := h.app.ListInbox(ctx, domain.InboxFilter{
 		Status:   domain.InboxStatusOpen,
 		Assigned: domain.AuthorHuman,
-		Blocking: ptrBool(false),
+		Blocking: new(false),
 	})
 	if err != nil {
 		t.Fatalf("list combined: %v", err)

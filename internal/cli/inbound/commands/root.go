@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -75,10 +76,8 @@ func (r *runner) writeText(s string) error {
 }
 
 func parseFormat(format string, allowed ...string) error {
-	for _, a := range allowed {
-		if format == a {
-			return nil
-		}
+	if slices.Contains(allowed, format) {
+		return nil
 	}
 	return usagef("unsupported format %q: accepted formats are %s", format, strings.Join(allowed, ", "))
 }
@@ -142,17 +141,14 @@ func executeRoot(ctx context.Context, root *cobra.Command, errw io.Writer, args 
 	if err == nil {
 		return 0
 	}
-	var exit *exitErr
-	if errors.As(err, &exit) {
+	if exit, ok := errors.AsType[*exitErr](err); ok {
 		return exit.code
 	}
-	var usage *usageErr
-	if errors.As(err, &usage) {
+	if usage, ok := errors.AsType[*usageErr](err); ok {
 		_, _ = fmt.Fprintf(errw, "tropis: %s; run 'tropis --help' for usage\n", usage.msg)
 		return 2
 	}
-	var op *opErr
-	if errors.As(err, &op) {
+	if op, ok := errors.AsType[*opErr](err); ok {
 		_, _ = fmt.Fprintf(errw, "tropis: %v\n", op.err)
 		return 1
 	}

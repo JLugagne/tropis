@@ -5,6 +5,7 @@ package modeladapter
 import (
 	"context"
 	"errors"
+	"maps"
 
 	clidom "github.com/JLugagne/tropis/internal/cli/domain"
 	"github.com/JLugagne/tropis/internal/cli/domain/modelport"
@@ -26,8 +27,7 @@ func mapErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	var e *modeldom.Error
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*modeldom.Error](err); ok {
 		return &clidom.Error{Code: e.Code, Message: e.Message}
 	}
 	return err
@@ -187,9 +187,7 @@ func cloneMap(in map[string]string) map[string]string {
 		return map[string]string{}
 	}
 	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
+	maps.Copy(out, in)
 	return out
 }
 

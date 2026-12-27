@@ -99,8 +99,8 @@ func newHarness(t *testing.T, ref *domain.Referential, files ...string) *harness
 			max := 0
 			for _, d := range h.ref.Decisions {
 				id := d.ID()
-				if strings.HasPrefix(id, prefix) {
-					if n, err := strconv.Atoi(strings.TrimPrefix(id, prefix)); err == nil && n > max {
+				if after, ok := strings.CutPrefix(id, prefix); ok {
+					if n, err := strconv.Atoi(after); err == nil && n > max {
 						max = n
 					}
 				}
@@ -194,8 +194,11 @@ func commentItem(id, target, status string, replies ...domain.Reply) *domain.Com
 	})
 }
 
-func ptrBool(v bool) *bool       { return &v }
-func ptrString(v string) *string { return &v }
+//go:fix inline
+func ptrBool(v bool) *bool { return new(v) }
+
+//go:fix inline
+func ptrString(v string) *string { return new(v) }
 
 func requireErrorIs(t *testing.T, err error, target error) {
 	t.Helper()

@@ -59,7 +59,7 @@ func matchesExcludes(rel string, excludes []string) bool {
 }
 
 func hasBuiltinSkipSegment(rel string) bool {
-	for _, seg := range strings.Split(rel, "/") {
+	for seg := range strings.SplitSeq(rel, "/") {
 		if builtinSkipDirs[seg] {
 			return true
 		}

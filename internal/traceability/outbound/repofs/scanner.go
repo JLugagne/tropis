@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/JLugagne/tropis/internal/pkg/atomicfile"
@@ -191,17 +192,15 @@ func matchesExcludes(rel string, excludes []string) bool {
 		if pathWithin(rel, entry) {
 			return true
 		}
-		for _, seg := range strings.Split(rel, "/") {
-			if seg == entry {
-				return true
-			}
+		if slices.Contains(strings.Split(rel, "/"), entry) {
+			return true
 		}
 	}
 	return false
 }
 
 func hasBuiltinSkipSegment(rel string) bool {
-	for _, seg := range strings.Split(rel, "/") {
+	for seg := range strings.SplitSeq(rel, "/") {
 		if builtinSkipDirs[seg] {
 			return true
 		}

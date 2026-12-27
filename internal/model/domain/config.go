@@ -2,6 +2,7 @@ package domain
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -69,7 +70,7 @@ func (c Config) ValidateRoot() error {
 	if root == "" || strings.HasPrefix(root, "/") || strings.Contains(root, "\\") {
 		return Wrap(ErrValidation, "INVALID_ROOT", "config root must be a relative path")
 	}
-	for _, seg := range strings.Split(root, "/") {
+	for seg := range strings.SplitSeq(root, "/") {
 		if seg == "" || seg == "." || seg == ".." {
 			return Wrap(ErrValidation, "INVALID_ROOT", "config root cannot contain empty, . or .. segments")
 		}
@@ -82,12 +83,7 @@ func ValidTagKind(name string) bool { return tagKindRe.MatchString(name) }
 
 // HasTag reports whether tags declares kind.
 func HasTag(tags []string, kind string) bool {
-	for _, t := range tags {
-		if t == kind {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(tags, kind)
 }
 
 // VerifyPlan is the resolved list of required kinds and match mode for a unit

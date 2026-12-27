@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -659,8 +660,8 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 			add(path, "id", "FILE_NAME", fmt.Sprintf("inbox item %s is stored in %s.yaml", id, fileStemOf(path)))
 		}
 		for _, target := range item.Targets() {
-			if strings.HasPrefix(target, "file:") {
-				rel := strings.TrimPrefix(target, "file:")
+			if after, ok := strings.CutPrefix(target, "file:"); ok {
+				rel := after
 				exists, err := a.repo.FileExists(ctx, rel)
 				if err != nil || !exists {
 					add(path, "target", "UNKNOWN_TARGET", fmt.Sprintf("inbox item %s targets unknown file %s", id, rel))
@@ -677,8 +678,8 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 				add(path, "resolution", "MISSING_RESOLUTION_REF", fmt.Sprintf("inbox item %s action %s has no reference", id, res.Action))
 			}
 			if res.Ref != "" {
-				if strings.HasPrefix(res.Ref, "file:") {
-					rel := strings.TrimPrefix(res.Ref, "file:")
+				if after, ok := strings.CutPrefix(res.Ref, "file:"); ok {
+					rel := after
 					exists, err := a.repo.FileExists(ctx, rel)
 					if err != nil || !exists {
 						add(path, "resolution", "UNKNOWN_RESOLUTION_REF", fmt.Sprintf("inbox item %s resolution references unknown file %s", id, rel))
@@ -702,8 +703,8 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 			add(path, "id", "FILE_NAME", fmt.Sprintf("comment %s is stored in %s.yaml", id, fileStemOf(path)))
 		}
 		target := c.Target()
-		if strings.HasPrefix(target, "file:") {
-			rel := strings.TrimPrefix(target, "file:")
+		if after, ok := strings.CutPrefix(target, "file:"); ok {
+			rel := after
 			exists, err := a.repo.FileExists(ctx, rel)
 			if err != nil || !exists {
 				add(path, "target", "UNKNOWN_TARGET", fmt.Sprintf("comment %s targets unknown file %s", id, rel))
@@ -720,12 +721,7 @@ func domainAllows(def domain.DomainDef, other string) bool {
 	if other == def.Domain {
 		return true
 	}
-	for _, d := range def.DependsOn {
-		if d == other {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(def.DependsOn, other)
 }
 
 func glossaryHasTerm(g domain.Glossary, term string) bool {
@@ -780,8 +776,8 @@ func documentID(doc tropisrepo.Document) string {
 func relToTropis(root, path string) string {
 	path = strings.ReplaceAll(path, "\\", "/")
 	prefix := strings.TrimSuffix(root, "/") + "/"
-	if strings.HasPrefix(path, prefix) {
-		return strings.TrimPrefix(path, prefix)
+	if after, ok := strings.CutPrefix(path, prefix); ok {
+		return after
 	}
 	return path
 }

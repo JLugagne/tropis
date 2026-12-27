@@ -162,8 +162,7 @@ func translateError(err error) error {
 	}
 	code := "TRACEABILITY_ERROR"
 	message := err.Error()
-	var terr *tracedomain.Error
-	if errors.As(err, &terr) {
+	if terr, ok := errors.AsType[*tracedomain.Error](err); ok {
 		if terr.Code != "" {
 			code = terr.Code
 		}

@@ -516,10 +516,7 @@ func buildUnifiedDiff(before, after string) string {
 	for idx, op := range ops {
 		if op.kind != ' ' {
 			hasChange = true
-			lo := idx - ctxLines
-			if lo < 0 {
-				lo = 0
-			}
+			lo := max(idx-ctxLines, 0)
 			hi := idx + ctxLines
 			if hi >= len(ops) {
 				hi = len(ops) - 1

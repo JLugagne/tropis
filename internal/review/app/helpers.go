@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -45,8 +46,8 @@ func unknownTarget(target string) error {
 // targetExists reports whether target names an existing document or an existing
 // file inside the repository root. A file target uses the file: prefix.
 func (a *App) targetExists(ctx context.Context, ref *domain.Referential, target string) (bool, error) {
-	if strings.HasPrefix(target, "file:") {
-		rel := strings.TrimPrefix(target, "file:")
+	if after, ok := strings.CutPrefix(target, "file:"); ok {
+		rel := after
 		if rel == "" {
 			return false, nil
 		}
@@ -105,10 +106,5 @@ func nextCommentID(ref *domain.Referential) string {
 }
 
 func containsString(values []string, wanted string) bool {
-	for _, value := range values {
-		if value == wanted {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, wanted)
 }

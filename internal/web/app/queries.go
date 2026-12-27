@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	"github.com/JLugagne/tropis/internal/pkg/reqcache"
@@ -30,16 +31,13 @@ func blockingItems(items []domain.InboxItem, target string) []domain.InboxRefere
 		if !item.Blocking || (item.Status != "open" && item.Status != "answered") {
 			continue
 		}
-		for _, t := range item.Target {
-			if t == target {
-				out = append(out, domain.InboxReference{
-					ID:       item.ID,
-					Title:    item.Title,
-					Status:   item.Status,
-					Blocking: true,
-				})
-				break
-			}
+		if slices.Contains(item.Target, target) {
+			out = append(out, domain.InboxReference{
+				ID:       item.ID,
+				Title:    item.Title,
+				Status:   item.Status,
+				Blocking: true,
+			})
 		}
 	}
 	return out

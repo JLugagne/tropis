@@ -907,7 +907,7 @@ func TestWebServeExternalEditsAndIntegrationScenarios(t *testing.T) {
 		}(i, text)
 	}
 	wg.Wait()
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if errs[i] != nil || statuses[i] != http.StatusOK {
 			t.Fatalf("concurrent reply %d: status=%d err=%v", i, statuses[i], errs[i])
 		}

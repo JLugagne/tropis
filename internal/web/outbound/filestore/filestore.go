@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -246,7 +247,7 @@ func resolveError(err error, rel string) error {
 }
 
 func hasGitSegment(rel string) bool {
-	for _, seg := range strings.Split(rel, "/") {
+	for seg := range strings.SplitSeq(rel, "/") {
 		if strings.EqualFold(seg, ".git") {
 			return true
 		}
@@ -267,10 +268,8 @@ func isExcluded(rel string, excluded []string) bool {
 			return true
 		}
 		if !strings.Contains(p, "/") {
-			for _, seg := range strings.Split(rel, "/") {
-				if seg == p {
-					return true
-				}
+			if slices.Contains(strings.Split(rel, "/"), p) {
+				return true
 			}
 		}
 	}
@@ -304,8 +303,8 @@ func relToTropis(tropisRoot, relPath string) string {
 		return p
 	}
 	prefix := root + "/"
-	if strings.HasPrefix(p, prefix) {
-		return strings.TrimPrefix(p, prefix)
+	if after, ok := strings.CutPrefix(p, prefix); ok {
+		return after
 	}
 	return p
 }

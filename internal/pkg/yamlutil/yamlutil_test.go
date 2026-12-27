@@ -46,10 +46,10 @@ func buildAliasBomb(depth int) string {
 	var b strings.Builder
 	b.WriteString("a: &a [lol, lol, lol, lol, lol, lol, lol, lol, lol]\n")
 	prev := "a"
-	for i := 0; i < depth; i++ {
+	for i := range depth {
 		name := fmt.Sprintf("b%d", i)
 		b.WriteString(name + ": &" + name + " [")
-		for j := 0; j < 9; j++ {
+		for j := range 9 {
 			if j > 0 {
 				b.WriteString(", ")
 			}

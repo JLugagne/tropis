@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -29,7 +30,7 @@ func CleanRelative(rel string) (string, error) {
 	if strings.HasPrefix(rel, "/") || filepath.IsAbs(rel) {
 		return "", ErrOutsideRoot
 	}
-	for _, seg := range strings.Split(rel, "/") {
+	for seg := range strings.SplitSeq(rel, "/") {
 		if seg == ".." || seg == "." {
 			return "", ErrTraversal
 		}
@@ -96,8 +97,8 @@ func evalExistingAncestors(p string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			for i := len(suffix) - 1; i >= 0; i-- {
-				real = filepath.Join(real, suffix[i])
+			for _, s := range slices.Backward(suffix) {
+				real = filepath.Join(real, s)
 			}
 			return real, nil
 		}

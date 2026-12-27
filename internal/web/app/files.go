@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/JLugagne/tropis/internal/pkg/logger"
@@ -140,14 +141,12 @@ func (a *App) SaveFile(ctx context.Context, in domain.FileSaveInput) (*domain.Fi
 		}
 		report, cerr := a.model.CheckOverride(ctx, in.Path, finalContent)
 		if cerr != nil {
-			var verr *domain.ValidationError
-			if errors.As(cerr, &verr) {
+			if _, ok := errors.AsType[*domain.ValidationError](cerr); ok {
 				return nil, cerr
 			}
 			if errors.Is(cerr, domain.ErrValidation) {
 				code, message := "VALIDATION_FAILED", "validation failed"
-				var derr *domain.Error
-				if errors.As(cerr, &derr) {
+				if derr, ok := errors.AsType[*domain.Error](cerr); ok {
 					if derr.Code != "" {
 						code = derr.Code
 					}
@@ -210,10 +209,8 @@ func (a *App) hasActiveChangeRequest(ctx context.Context, documentID string) (bo
 		if it.Status != "open" && it.Status != "answered" {
 			continue
 		}
-		for _, target := range it.Target {
-			if target == documentID {
-				return true, nil
-			}
+		if slices.Contains(it.Target, documentID) {
+			return true, nil
 		}
 	}
 	return false, nil
@@ -271,8 +268,8 @@ func relToTropis(root, repoRel string) (string, bool) {
 		return "", true
 	}
 	prefix := root + "/"
-	if strings.HasPrefix(p, prefix) {
-		return strings.TrimPrefix(p, prefix), true
+	if after, ok := strings.CutPrefix(p, prefix); ok {
+		return after, true
 	}
 	return "", false
 }

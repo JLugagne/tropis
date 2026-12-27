@@ -21,8 +21,7 @@ func WriteDomainError(w http.ResponseWriter, r *http.Request, err error) {
 		httpjson.Error(w, r, http.StatusBadRequest, "BAD_REQUEST", "malformed request body")
 		return
 	}
-	var verr *domain.ValidationError
-	if errors.As(err, &verr) {
+	if verr, ok := errors.AsType[*domain.ValidationError](err); ok {
 		code := "VALIDATION_FAILED"
 		message := "validation failed"
 		if verr.Err != nil {
@@ -75,8 +74,7 @@ func WriteDomainError(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	code, message := defaultCode, defaultMessage
-	var derr *domain.Error
-	if errors.As(err, &derr) {
+	if derr, ok := errors.AsType[*domain.Error](err); ok {
 		if derr.Code != "" {
 			code = derr.Code
 		}

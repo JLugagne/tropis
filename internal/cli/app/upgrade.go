@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -142,7 +143,7 @@ func findAsset(assets []domain.ReleaseAsset, name string) (domain.ReleaseAsset, 
 }
 
 func parseChecksum(data []byte, filename string) (string, bool) {
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
 			continue
@@ -225,10 +226,8 @@ func safeArchiveEntryMatches(entryName, binaryName string) bool {
 	if strings.HasPrefix(cleaned, "/") {
 		return false
 	}
-	for _, seg := range strings.Split(cleaned, "/") {
-		if seg == ".." {
-			return false
-		}
+	if slices.Contains(strings.Split(cleaned, "/"), "..") {
+		return false
 	}
 	return path.Base(cleaned) == binaryName
 }

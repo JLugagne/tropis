@@ -370,8 +370,7 @@ func translateError(err error) error {
 	}
 	code := "REVIEW_ERROR"
 	message := err.Error()
-	var rerr *reviewdomain.Error
-	if errors.As(err, &rerr) {
+	if rerr, ok := errors.AsType[*reviewdomain.Error](err); ok {
 		if rerr.Code != "" {
 			code = rerr.Code
 		}

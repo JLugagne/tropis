@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -631,13 +632,7 @@ func TestInitPreservesCustomizedRuleSchemaAndMarksSkipped(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &rep); err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	for _, s := range rep.Skipped {
-		if s == "docs/specs/schema/rule.json" {
-			found = true
-			break
-		}
-	}
+	found := slices.Contains(rep.Skipped, "docs/specs/schema/rule.json")
 	if !found {
 		t.Fatalf("expected docs/specs/schema/rule.json in skipped, got %v", rep.Skipped)
 	}
@@ -791,9 +786,9 @@ func chmodTree(t *testing.T, root string, dirMode, fileMode os.FileMode) {
 	}
 	// Chmod directories deepest-first when restricting, shallowest-first when restoring.
 	if dirMode&0o200 == 0 {
-		for i := len(dirs) - 1; i >= 0; i-- {
-			if err := os.Chmod(dirs[i], dirMode); err != nil {
-				t.Fatalf("chmod dir %s: %v", dirs[i], err)
+		for _, dir := range slices.Backward(dirs) {
+			if err := os.Chmod(dir, dirMode); err != nil {
+				t.Fatalf("chmod dir %s: %v", dir, err)
 			}
 		}
 	} else {

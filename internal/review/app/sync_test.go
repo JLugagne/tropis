@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/JLugagne/tropis/internal/review/domain"
@@ -207,10 +208,5 @@ func TestSyncNoStaleMakesNoChange(t *testing.T) {
 }
 
 func contains(values []string, wanted string) bool {
-	for _, value := range values {
-		if value == wanted {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(values, wanted)
 }

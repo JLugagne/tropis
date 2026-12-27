@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -180,10 +181,8 @@ func (a *App) watcherBasesLocked() []string {
 			abs = path
 		}
 		abs = filepath.Clean(abs)
-		for _, existing := range bases {
-			if existing == abs {
-				return
-			}
+		if slices.Contains(bases, abs) {
+			return
 		}
 		bases = append(bases, abs)
 	}

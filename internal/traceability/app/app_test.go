@@ -60,8 +60,8 @@ func rule(units ...modelport.UnitView) modelport.RuleView {
 
 func tag(kind, target, hash string, line int) domain.Tag {
 	doc, unit := target, ""
-	if i := strings.Index(target, "."); i >= 0 {
-		doc, unit = target[:i], target[i+1:]
+	if before, after, ok := strings.Cut(target, "."); ok {
+		doc, unit = before, after
 	}
 	return domain.Tag{Kind: kind, Document: doc, Unit: unit, Hash: hash, File: "src/service.go", Line: line}
 }

@@ -162,7 +162,7 @@ func TestMermaidInteractionDoesNotInjectHTMLOrCSS(t *testing.T) {
 	defer func() {
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
-		for i := 0; i < 20; i++ {
+		for range 20 {
 			if err := os.RemoveAll(profileDir); err == nil {
 				return
 			}

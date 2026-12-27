@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -219,7 +220,7 @@ func (r *repository) configOrDefaults(ctx context.Context) domain.Config {
 }
 
 func hasGitSegment(rel string) bool {
-	for _, seg := range strings.Split(rel, "/") {
+	for seg := range strings.SplitSeq(rel, "/") {
 		if strings.EqualFold(seg, ".git") {
 			return true
 		}
@@ -240,10 +241,8 @@ func isExcluded(rel string, excluded []string) bool {
 			return true
 		}
 		if !strings.Contains(p, "/") {
-			for _, seg := range strings.Split(rel, "/") {
-				if seg == p {
-					return true
-				}
+			if slices.Contains(strings.Split(rel, "/"), p) {
+				return true
 			}
 		}
 	}

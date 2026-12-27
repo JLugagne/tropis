@@ -6,6 +6,7 @@ package modeladapter
 import (
 	"context"
 	"errors"
+	"maps"
 	"sort"
 	"strings"
 
@@ -192,9 +193,7 @@ func (a *Adapter) HashesOverride(ctx context.Context, path string, content []byt
 		return nil, translateError(err)
 	}
 	units := map[string]string{}
-	for k, v := range view.Units {
-		units[k] = v
-	}
+	maps.Copy(units, view.Units)
 	return &domain.HashView{
 		ID:           view.ID,
 		Kind:         view.Kind,
@@ -219,8 +218,7 @@ func translateError(err error) error {
 	}
 	code := "MODEL_ERROR"
 	message := err.Error()
-	var merr *modeldomain.Error
-	if errors.As(err, &merr) {
+	if merr, ok := errors.AsType[*modeldomain.Error](err); ok {
 		if merr.Code != "" {
 			code = merr.Code
 		}
