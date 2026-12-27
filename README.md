@@ -77,7 +77,10 @@ each layer covers a distinct failure mode:
 ## Quickstart
 
 ```bash
-# Build the single binary
+# Install directly with Go
+go install github.com/JLugagne/tropis@latest
+
+# Or build the single binary from source
 go build -o tropis .
 
 # Initialize docs/specs/, .tropis.yaml, schemas, and the embedded agent skill
@@ -412,3 +415,8 @@ mechanical linter in `tropis check`.
 - GitHub Spec Kit and OpenSpec: specification-driven workflows for coding agents.
 - [ASD-STE100](https://www.asd-ste100.org/): Simplified Technical English for unambiguous technical
   prose.
+
+## License
+
+`tropis` is licensed under the [MIT License](LICENSE). Third-party software notices and embedded
+asset attributions are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
