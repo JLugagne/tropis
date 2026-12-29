@@ -1,7 +1,7 @@
 id: CLI-INIT-001
 domain: cli
 title: The init command scaffolds a new tropis repository and keeps files that exist
-status: validated
+status: draft
 rev: 2
 validated_hash: e660acb4
 glossary_hash: 93f70e6d
@@ -17,14 +17,14 @@ invariants:
   - id: CLI-INIT-001.I2
     text: init writes the embedded JSON schema files into the schema directory. It never overwrites a file that exists and reports each skipped path.
   - id: CLI-INIT-001.I3
-    text: init installs the embedded agent skill at .claude/skills/tropis/SKILL.md when that file is absent.
+    text: init installs the embedded agent skill at .claude/skills/tropis/SKILL.md and .agents/skills/tropis/SKILL.md when those files are absent.
   - id: CLI-INIT-001.I4
     text: init on an initialized repository makes no change and exits 0.
 scenarios:
   - id: CLI-INIT-001.S1
     given: An empty directory.
     when: A human runs tropis init in it.
-    then: The configuration file, tropis root directories, JSON schemas and skill file exist. The command exits 0.
+    then: The configuration file, tropis root directories, JSON schemas and both skill files exist. The command exits 0.
   - id: CLI-INIT-001.S2
     given: A repository with a customized rule.json schema.
     when: tropis init runs again.

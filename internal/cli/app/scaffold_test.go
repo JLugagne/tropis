@@ -56,7 +56,7 @@ func newApp(fs *scaffoldfstest.MockFileSystem, root string) *app.App {
 	})
 }
 
-// @test(CLI-INIT-001.S1#5000e823, CLI-INIT-001.S3#5c83bc2d)
+// @test(CLI-INIT-001.S1#5dbb1837, CLI-INIT-001.S3#5c83bc2d)
 func TestInitCreatesLayoutAndIsIdempotent(t *testing.T) {
 	fs, files, dirs := newFakeFS()
 	root := t.TempDir()

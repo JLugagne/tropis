@@ -8,7 +8,7 @@ import (
 	"github.com/JLugagne/tropis/internal/cli/domain"
 )
 
-// @implements(CLI-INIT-001#e660acb4, CLI-IN-001#c2d48018)
+// @implements(CLI-INIT-001#f1557a7f, CLI-IN-001#c2d48018)
 func (r *runner) initCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "init [dir]",
@@ -31,7 +31,7 @@ func (r *runner) initCmd() *cobra.Command {
 	}
 }
 
-// @implements(CLI-SKILL-001#37a52f6e, CLI-IN-011#4b15274f)
+// @implements(CLI-SKILL-001#562f3515, CLI-IN-011#4b15274f)
 func (r *runner) skillCmd() *cobra.Command {
 	var install bool
 	var path string

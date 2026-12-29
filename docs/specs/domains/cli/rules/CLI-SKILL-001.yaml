@@ -1,11 +1,11 @@
 id: CLI-SKILL-001
 domain: cli
 title: The skill command emits or installs the embedded agent instructions
-status: validated
+status: draft
 rev: 2
 validated_hash: 37a52f6e
 glossary_hash: b302d8eb
-statement: The skill command prints the agent skill in the binary to standard output. With --install, it writes the skill to the agent skill directory. It creates directories as necessary and needs no package manager, script or network access.
+statement: The skill command prints the agent skill in the binary to standard output. With --install, it writes the skill to the agent skill directories. It creates directories as necessary and needs no package manager, script or network access.
 terms:
   - Subcommand
   - Skill
@@ -13,7 +13,7 @@ invariants:
   - id: CLI-SKILL-001.I1
     text: The skill content is in the binary. tropis skill with no flag prints it unchanged.
   - id: CLI-SKILL-001.I2
-    text: tropis skill --install writes .claude/skills/tropis/SKILL.md relative to the repository root, or relative to --path when given. It reports the written path.
+    text: tropis skill --install writes .claude/skills/tropis/SKILL.md and .agents/skills/tropis/SKILL.md relative to the repository root, or one file under --path when given. It reports the written paths.
   - id: CLI-SKILL-001.I3
     text: Installation needs no external tool, script or network access. It skips a different file that exists unless --force is given.
   - id: CLI-SKILL-001.I4
@@ -26,7 +26,7 @@ scenarios:
   - id: CLI-SKILL-001.S2
     given: A repository with no tropis skill.
     when: A user runs tropis skill --install.
-    then: The file .claude/skills/tropis/SKILL.md exists and the command reports its path.
+    then: The files .claude/skills/tropis/SKILL.md and .agents/skills/tropis/SKILL.md exist, and the command reports their paths.
   - id: CLI-SKILL-001.S3
     given: A skill file that exists with local changes.
     when: tropis skill --install runs without --force.

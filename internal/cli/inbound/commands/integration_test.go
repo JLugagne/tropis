@@ -192,7 +192,7 @@ func TestRealRepositoryReport(t *testing.T) {
 	}
 }
 
-// @integration(CLI-SKILL-001.S1#3db79070, CLI-SKILL-001.S2#8d2e0af9)
+// @integration(CLI-SKILL-001.S1#3db79070, CLI-SKILL-001.S2#fee122f1)
 func TestRealRepositorySkillAndInit(t *testing.T) {
 	run := newRealCLI(t)
 	code, out, errw := run("skill")
