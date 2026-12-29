@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -1256,12 +1257,17 @@ func TestServeBindsAddressAndRejectsAddressInUse(t *testing.T) {
 		t.Fatalf("onReady = %v, want http://127.0.0.1:<port> and review token", ready)
 	}
 
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: &http.Transport{},
+	}
+	defer client.CloseIdleConnections()
 	resp, err := client.Get(ready[0] + "/")
 	if err != nil {
 		cancel()
 		t.Fatalf("GET /: %v", err)
 	}
+	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		cancel()
@@ -1273,11 +1279,13 @@ func TestServeBindsAddressAndRejectsAddressInUse(t *testing.T) {
 		cancel()
 		t.Fatalf("GET /api/rules: %v", err)
 	}
+	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		cancel()
 		t.Fatalf("GET /api/rules status = %d, want 200", resp.StatusCode)
 	}
+	client.CloseIdleConnections()
 
 	// E1: Listen address already in use returns an error immediately without calling onReady.
 	occupied, err := net.Listen("tcp", "127.0.0.1:0")
