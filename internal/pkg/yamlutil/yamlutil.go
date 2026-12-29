@@ -5,6 +5,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
+	"strconv"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -104,17 +107,7 @@ func ToJSONValue(data []byte) (any, error) {
 	if normalized == nil {
 		return nil, fmt.Errorf("document is empty")
 	}
-	encoded, err := json.Marshal(normalized)
-	if err != nil {
-		return nil, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(encoded))
-	dec.UseNumber()
-	var out any
-	if err := dec.Decode(&out); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return normalized, nil
 }
 
 func nodeToValue(n *yaml.Node, state *walkState) (any, error) {
@@ -166,14 +159,33 @@ func nodeToValue(n *yaml.Node, state *walkState) (any, error) {
 		}
 		return out, nil
 	case yaml.ScalarNode:
-		if n.ShortTag() == "!!timestamp" {
+		switch n.ShortTag() {
+		case "!!str", "!!timestamp":
 			return n.Value, nil
+		case "!!null":
+			return nil, nil
 		}
 		var v any
 		if err := n.Decode(&v); err != nil {
 			return nil, err
 		}
-		return v, nil
+		switch x := v.(type) {
+		case int:
+			return json.Number(strconv.Itoa(x)), nil
+		case int64:
+			return json.Number(strconv.FormatInt(x, 10)), nil
+		case uint64:
+			return json.Number(strconv.FormatUint(x, 10)), nil
+		case float64:
+			if math.IsNaN(x) || math.IsInf(x, 0) {
+				return nil, fmt.Errorf("json: unsupported value: %v", x)
+			}
+			return json.Number(strconv.FormatFloat(x, 'g', -1, 64)), nil
+		case time.Time:
+			return x.Format(time.RFC3339Nano), nil
+		default:
+			return v, nil
+		}
 	default:
 		return nil, nil
 	}

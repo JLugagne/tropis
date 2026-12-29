@@ -54,6 +54,16 @@ func (a *Adapter) Snapshot(ctx context.Context) (*domain.Snapshot, error) {
 			Exclude: append([]string(nil), cfg.Scan.Exclude...),
 		},
 	}
+	glossaryMaps := make(map[string]map[string]modeldomain.Term, len(ref.Glossaries))
+	for dom, g := range ref.Glossaries {
+		tm := make(map[string]modeldomain.Term, len(g.Terms))
+		for _, entry := range g.Terms {
+			if _, exists := tm[entry.Term]; !exists {
+				tm[entry.Term] = entry
+			}
+		}
+		glossaryMaps[dom] = tm
+	}
 	for _, d := range ref.Domains {
 		out.Domains = append(out.Domains, d.Domain)
 		glossary := ref.GlossaryFor(d.Domain)
@@ -78,7 +88,7 @@ func (a *Adapter) Snapshot(ctx context.Context) (*domain.Snapshot, error) {
 	sort.Strings(out.Domains)
 	sort.Slice(out.DomainDefs, func(i, j int) bool { return out.DomainDefs[i].Domain < out.DomainDefs[j].Domain })
 	for _, rule := range ref.Rules {
-		out.Rules = append(out.Rules, convertRule(rule, ref))
+		out.Rules = append(out.Rules, convertRule(rule, ref, glossaryMaps[rule.Domain()]))
 	}
 	sort.Slice(out.Rules, func(i, j int) bool { return out.Rules[i].ID < out.Rules[j].ID })
 	for _, ingress := range ref.Ingresses {
@@ -99,18 +109,15 @@ func (a *Adapter) Snapshot(ctx context.Context) (*domain.Snapshot, error) {
 	return out, nil
 }
 
-func convertRule(rule *modeldomain.Rule, ref *modeldomain.Referential) domain.RuleView {
+func convertRule(rule *modeldomain.Rule, ref *modeldomain.Referential, glossaryIndex map[string]modeldomain.Term) domain.RuleView {
 	data := rule.Data()
 	glossary := ref.GlossaryFor(data.Domain)
 	terms := make([]domain.Term, 0, len(data.Terms))
 	for _, name := range data.Terms {
 		term := domain.Term{Term: name}
-		for _, entry := range glossary.Terms {
-			if entry.Term == name {
-				term.Definition = entry.Definition
-				term.Not = append([]string(nil), entry.Not...)
-				break
-			}
+		if entry, ok := glossaryIndex[name]; ok {
+			term.Definition = entry.Definition
+			term.Not = append([]string(nil), entry.Not...)
 		}
 		terms = append(terms, term)
 	}

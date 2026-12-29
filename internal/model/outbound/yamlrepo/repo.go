@@ -8,13 +8,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/JLugagne/tropis/internal/model/domain"
 	"github.com/JLugagne/tropis/internal/model/domain/repositories/tropisrepo"
 	"github.com/JLugagne/tropis/internal/pkg/atomicfile"
+	"github.com/JLugagne/tropis/internal/pkg/reqcache"
 	"github.com/JLugagne/tropis/internal/pkg/yamlutil"
 )
 
@@ -84,8 +86,16 @@ func (r *repository) List(ctx context.Context, tropisRoot string) ([]tropisrepo.
 	if err != nil {
 		return nil, err
 	}
-	var docs []tropisrepo.Document
+	type docEntry struct {
+		absPath string
+		relRepo string
+		kind    string
+	}
+	var entries []docEntry
 	walkErr := filepath.WalkDir(rootPath, func(path string, d fs.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
 		if err != nil {
 			return err
 		}
@@ -108,17 +118,59 @@ func (r *repository) List(ctx context.Context, tropisRoot string) ([]tropisrepo.
 		if hasGitSegment(relRepo) {
 			return nil
 		}
-		raw, err := os.ReadFile(path) //nolint:gosec // path comes from WalkDir under the resolved confined tropis root
-		if err != nil {
-			docs = append(docs, tropisrepo.Document{Kind: kind, Path: relRepo, DecodeErr: err})
-			return nil
-		}
-		doc := decodeDocument(kind, relRepo, raw)
-		docs = append(docs, doc)
+		entries = append(entries, docEntry{absPath: path, relRepo: relRepo, kind: kind})
 		return nil
 	})
 	if walkErr != nil {
 		return nil, walkErr
+	}
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	docs := make([]tropisrepo.Document, len(entries))
+	readOne := func(e docEntry) tropisrepo.Document {
+		raw, rerr := os.ReadFile(e.absPath) //nolint:gosec // path comes from WalkDir under the resolved confined tropis root
+		if rerr != nil {
+			return tropisrepo.Document{Kind: e.kind, Path: e.relRepo, DecodeErr: rerr}
+		}
+		return decodeDocument(e.kind, e.relRepo, raw)
+	}
+	if len(entries) < 16 {
+		for i, e := range entries {
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, cerr
+			}
+			docs[i] = readOne(e)
+		}
+	} else {
+		workers := min(max(runtime.GOMAXPROCS(0), 1), 8, len(entries))
+		jobs := make(chan int, workers*2)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					if ctx.Err() != nil {
+						continue
+					}
+					docs[idx] = readOne(entries[idx])
+				}
+			}()
+		}
+		for i := range entries {
+			if cerr := ctx.Err(); cerr != nil {
+				close(jobs)
+				wg.Wait()
+				return nil, cerr
+			}
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
 	}
 	sort.Slice(docs, func(i, j int) bool { return docs[i].Path < docs[j].Path })
 	return docs, nil
@@ -204,17 +256,23 @@ func (r *repository) FileExists(ctx context.Context, relPath string) (bool, erro
 }
 
 func (r *repository) configOrDefaults(ctx context.Context) domain.Config {
-	doc, err := r.LoadConfig(ctx)
+	cfg, err := reqcache.GetOrLoad(ctx, "yamlrepo.config:"+r.root, func() (domain.Config, error) {
+		doc, lerr := r.LoadConfig(ctx)
+		if lerr != nil {
+			return domain.DefaultConfig(), nil
+		}
+		c := doc.Config
+		def := domain.DefaultConfig()
+		if c.Root == "" {
+			c.Root = def.Root
+		}
+		if c.Scan.Exclude == nil {
+			c.Scan.Exclude = def.Scan.Exclude
+		}
+		return c, nil
+	})
 	if err != nil {
 		return domain.DefaultConfig()
-	}
-	cfg := doc.Config
-	def := domain.DefaultConfig()
-	if cfg.Root == "" {
-		cfg.Root = def.Root
-	}
-	if cfg.Scan.Exclude == nil {
-		cfg.Scan.Exclude = def.Scan.Exclude
 	}
 	return cfg
 }
@@ -241,8 +299,10 @@ func isExcluded(rel string, excluded []string) bool {
 			return true
 		}
 		if !strings.Contains(p, "/") {
-			if slices.Contains(strings.Split(rel, "/"), p) {
-				return true
+			for seg := range strings.SplitSeq(rel, "/") {
+				if seg == p {
+					return true
+				}
 			}
 		}
 	}

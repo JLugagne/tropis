@@ -12,6 +12,7 @@ import (
 
 	"github.com/JLugagne/tropis/internal/model/domain"
 	"github.com/JLugagne/tropis/internal/model/domain/repositories/tropisrepo"
+	"github.com/JLugagne/tropis/internal/pkg/reqcache"
 	"github.com/JLugagne/tropis/internal/pkg/schema"
 	"github.com/JLugagne/tropis/internal/pkg/yamlutil"
 )
@@ -33,6 +34,7 @@ func (a *App) CheckOverride(ctx context.Context, path string, content []byte) (*
 }
 
 func (a *App) check(ctx context.Context, override *pathOverride) (*domain.CheckReport, error) {
+	ctx = reqcache.WithCache(ctx)
 	cfgDoc, cfgValue, cfgFindings, err := a.readConfig(ctx)
 	if err != nil {
 		return nil, err
@@ -135,6 +137,7 @@ func (a *App) check(ctx context.Context, override *pathOverride) (*domain.CheckR
 	for _, doc := range docs {
 		addDecoded(ref, doc)
 	}
+	ref.Index()
 
 	findings = append(findings, a.crossCheck(ctx, listRoot, cfg, ref, docs)...)
 
@@ -160,35 +163,56 @@ func (a *App) check(ctx context.Context, override *pathOverride) (*domain.CheckR
 }
 
 func glossaryTermWarnings(ref *domain.Referential) []domain.Finding {
+	type domainTermInfo struct {
+		known map[string]bool
+		terms []string
+		lower []string
+	}
+	byDomain := make(map[string]*domainTermInfo, len(ref.Glossaries))
+	for dom, g := range ref.Glossaries {
+		if len(g.Terms) == 0 {
+			continue
+		}
+		info := &domainTermInfo{
+			known: make(map[string]bool, len(g.Terms)),
+			terms: make([]string, 0, len(g.Terms)),
+			lower: make([]string, 0, len(g.Terms)),
+		}
+		for _, t := range g.Terms {
+			trimmed := strings.TrimSpace(t.Term)
+			if trimmed == "" || info.known[t.Term] {
+				continue
+			}
+			info.known[t.Term] = true
+			info.terms = append(info.terms, t.Term)
+			info.lower = append(info.lower, strings.ToLower(trimmed))
+		}
+		byDomain[dom] = info
+	}
+
 	var out []domain.Finding
 	for _, r := range ref.Rules {
 		if r.Status() == domain.RuleDeprecated {
 			continue
 		}
-		g, ok := ref.Glossaries[r.Domain()]
-		if !ok || len(g.Terms) == 0 {
+		info, ok := byDomain[r.Domain()]
+		if !ok || len(info.terms) == 0 {
 			continue
-		}
-		known := make(map[string]bool, len(g.Terms))
-		for _, t := range g.Terms {
-			if strings.TrimSpace(t.Term) != "" {
-				known[t.Term] = true
-			}
 		}
 		declared := make(map[string]bool, len(r.Terms()))
 		for _, t := range r.Terms() {
 			declared[t] = true
 		}
-		text := ruleNormativeText(r)
+		lowerText := strings.ToLower(ruleNormativeText(r))
 		file := ref.Files[string(r.ID())]
 
 		var missing []string
-		for _, t := range g.Terms {
-			if declared[t.Term] || strings.TrimSpace(t.Term) == "" {
+		for i, term := range info.terms {
+			if declared[term] {
 				continue
 			}
-			if containsWholeTerm(text, t.Term) {
-				missing = append(missing, t.Term)
+			if containsWholeTermLower(lowerText, info.lower[i]) {
+				missing = append(missing, term)
 			}
 		}
 		sort.Strings(missing)
@@ -203,10 +227,10 @@ func glossaryTermWarnings(ref *domain.Referential) []domain.Finding {
 
 		var unused []string
 		for _, term := range r.Terms() {
-			if !known[term] {
+			if !info.known[term] {
 				continue
 			}
-			if !containsWholeTerm(text, term) {
+			if !containsWholeTermLower(lowerText, strings.ToLower(strings.TrimSpace(term))) {
 				unused = append(unused, term)
 			}
 		}
@@ -256,12 +280,10 @@ func ruleNormativeText(r *domain.Rule) string {
 	return b.String()
 }
 
-func containsWholeTerm(text, term string) bool {
-	needle := strings.ToLower(strings.TrimSpace(term))
+func containsWholeTermLower(haystack, needle string) bool {
 	if needle == "" {
 		return false
 	}
-	haystack := strings.ToLower(text)
 	offset := 0
 	for offset <= len(haystack)-len(needle) {
 		idx := strings.Index(haystack[offset:], needle)
@@ -406,6 +428,7 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 
 	glossaries := map[string]domain.Glossary{}
 	glossaryPaths := map[string]string{}
+	glossaryTermSets := map[string]map[string]bool{}
 	for _, doc := range docs {
 		if doc.Kind != "glossary" || doc.Glossary == nil {
 			continue
@@ -427,6 +450,9 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 				add(doc.Path, "terms", "DUPLICATE_TERM", fmt.Sprintf("domain %s glossary defines term %q two times", g.Domain, t.Term))
 			}
 			seen[t.Term] = true
+		}
+		if _, exists := glossaryTermSets[g.Domain]; !exists {
+			glossaryTermSets[g.Domain] = seen
 		}
 	}
 
@@ -491,8 +517,9 @@ func (a *App) crossCheck(ctx context.Context, root string, cfg domain.Config, re
 			}
 		}
 		g := glossaries[rule.Domain()]
+		termSet := glossaryTermSets[rule.Domain()]
 		for _, term := range rule.Terms() {
-			if !glossaryHasTerm(g, term) {
+			if !termSet[term] {
 				add(path, "terms", "UNKNOWN_TERM", fmt.Sprintf("rule %s lists term %q which is not in the %s glossary", id, term, rule.Domain()))
 			}
 		}
@@ -722,15 +749,6 @@ func domainAllows(def domain.DomainDef, other string) bool {
 		return true
 	}
 	return slices.Contains(def.DependsOn, other)
-}
-
-func glossaryHasTerm(g domain.Glossary, term string) bool {
-	for _, t := range g.Terms {
-		if t.Term == term {
-			return true
-		}
-	}
-	return false
 }
 
 func checkUnitID(add func(file, field, code, msg string), path, ruleID, unitID string) {

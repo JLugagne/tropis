@@ -15,6 +15,12 @@ func withRequestCache(ctx context.Context) context.Context {
 	return reqcache.WithCache(ctx)
 }
 
+func (a *App) snapshotCached(ctx context.Context) (*domain.Snapshot, error) {
+	return reqcache.GetOrLoad(ctx, "web.model.snapshot", func() (*domain.Snapshot, error) {
+		return a.model.Snapshot(ctx)
+	})
+}
+
 func ruleFresh(r domain.RuleView) bool {
 	return r.Status == "validated" &&
 		r.ValidatedHash == r.SemanticHash &&
@@ -43,8 +49,17 @@ func blockingItems(items []domain.InboxItem, target string) []domain.InboxRefere
 	return out
 }
 
-func isBlocking(items []domain.InboxItem, target string) bool {
-	return len(blockingItems(items, target)) > 0
+func blockingTargetSet(items []domain.InboxItem) map[string]bool {
+	set := make(map[string]bool)
+	for _, item := range items {
+		if !item.Blocking || (item.Status != "open" && item.Status != "answered") {
+			continue
+		}
+		for _, target := range item.Target {
+			set[target] = true
+		}
+	}
+	return set
 }
 
 func findVerification(report *domain.VerificationReport, id string) *domain.VerificationDocument {
@@ -87,7 +102,7 @@ func findIngressView(snap *domain.Snapshot, id string) *domain.IngressView {
 // Overview returns the counts of every view.
 func (a *App) Overview(ctx context.Context) (*domain.Overview, error) {
 	ctx = withRequestCache(ctx)
-	snap, err := a.model.Snapshot(ctx)
+	snap, err := a.snapshotCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +194,7 @@ func (a *App) Overview(ctx context.Context) (*domain.Overview, error) {
 // ListRules returns every rule summary sorted by identifier.
 func (a *App) ListRules(ctx context.Context) ([]domain.RuleSummary, error) {
 	ctx = withRequestCache(ctx)
-	snap, err := a.model.Snapshot(ctx)
+	snap, err := a.snapshotCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -187,6 +202,7 @@ func (a *App) ListRules(ctx context.Context) ([]domain.RuleSummary, error) {
 	if err != nil {
 		return nil, err
 	}
+	blockingSet := blockingTargetSet(inbox)
 	out := make([]domain.RuleSummary, 0, len(snap.Rules))
 	for _, r := range snap.Rules {
 		out = append(out, domain.RuleSummary{
@@ -199,7 +215,7 @@ func (a *App) ListRules(ctx context.Context) ([]domain.RuleSummary, error) {
 			SemanticHash:  r.SemanticHash,
 			ValidatedHash: r.ValidatedHash,
 			GlossaryHash:  r.GlossaryHash,
-			Blocking:      isBlocking(inbox, r.ID),
+			Blocking:      blockingSet[r.ID],
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -209,7 +225,7 @@ func (a *App) ListRules(ctx context.Context) ([]domain.RuleSummary, error) {
 // GetRule returns the full detail of a rule.
 func (a *App) GetRule(ctx context.Context, id string) (*domain.RuleDetail, error) {
 	ctx = withRequestCache(ctx)
-	snap, err := a.model.Snapshot(ctx)
+	snap, err := a.snapshotCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +278,7 @@ func (a *App) buildRuleDetail(ctx context.Context, cfg domain.Config, r domain.R
 // ListIngresses returns every ingress summary sorted by identifier.
 func (a *App) ListIngresses(ctx context.Context) ([]domain.IngressSummary, error) {
 	ctx = withRequestCache(ctx)
-	snap, err := a.model.Snapshot(ctx)
+	snap, err := a.snapshotCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +302,7 @@ func (a *App) ListIngresses(ctx context.Context) ([]domain.IngressSummary, error
 // GetIngress returns the detail of an ingress point.
 func (a *App) GetIngress(ctx context.Context, id string) (*domain.IngressDetail, error) {
 	ctx = withRequestCache(ctx)
-	snap, err := a.model.Snapshot(ctx)
+	snap, err := a.snapshotCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -351,6 +367,7 @@ func (a *App) ListDecisions(ctx context.Context) ([]domain.DecisionSummary, erro
 	if err != nil {
 		return nil, err
 	}
+	blockingSet := blockingTargetSet(inbox)
 	out := make([]domain.DecisionSummary, 0, len(decisions))
 	for _, d := range decisions {
 		out = append(out, domain.DecisionSummary{
@@ -362,7 +379,7 @@ func (a *App) ListDecisions(ctx context.Context) ([]domain.DecisionSummary, erro
 			SemanticHash:  d.SemanticHash,
 			ValidatedHash: d.ValidatedHash,
 			Fresh:         decisionFresh(d),
-			Blocking:      isBlocking(inbox, d.ID),
+			Blocking:      blockingSet[d.ID],
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -456,7 +473,7 @@ func (a *App) Verify(ctx context.Context) (*domain.VerificationReport, error) {
 // ListDomains returns every bounded domain summary sorted by name.
 func (a *App) ListDomains(ctx context.Context) ([]domain.DomainSummary, error) {
 	ctx = withRequestCache(ctx)
-	snap, err := a.model.Snapshot(ctx)
+	snap, err := a.snapshotCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -466,8 +483,38 @@ func (a *App) ListDomains(ctx context.Context) ([]domain.DomainSummary, error) {
 			dependedBy[dep] = append(dependedBy[dep], d.Domain)
 		}
 	}
+	type domainCounts struct {
+		total, validated, draft, extracted, deprecated, ingress int
+	}
+	countsByDomain := make(map[string]*domainCounts, len(snap.DomainDefs))
+	getCounts := func(dom string) *domainCounts {
+		c := countsByDomain[dom]
+		if c == nil {
+			c = &domainCounts{}
+			countsByDomain[dom] = c
+		}
+		return c
+	}
+	for _, r := range snap.Rules {
+		c := getCounts(r.Domain)
+		c.total++
+		switch r.Status {
+		case "validated":
+			c.validated++
+		case "draft":
+			c.draft++
+		case "extracted":
+			c.extracted++
+		case "deprecated":
+			c.deprecated++
+		}
+	}
+	for _, ing := range snap.Ingresses {
+		getCounts(ing.Domain).ingress++
+	}
 	out := make([]domain.DomainSummary, 0, len(snap.DomainDefs))
 	for _, d := range snap.DomainDefs {
+		c := countsByDomain[d.Domain]
 		s := domain.DomainSummary{
 			Domain:        d.Domain,
 			Prefix:        d.Prefix,
@@ -478,26 +525,13 @@ func (a *App) ListDomains(ctx context.Context) ([]domain.DomainSummary, error) {
 			GlossaryCount: len(d.Glossary),
 		}
 		sort.Strings(s.DependedBy)
-		for _, r := range snap.Rules {
-			if r.Domain != d.Domain {
-				continue
-			}
-			s.RulesTotal++
-			switch r.Status {
-			case "validated":
-				s.RulesValidated++
-			case "draft":
-				s.RulesDraft++
-			case "extracted":
-				s.RulesExtracted++
-			case "deprecated":
-				s.RulesDeprecated++
-			}
-		}
-		for _, ing := range snap.Ingresses {
-			if ing.Domain == d.Domain {
-				s.IngressCount++
-			}
+		if c != nil {
+			s.RulesTotal = c.total
+			s.RulesValidated = c.validated
+			s.RulesDraft = c.draft
+			s.RulesExtracted = c.extracted
+			s.RulesDeprecated = c.deprecated
+			s.IngressCount = c.ingress
 		}
 		out = append(out, s)
 	}
@@ -508,7 +542,7 @@ func (a *App) ListDomains(ctx context.Context) ([]domain.DomainSummary, error) {
 // GetDomain returns the detail of one bounded domain.
 func (a *App) GetDomain(ctx context.Context, name string) (*domain.DomainDetail, error) {
 	ctx = withRequestCache(ctx)
-	snap, err := a.model.Snapshot(ctx)
+	snap, err := a.snapshotCached(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -533,6 +567,7 @@ func (a *App) GetDomain(ctx context.Context, name string) (*domain.DomainDetail,
 		return nil, domain.Wrap(domain.ErrDomainNotFound, "DOMAIN_NOT_FOUND", "domain "+name+" does not exist")
 	}
 	sort.Strings(dependedBy)
+	blockingSet := blockingTargetSet(inbox)
 	rules := make([]domain.RuleSummary, 0)
 	ruleLinks := make([]domain.DomainRuleLink, 0)
 	for _, r := range snap.Rules {
@@ -549,7 +584,7 @@ func (a *App) GetDomain(ctx context.Context, name string) (*domain.DomainDetail,
 			SemanticHash:  r.SemanticHash,
 			ValidatedHash: r.ValidatedHash,
 			GlossaryHash:  r.GlossaryHash,
-			Blocking:      isBlocking(inbox, r.ID),
+			Blocking:      blockingSet[r.ID],
 		})
 		for _, l := range r.Links {
 			ruleLinks = append(ruleLinks, domain.DomainRuleLink{
@@ -608,7 +643,7 @@ func (a *App) Report(ctx context.Context, id string) (*domain.MappingReport, err
 		rep.Ingresses = []domain.IngressMapping{}
 	}
 	if len(rep.Ingresses) > 0 && a.model != nil {
-		if snap, serr := a.model.Snapshot(ctx); serr == nil && snap != nil {
+		if snap, serr := a.snapshotCached(ctx); serr == nil && snap != nil {
 			domainByID := make(map[string]string, len(snap.Ingresses))
 			for _, ing := range snap.Ingresses {
 				domainByID[ing.ID] = ing.Domain

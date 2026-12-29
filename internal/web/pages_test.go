@@ -152,10 +152,12 @@ func TestGeneratePagesWritesStaticSiteAndDeterministicSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	var snap struct {
-		Version     int                       `json:"version"`
-		Rules       []map[string]any          `json:"rules"`
-		RuleDetails map[string]map[string]any `json:"rule_details"`
-		Files       struct {
+		Version         int                       `json:"version"`
+		Rules           []map[string]any          `json:"rules"`
+		RuleDetails     map[string]map[string]any `json:"rule_details"`
+		Decisions       []map[string]any          `json:"decisions"`
+		DecisionDetails map[string]map[string]any `json:"decision_details"`
+		Files           struct {
 			Files []struct {
 				Path     string `json:"path"`
 				Editable bool   `json:"editable"`
@@ -170,6 +172,9 @@ func TestGeneratePagesWritesStaticSiteAndDeterministicSnapshot(t *testing.T) {
 	}
 	if snap.Version != 1 || len(snap.Rules) == 0 || len(snap.RuleDetails) != len(snap.Rules) {
 		t.Fatalf("unexpected snapshot shape: version=%d rules=%d details=%d", snap.Version, len(snap.Rules), len(snap.RuleDetails))
+	}
+	if len(snap.Decisions) == 0 || len(snap.DecisionDetails) != len(snap.Decisions) {
+		t.Fatalf("unexpected decision snapshot: decisions=%d details=%d", len(snap.Decisions), len(snap.DecisionDetails))
 	}
 	if len(snap.Files.Files) == 0 || len(snap.FileContents) != len(snap.Files.Files) {
 		t.Fatalf("unexpected file snapshot: files=%d contents=%d", len(snap.Files.Files), len(snap.FileContents))

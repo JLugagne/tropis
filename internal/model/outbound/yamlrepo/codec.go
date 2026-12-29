@@ -3,6 +3,7 @@ package yamlrepo
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/JLugagne/tropis/internal/model/domain"
@@ -540,20 +541,5 @@ func classify(relToTropis string) string {
 }
 
 func splitPath(rel string) []string {
-	var parts []string
-	cur := ""
-	for i := 0; i < len(rel); i++ {
-		if rel[i] == '/' {
-			if cur != "" {
-				parts = append(parts, cur)
-			}
-			cur = ""
-			continue
-		}
-		cur += string(rel[i])
-	}
-	if cur != "" {
-		parts = append(parts, cur)
-	}
-	return parts
+	return strings.FieldsFunc(rel, func(r rune) bool { return r == '/' })
 }

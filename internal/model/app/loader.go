@@ -143,5 +143,6 @@ func buildReferential(cfg domain.Config, docs []tropisrepo.Document) (*domain.Re
 			}
 		}
 	}
+	ref.Index()
 	return ref, findings
 }

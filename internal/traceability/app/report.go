@@ -19,14 +19,15 @@ type tagBucketKey struct {
 // restricts the report to that rule or ingress point.
 // @implements(TRC-MAP-001#2dffe180)
 func (a *App) Report(ctx context.Context, id string) (*domain.MappingReport, error) {
-	snap, err := a.model.Snapshot(ctx)
+	snap, err := a.snapshotCached(ctx)
 	if err != nil {
 		return nil, err
 	}
-	tags, _, _, err := a.scanner.Scan(ctx, snap.Config.Root, snap.Config.ScanExclude, snap.Config.Tags)
+	scan, err := a.scanCached(ctx, snap.Config)
 	if err != nil {
 		return nil, err
 	}
+	tags := scan.tags
 
 	byTarget := make(map[tagBucketKey][]domain.Tag)
 	for _, t := range tags {

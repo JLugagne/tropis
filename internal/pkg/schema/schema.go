@@ -3,6 +3,8 @@
 package schema
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"golang.org/x/text/language"
@@ -47,7 +50,10 @@ func (l restrictedLoader) Load(url string) (any, error) {
 	return nil, fmt.Errorf("schema loader: unsupported schema URL %q", url)
 }
 
-var printer = message.NewPrinter(language.English)
+var (
+	printer       = message.NewPrinter(language.English)
+	compiledCache sync.Map // [32]byte sha256 -> *Validator
+)
 
 // Load reads and compiles <dir>/<name>.json for each schema name.
 func Load(dir string) (*Validator, error) {
@@ -63,17 +69,41 @@ func Load(dir string) (*Validator, error) {
 	return CompileBytes(files)
 }
 
+func schemaFingerprint(files map[string][]byte) ([32]byte, string, bool) {
+	h := sha256.New()
+	var lenBuf [8]byte
+	for _, name := range Names {
+		data, ok := files[name]
+		if !ok {
+			return [32]byte{}, name, false
+		}
+		binary.LittleEndian.PutUint64(lenBuf[:], uint64(len(name)))
+		_, _ = h.Write(lenBuf[:])
+		_, _ = h.Write([]byte(name))
+		binary.LittleEndian.PutUint64(lenBuf[:], uint64(len(data)))
+		_, _ = h.Write(lenBuf[:])
+		_, _ = h.Write(data)
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum, "", true
+}
+
 // CompileBytes compiles the schema files keyed by schema name. Every schema in
 // Names must be present.
 func CompileBytes(files map[string][]byte) (*Validator, error) {
+	key, missing, ok := schemaFingerprint(files)
+	if !ok {
+		return nil, fmt.Errorf("schema %s: %w", missing, ErrMissingSchema)
+	}
+	if cached, found := compiledCache.Load(key); found {
+		return cached.(*Validator), nil
+	}
 	compiler := jsonschema.NewCompiler()
 	compiler.AssertFormat()
 	docs := make(map[string]any, len(Names))
 	for _, name := range Names {
-		data, ok := files[name]
-		if !ok {
-			return nil, fmt.Errorf("schema %s: %w", name, ErrMissingSchema)
-		}
+		data := files[name]
 		doc, err := jsonschema.UnmarshalJSON(strings.NewReader(string(data)))
 		if err != nil {
 			return nil, fmt.Errorf("schema %s: %w", name, err)
@@ -92,7 +122,8 @@ func CompileBytes(files map[string][]byte) (*Validator, error) {
 		}
 		v.schemas[name] = sch
 	}
-	return v, nil
+	actual, _ := compiledCache.LoadOrStore(key, v)
+	return actual.(*Validator), nil
 }
 
 // ErrMissingSchema is returned when a schema file is absent.

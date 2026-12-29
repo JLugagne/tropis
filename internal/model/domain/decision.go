@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"sync/atomic"
+	"time"
+)
 
 // DecisionStatus is the review state of a decision record.
 type DecisionStatus string
@@ -45,6 +48,8 @@ type Decision struct {
 	alternatives  []Alternative
 	links         []Link
 	supersedes    string
+
+	hashCache atomic.Pointer[string]
 }
 
 var decisionKinds = map[string]string{"adr": "ADR", "tdr": "TDR"}
@@ -142,6 +147,7 @@ func (d *Decision) SetFields(title, context, decision, consequences string, alte
 	d.alternatives = append([]Alternative(nil), alternatives...)
 	d.links = cloneLinks(links)
 	d.supersedes = supersedes
+	d.hashCache.Store(nil)
 }
 
 // Accept records a human acceptance of the decision record.

@@ -44,29 +44,64 @@ func IsCommentLine(line string) bool {
 	return false
 }
 
+// LineParser holds a compiled tag regular expression for a fixed set of tag
+// kinds so a repository scan does not rebuild or look up the pattern per line.
+type LineParser struct {
+	re *regexp.Regexp
+}
+
+// NewLineParser returns a reusable parser for kinds. It returns a parser whose
+// methods yield no matches when kinds has no non-empty entry.
+func NewLineParser(kinds []string) *LineParser {
+	return &LineParser{re: tagRegexFor(kinds)}
+}
+
 // ParseCommentLine extracts verification tags and malformed targets from one
 // source line. It ignores non-comment lines and undeclared kinds.
 // @implements(TRC-TAG-001#8d31a908)
 func ParseCommentLine(kinds []string, file string, lineNo int, line string) ([]Tag, []MalformedTag) {
-	matches, malformed := ParseCommentLineMatches(kinds, file, lineNo, line)
-	var tags []Tag
-	for _, m := range matches {
-		tags = append(tags, m.Tag)
+	if strings.IndexByte(line, '@') < 0 {
+		return nil, nil
 	}
-	return tags, malformed
+	return NewLineParser(kinds).ParseLine(file, lineNo, line)
 }
 
 // ParseCommentLineMatches extracts verification tags with byte offsets of their
 // hash within line, plus malformed tag targets.
 func ParseCommentLineMatches(kinds []string, file string, lineNo int, line string) ([]TagMatch, []MalformedTag) {
+	if strings.IndexByte(line, '@') < 0 {
+		return nil, nil
+	}
+	return NewLineParser(kinds).ParseLineMatches(file, lineNo, line)
+}
+
+// ParseLine extracts verification tags and malformed targets from one source
+// line using the precompiled parser.
+func (p *LineParser) ParseLine(file string, lineNo int, line string) ([]Tag, []MalformedTag) {
+	matches, malformed := p.ParseLineMatches(file, lineNo, line)
+	if len(matches) == 0 {
+		return nil, malformed
+	}
+	tags := make([]Tag, len(matches))
+	for i, m := range matches {
+		tags[i] = m.Tag
+	}
+	return tags, malformed
+}
+
+// ParseLineMatches extracts verification tags with byte offsets of their hash
+// within line, plus malformed tag targets.
+func (p *LineParser) ParseLineMatches(file string, lineNo int, line string) ([]TagMatch, []MalformedTag) {
+	if p == nil || p.re == nil || strings.IndexByte(line, '@') < 0 {
+		return nil, nil
+	}
 	if !IsCommentLine(line) {
 		return nil, nil
 	}
-	re := tagRegexFor(kinds)
-	if re == nil {
+	matches := p.re.FindAllStringSubmatchIndex(line, -1)
+	if len(matches) == 0 {
 		return nil, nil
 	}
-	matches := re.FindAllStringSubmatchIndex(line, -1)
 	var out []TagMatch
 	var malformed []MalformedTag
 	for _, m := range matches {

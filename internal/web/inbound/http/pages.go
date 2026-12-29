@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/JLugagne/tropis/internal/pkg/reqcache"
 	"github.com/JLugagne/tropis/internal/web/domain"
 	v1 "github.com/JLugagne/tropis/pkg/web/http/v1"
 )
@@ -84,6 +85,7 @@ func BuildPages(ctx context.Context, app App, assets fs.FS) (map[string][]byte, 
 }
 
 func buildStaticSnapshot(ctx context.Context, app App) (*staticSnapshot, error) {
+	ctx = reqcache.WithCache(ctx)
 	overview, err := app.Overview(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("web pages: overview: %w", err)
@@ -177,21 +179,22 @@ func buildStaticSnapshot(ctx context.Context, app App) (*staticSnapshot, error) 
 		return nil, fmt.Errorf("web pages: report: %w", err)
 	}
 	return &staticSnapshot{
-		Version:        1,
-		Overview:       toOverview(overview),
-		Domains:        toDomainSummaries(domains),
-		DomainDetails:  domainDetails,
-		Rules:          toRuleSummaries(rules),
-		RuleDetails:    ruleDetails,
-		Ingresses:      toIngressSummaries(ingresses),
-		IngressDetails: ingressDetails,
-		Inbox:          inbox,
-		Decisions:      decisionSummaries,
-		Comments:       toComments(comments),
-		Files:          v1.FilesResponse{Files: fileEntries},
-		FileContents:   fileContents,
-		Verify:         toVerificationReport(report),
-		Report:         toMappingReport(mapping),
+		Version:         1,
+		Overview:        toOverview(overview),
+		Domains:         toDomainSummaries(domains),
+		DomainDetails:   domainDetails,
+		Rules:           toRuleSummaries(rules),
+		RuleDetails:     ruleDetails,
+		Ingresses:       toIngressSummaries(ingresses),
+		IngressDetails:  ingressDetails,
+		Inbox:           inbox,
+		Decisions:       decisionSummaries,
+		DecisionDetails: decisionDetails,
+		Comments:        toComments(comments),
+		Files:           v1.FilesResponse{Files: fileEntries},
+		FileContents:    fileContents,
+		Verify:          toVerificationReport(report),
+		Report:          toMappingReport(mapping),
 	}, nil
 }
 

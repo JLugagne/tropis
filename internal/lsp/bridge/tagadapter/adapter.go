@@ -21,17 +21,18 @@ func New() *Parser { return &Parser{} }
 // Parse scans text line by line with the scanner comment-line parser.
 // @implements(LSP-TAG-001#ecedd0a5)
 func (p *Parser) Parse(text string, kinds []string) []domain.TagOccurrence {
-	if len(kinds) == 0 {
+	if len(kinds) == 0 || strings.IndexByte(text, '@') < 0 {
 		return nil
 	}
+	lineParser := tracedomain.NewLineParser(kinds)
 	lines := strings.Split(text, "\n")
 	var out []domain.TagOccurrence
 	for i, raw := range lines {
-		line := strings.TrimSuffix(raw, "\r")
-		if strings.TrimSpace(line) == "" {
+		if strings.IndexByte(raw, '@') < 0 {
 			continue
 		}
-		matches, malformed := tracedomain.ParseCommentLineMatches(kinds, "", i+1, line)
+		line := strings.TrimSuffix(raw, "\r")
+		matches, malformed := lineParser.ParseLineMatches("", i+1, line)
 		for _, m := range matches {
 			out = append(out, domain.TagOccurrence{
 				Kind:       m.Tag.Kind,

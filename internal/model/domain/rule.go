@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"sync/atomic"
+	"time"
+)
 
 // RuleStatus is the review state of a rule.
 // @implements(MDL-STAT-001#bad10385, MDL-HASH-003#053fa1b5)
@@ -33,6 +36,11 @@ type RuleData struct {
 	Interaction   string
 }
 
+type ruleHashCache struct {
+	semantic string
+	units    map[string]string
+}
+
 // Rule is a normative statement of the referential.
 type Rule struct {
 	id            RuleID
@@ -50,6 +58,8 @@ type Rule struct {
 	errors        []ErrorCase
 	links         []Link
 	interaction   string
+
+	hashCache atomic.Pointer[ruleHashCache]
 }
 
 // NewRule creates a draft rule with rev 1 and traceable defaulting to true.

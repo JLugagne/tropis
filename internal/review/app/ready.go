@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/JLugagne/tropis/internal/pkg/reqcache"
 	"github.com/JLugagne/tropis/internal/review/domain"
 )
 
@@ -13,6 +14,7 @@ import (
 // repository when id is empty, are clear for implementation.
 // @implements(REV-INB-002#3803a3e2)
 func (a *App) Ready(ctx context.Context, id string) (*domain.ReadyReport, error) {
+	ctx = reqcache.WithCache(ctx)
 	ref, err := a.loadCached(ctx)
 	if err != nil {
 		return nil, err

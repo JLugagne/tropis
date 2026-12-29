@@ -8,8 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
+	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/JLugagne/tropis/internal/pkg/atomicfile"
 	"github.com/JLugagne/tropis/internal/traceability/domain"
@@ -35,6 +36,17 @@ func NewScanner(repoRoot string) sourcescan.Scanner {
 	return &scanner{root: repoRoot}
 }
 
+type scanCandidate struct {
+	absPath string
+	relPath string
+}
+
+type fileScanResult struct {
+	tags      []domain.Tag
+	malformed []domain.MalformedTag
+	warning   *domain.Warning
+}
+
 func (s *scanner) Scan(ctx context.Context, tropisRoot string, exclude []string, kinds []string) ([]domain.Tag, []domain.MalformedTag, []domain.Warning, error) {
 	root, err := atomicfile.ResolveRoot(s.root)
 	if err != nil {
@@ -43,9 +55,8 @@ func (s *scanner) Scan(ctx context.Context, tropisRoot string, exclude []string,
 	tropis := normalizeRel(tropisRoot)
 	excludes := normalizeExcludes(exclude)
 
-	var tags []domain.Tag
-	var malformed []domain.MalformedTag
-	var warnings []domain.Warning
+	var candidates []scanCandidate
+	var walkWarnings []domain.Warning
 
 	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if cerr := ctx.Err(); cerr != nil {
@@ -60,7 +71,7 @@ func (s *scanner) Scan(ctx context.Context, tropisRoot string, exclude []string,
 			return nil
 		}
 		if err != nil {
-			warnings = append(warnings, domain.Warning{File: rel, Message: "cannot access path: " + err.Error()})
+			walkWarnings = append(walkWarnings, domain.Warning{File: rel, Message: "cannot access path: " + err.Error()})
 			if d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
@@ -115,30 +126,108 @@ func (s *scanner) Scan(ctx context.Context, tropisRoot string, exclude []string,
 			return nil
 		}
 
-		data, binary, err := readCandidate(p)
-		if err != nil {
-			warnings = append(warnings, domain.Warning{File: rel, Message: err.Error()})
-			return nil
-		}
-		if binary {
-			return nil
-		}
-		lines := strings.Split(string(data), "\n")
-		for i, line := range lines {
-			line = strings.TrimSuffix(line, "\r")
-			if strings.TrimSpace(line) == "" {
-				continue
-			}
-			lineTags, lineMalformed := domain.ParseCommentLine(kinds, rel, i+1, line)
-			tags = append(tags, lineTags...)
-			malformed = append(malformed, lineMalformed...)
-		}
+		candidates = append(candidates, scanCandidate{absPath: p, relPath: rel})
 		return nil
 	})
 	if walkErr != nil {
-		return nil, nil, warnings, walkErr
+		return nil, nil, walkWarnings, walkErr
+	}
+	if len(candidates) == 0 {
+		return nil, nil, walkWarnings, nil
+	}
+
+	parser := domain.NewLineParser(kinds)
+	results := make([]fileScanResult, len(candidates))
+
+	workers := min(max(runtime.GOMAXPROCS(0), 1), 8, len(candidates))
+	if workers == 1 {
+		for i, cand := range candidates {
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, nil, walkWarnings, cerr
+			}
+			results[i] = scanFile(parser, cand)
+		}
+	} else {
+		jobs := make(chan int, workers*2)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					if ctx.Err() != nil {
+						continue
+					}
+					results[idx] = scanFile(parser, candidates[idx])
+				}
+			}()
+		}
+		for i := range candidates {
+			if cerr := ctx.Err(); cerr != nil {
+				close(jobs)
+				wg.Wait()
+				return nil, nil, walkWarnings, cerr
+			}
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, nil, walkWarnings, cerr
+		}
+	}
+
+	var tags []domain.Tag
+	var malformed []domain.MalformedTag
+	warnings := walkWarnings
+	for i := range results {
+		res := &results[i]
+		if res.warning != nil {
+			warnings = append(warnings, *res.warning)
+		}
+		if len(res.tags) > 0 {
+			tags = append(tags, res.tags...)
+		}
+		if len(res.malformed) > 0 {
+			malformed = append(malformed, res.malformed...)
+		}
 	}
 	return tags, malformed, warnings, nil
+}
+
+func scanFile(parser *domain.LineParser, cand scanCandidate) fileScanResult {
+	data, binary, err := readCandidate(cand.absPath)
+	if err != nil {
+		w := domain.Warning{File: cand.relPath, Message: err.Error()}
+		return fileScanResult{warning: &w}
+	}
+	if binary || bytes.IndexByte(data, '@') < 0 {
+		return fileScanResult{}
+	}
+	var out fileScanResult
+	lineNo := 1
+	for len(data) > 0 {
+		var rawLine []byte
+		if idx := bytes.IndexByte(data, '\n'); idx >= 0 {
+			rawLine = data[:idx]
+			data = data[idx+1:]
+		} else {
+			rawLine = data
+			data = nil
+		}
+		if bytes.IndexByte(rawLine, '@') >= 0 {
+			rawLine = bytes.TrimSuffix(rawLine, []byte{'\r'})
+			lineTags, lineMalformed := parser.ParseLine(cand.relPath, lineNo, string(rawLine))
+			if len(lineTags) > 0 {
+				out.tags = append(out.tags, lineTags...)
+			}
+			if len(lineMalformed) > 0 {
+				out.malformed = append(out.malformed, lineMalformed...)
+			}
+		}
+		lineNo++
+	}
+	return out
 }
 
 // readCandidate reads a file, skipping it as binary when the first 8192 bytes
@@ -149,20 +238,52 @@ func readCandidate(p string) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	defer func() { _ = f.Close() }()
-	head := make([]byte, 8192)
-	n, err := io.ReadFull(f, head)
+
+	const sniffLen = 8192
+	var headBuf [sniffLen]byte
+	n, err := io.ReadFull(f, headBuf[:])
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, false, err
 	}
-	head = head[:n]
+	head := headBuf[:n]
 	if bytes.IndexByte(head, 0) >= 0 {
 		return nil, true, nil
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		out := make([]byte, n)
+		copy(out, head)
+		return out, false, nil
+	}
+	var totalSize int
+	if info, serr := f.Stat(); serr == nil && info.Size() > int64(n) && info.Size() < 1<<30 {
+		totalSize = int(info.Size())
+	}
+	if totalSize > n {
+		buf := make([]byte, totalSize)
+		copy(buf, head)
+		readN, rerr := io.ReadFull(f, buf[n:])
+		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+			return nil, false, rerr
+		}
+		buf = buf[:n+readN]
+		// Handle files that grew slightly while being read.
+		if rerr == nil {
+			extra, eerr := io.ReadAll(f)
+			if eerr != nil {
+				return nil, false, eerr
+			}
+			buf = append(buf, extra...)
+		}
+		return buf, false, nil
 	}
 	rest, err := io.ReadAll(f)
 	if err != nil {
 		return nil, false, err
 	}
-	return append(head, rest...), false, nil
+	out := make([]byte, len(head)+len(rest))
+	copy(out, head)
+	copy(out[len(head):], rest)
+	return out, false, nil
 }
 
 func normalizeRel(p string) string {
@@ -192,8 +313,12 @@ func matchesExcludes(rel string, excludes []string) bool {
 		if pathWithin(rel, entry) {
 			return true
 		}
-		if slices.Contains(strings.Split(rel, "/"), entry) {
-			return true
+		if !strings.Contains(entry, "/") {
+			for seg := range strings.SplitSeq(rel, "/") {
+				if seg == entry {
+					return true
+				}
+			}
 		}
 	}
 	return false

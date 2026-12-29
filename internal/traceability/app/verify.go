@@ -6,9 +6,32 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/JLugagne/tropis/internal/pkg/reqcache"
 	"github.com/JLugagne/tropis/internal/traceability/domain"
 	"github.com/JLugagne/tropis/internal/traceability/domain/modelport"
 )
+
+type scanResult struct {
+	tags      []domain.Tag
+	malformed []domain.MalformedTag
+	warnings  []domain.Warning
+}
+
+func (a *App) snapshotCached(ctx context.Context) (*modelport.Snapshot, error) {
+	return reqcache.GetOrLoad(ctx, "trace.model.snapshot", func() (*modelport.Snapshot, error) {
+		return a.model.Snapshot(ctx)
+	})
+}
+
+func (a *App) scanCached(ctx context.Context, cfg modelport.Config) (*scanResult, error) {
+	return reqcache.GetOrLoad(ctx, "traceability.scan", func() (*scanResult, error) {
+		tags, malformed, warnings, err := a.scanner.Scan(ctx, cfg.Root, cfg.ScanExclude, cfg.Tags)
+		if err != nil {
+			return nil, err
+		}
+		return &scanResult{tags: tags, malformed: malformed, warnings: warnings}, nil
+	})
+}
 
 type unitInfo struct {
 	id     string
@@ -121,14 +144,21 @@ func (i *tagIndex) hasTags(doc string) bool {
 // Verify checks tags against the current referential and returns a report.
 // @implements(TRC-COV-001#5f9f19a4, TRC-COV-002#ed104e86, TRC-ORPHAN-001#42d00cae, TRC-REPORT-001#7755462e, TRC-STALE-001#47fe1473)
 func (a *App) Verify(ctx context.Context) (*domain.Report, error) {
-	snap, err := a.model.Snapshot(ctx)
+	return reqcache.GetOrLoad(ctx, "traceability.verify", func() (*domain.Report, error) {
+		return a.verify(ctx)
+	})
+}
+
+func (a *App) verify(ctx context.Context) (*domain.Report, error) {
+	snap, err := a.snapshotCached(ctx)
 	if err != nil {
 		return nil, err
 	}
-	tags, malformed, warnings, err := a.scanner.Scan(ctx, snap.Config.Root, snap.Config.ScanExclude, snap.Config.Tags)
+	scan, err := a.scanCached(ctx, snap.Config)
 	if err != nil {
 		return nil, err
 	}
+	tags, malformed, warnings := scan.tags, scan.malformed, scan.warnings
 
 	docs, rules, ingresses := buildDocs(snap)
 	for _, ing := range ingresses {

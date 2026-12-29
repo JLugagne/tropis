@@ -17,8 +17,23 @@
     idSeq: 0,
     queue: null, // { kind: 'rule'|'decision'|'inbox', ids: [...] }
     fileDirty: false,
-    staticMode: false
+    staticMode: false,
+    lastOverview: null,
+    routeAbort: null
   };
+
+  function debounce(fn, delay) {
+    var timer = null;
+    return function () {
+      var ctx = this;
+      var args = arguments;
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(function () {
+        timer = null;
+        fn.apply(ctx, args);
+      }, delay);
+    };
+  }
 
   // ---------------------------------------------------------------------------
   // Escaping, clipboard & small helpers
@@ -109,12 +124,28 @@
     if (details.length) {
       var ul = document.createElement('ul');
       ul.className = 'error-list';
-      details.forEach(function (detail) {
-        var li = document.createElement('li');
-        li.textContent = String(detail);
-        ul.appendChild(li);
-      });
+      var initialLimit = 30;
+      var renderRange = function (start, end) {
+        for (var i = start; i < end && i < details.length; i += 1) {
+          var li = document.createElement('li');
+          li.textContent = String(details[i]);
+          ul.appendChild(li);
+        }
+      };
+      renderRange(0, Math.min(details.length, initialLimit));
       el.appendChild(ul);
+      if (details.length > initialLimit) {
+        var moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'button button-small button-quiet';
+        moreBtn.style.marginTop = '0.45rem';
+        moreBtn.textContent = 'Show all ' + String(details.length) + ' details (' + String(details.length - initialLimit) + ' hidden)';
+        moreBtn.addEventListener('click', function () {
+          renderRange(initialLimit, details.length);
+          moreBtn.remove();
+        });
+        el.appendChild(moreBtn);
+      }
     }
   }
 
@@ -397,6 +428,12 @@
       headers: {},
       cache: 'no-store'
     };
+    var signal = opts.signal !== undefined
+      ? opts.signal
+      : (method === 'GET' && !opts.background && state.routeAbort ? state.routeAbort.signal : null);
+    if (signal) {
+      init.signal = signal;
+    }
     if (opts.body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(opts.body);
@@ -409,6 +446,11 @@
     try {
       response = await fetch(path, init);
     } catch (error) {
+      if (error && error.name === 'AbortError') {
+        var abortErr = new ApiError(0, 'ABORTED', 'Request aborted.');
+        abortErr.aborted = true;
+        throw abortErr;
+      }
       throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the local server. Check that tropis serve is running.');
     }
     var reviewAuth = response.headers && response.headers.get ? response.headers.get('X-Tropis-Review-Auth') : null;
@@ -824,7 +866,7 @@
       window.location.hash = item.href;
     }
 
-    input.addEventListener('input', function () { activeIdx = 0; renderMatches(); });
+    input.addEventListener('input', debounce(function () { activeIdx = 0; renderMatches(); }, 100));
     input.addEventListener('keydown', function (event) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -1759,6 +1801,7 @@
 
   function updateNavCounts(overview) {
     if (!overview) return;
+    state.lastOverview = overview;
     var rules = overview.rules || {};
     var inbox = overview.inbox || {};
     var decisions = overview.decisions || {};
@@ -2571,31 +2614,37 @@
       if (svgEl) {
         attachMermaidPanZoom(widget, stage, svgEl);
         if (opts.nodeRoutes) {
-          Object.keys(opts.nodeRoutes).forEach(function (nodeKey) {
-            var route = opts.nodeRoutes[nodeKey];
-            var nodes = svgEl.querySelectorAll('g[id*="flowchart-' + nodeKey + '-"], g[id="' + nodeKey + '"]');
-            Array.prototype.forEach.call(nodes, function (g) {
-              g.setAttribute('data-nav-node', 'true');
-              g.setAttribute('role', 'link');
-              g.setAttribute('tabindex', '0');
-              g.addEventListener('click', function (ev) {
-                if (stage._mzSuppressClickUntil && Date.now() < stage._mzSuppressClickUntil) return;
-                if (ev.metaKey || ev.ctrlKey) {
-                  if (widget && widget.classList.contains('is-fullscreen')) {
-                    setMermaidFullscreen(widget, false);
-                  }
-                  closeGraphDrawer();
-                  window.location.hash = route;
-                  return;
+          var allGroups = svgEl.querySelectorAll('g[id]');
+          Array.prototype.forEach.call(allGroups, function (g) {
+            var gid = g.getAttribute('id') || '';
+            var route = Object.prototype.hasOwnProperty.call(opts.nodeRoutes, gid) ? opts.nodeRoutes[gid] : null;
+            if (!route) {
+              var fm = gid.match(/flowchart-(.+)-\d+$/);
+              if (fm && Object.prototype.hasOwnProperty.call(opts.nodeRoutes, fm[1])) {
+                route = opts.nodeRoutes[fm[1]];
+              }
+            }
+            if (!route) return;
+            g.setAttribute('data-nav-node', 'true');
+            g.setAttribute('role', 'link');
+            g.setAttribute('tabindex', '0');
+            g.addEventListener('click', function (ev) {
+              if (stage._mzSuppressClickUntil && Date.now() < stage._mzSuppressClickUntil) return;
+              if (ev.metaKey || ev.ctrlKey) {
+                if (widget && widget.classList.contains('is-fullscreen')) {
+                  setMermaidFullscreen(widget, false);
                 }
+                closeGraphDrawer();
+                window.location.hash = route;
+                return;
+              }
+              openGraphDrawer(route, { nodeEl: g, pushHistory: true });
+            });
+            g.addEventListener('keydown', function (ev) {
+              if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault();
                 openGraphDrawer(route, { nodeEl: g, pushHistory: true });
-              });
-              g.addEventListener('keydown', function (ev) {
-                if (ev.key === 'Enter' || ev.key === ' ') {
-                  ev.preventDefault();
-                  openGraphDrawer(route, { nodeEl: g, pushHistory: true });
-                }
-              });
+              }
             });
           });
         }
@@ -2751,8 +2800,18 @@
     });
   }
 
+  var navCountsInFlight = null;
+
   function refreshNavCounts() {
-    return api('/api/overview').then(updateNavCounts).catch(function () {});
+    if (navCountsInFlight) return navCountsInFlight;
+    navCountsInFlight = api('/api/overview', { background: true })
+      .then(function (ov) {
+        updateNavCounts(ov);
+        return ov;
+      })
+      .catch(function () { return null; })
+      .finally(function () { navCountsInFlight = null; });
+    return navCountsInFlight;
   }
 
   function verificationLocationsHtml(locations) {
@@ -3028,6 +3087,13 @@
   async function renderRoute(options) {
     var opts = options || {};
     var seq = ++state.seq;
+    if (state.routeAbort) {
+      try { state.routeAbort.abort(); } catch (_) {}
+      state.routeAbort = null;
+    }
+    if (typeof AbortController !== 'undefined') {
+      state.routeAbort = new AbortController();
+    }
     state.fileDirty = false;
     var route = parseHash();
     var currentScroll = window.scrollY || 0;
@@ -3035,19 +3101,20 @@
     if (!opts.preserveScroll) window.scrollTo(0, 0);
     app.innerHTML = '<p class="loading" role="status">Loading...</p>';
     var name = route.parts[0] || 'overview';
-    if (name !== 'overview') refreshNavCounts();
+    if (opts.refreshNav && name !== 'overview') refreshNavCounts();
     try {
       await dispatch(route, seq);
       if (!isCurrent(seq)) return;
       if (opts.preserveScroll) window.scrollTo(0, currentScroll);
     } catch (error) {
-      if (!isCurrent(seq)) return;
+      if (!isCurrent(seq) || (error && error.aborted)) return;
       renderErrorPage(error, route);
     }
   }
 
   function reloadView(options) {
-    return renderRoute(options || { preserveScroll: true });
+    var opts = Object.assign({ preserveScroll: true, refreshNav: true }, options || {});
+    return renderRoute(opts);
   }
 
   async function dispatch(route, seq) {
@@ -3416,10 +3483,10 @@
       });
     });
 
-    document.getElementById('rules-filter').addEventListener('input', function (e) {
+    document.getElementById('rules-filter').addEventListener('input', debounce(function (e) {
       current.filter = e.target.value;
       syncAndRender();
-    });
+    }, 120));
     document.getElementById('rules-domain').addEventListener('change', function (e) {
       current.domain = e.target.value;
       syncAndRender();
@@ -4363,7 +4430,7 @@
       });
     });
 
-    document.getElementById('dec-filter').addEventListener('input', function (e) { current.filter = e.target.value; sync(); });
+    document.getElementById('dec-filter').addEventListener('input', debounce(function (e) { current.filter = e.target.value; sync(); }, 120));
     document.getElementById('dec-new-btn').addEventListener('click', openNewDecisionModal);
   }
 
@@ -4809,9 +4876,9 @@
       '</div>';
 
     bindRefreshButtons();
-    document.getElementById('file-tree-filter').addEventListener('input', function (e) {
+    document.getElementById('file-tree-filter').addEventListener('input', debounce(function (e) {
       document.getElementById('file-tree-list').innerHTML = renderTree(e.target.value);
-    });
+    }, 120));
 
     if (selectedPath) await loadFilePane(selectedPath, lineNumber, seq);
   }
@@ -4840,9 +4907,9 @@
     '</li>';
   }
 
-  function verificationDocumentDetailsHtml(doc) {
+  function verificationDocumentDetailsHtml(doc, autoOpen) {
     var route = documentRoute(doc.id);
-    var openAttr = !doc.ok ? ' open' : '';
+    var openAttr = (autoOpen && !doc.ok) ? ' open' : '';
     var rowCount = Array.isArray(doc.rows) ? doc.rows.length : 0;
     return '<details class="doc-details"' + openAttr + '>' +
       '<summary>' +
@@ -4861,13 +4928,14 @@
   }
 
   async function renderVerify(seq) {
-    var results = await Promise.all([
-      api('/api/verify'),
-      api('/api/overview').catch(function () { return null; })
-    ]);
+    var report = await api('/api/verify');
     if (!isCurrent(seq)) return;
-    var report = results[0] || {};
-    var overview = results[1];
+    report = report || {};
+    var overview = state.lastOverview;
+    if (!overview && navCountsInFlight) {
+      overview = await navCountsInFlight;
+      if (!isCurrent(seq)) return;
+    }
     var documents = Array.isArray(report.documents) ? report.documents : [];
     var issues = Array.isArray(report.issues) ? report.issues : [];
     updateGapCountFromReport(report);
@@ -4886,6 +4954,31 @@
     var gapDocs = documents.filter(function (d) { return !d.ok; });
     var filterMode = gapDocs.length ? 'gaps' : 'all';
     var searchQuery = '';
+    var PAGE_SIZE = 50;
+    var docsLimit = PAGE_SIZE;
+    var issuesLimit = PAGE_SIZE;
+
+    function renderIssues() {
+      var el = document.getElementById('verify-issues-body');
+      if (!el) return;
+      if (!issues.length) {
+        el.innerHTML = '<p class="empty-state">No verification issues.</p>';
+        return;
+      }
+      var visible = issues.slice(0, issuesLimit);
+      var remaining = issues.length - visible.length;
+      var pager = remaining > 0
+        ? '<div class="form-actions" style="margin-top:0.75rem">' +
+            '<button type="button" class="button button-small" id="verify-issues-more">Show ' + esc(Math.min(PAGE_SIZE, remaining)) + ' more (' + esc(remaining) + ' remaining)</button>' +
+            '<button type="button" class="button button-small button-quiet" id="verify-issues-all">Show all ' + esc(issues.length) + '</button>' +
+          '</div>'
+        : '';
+      el.innerHTML = '<ul class="issue-list">' + visible.map(issueHtml).join('') + '</ul>' + pager;
+      var moreBtn = document.getElementById('verify-issues-more');
+      if (moreBtn) moreBtn.addEventListener('click', function () { issuesLimit += PAGE_SIZE; renderIssues(); });
+      var allBtn = document.getElementById('verify-issues-all');
+      if (allBtn) allBtn.addEventListener('click', function () { issuesLimit = issues.length; renderIssues(); });
+    }
 
     function renderDocs() {
       var q = searchQuery.trim().toLowerCase();
@@ -4895,14 +4988,25 @@
       });
       var el = document.getElementById('verify-docs');
       if (!el) return;
-      el.innerHTML = list.length
-        ? list.map(verificationDocumentDetailsHtml).join('')
-        : '<div class="card"><p class="empty-state">No documents match the current filter.</p></div>';
+      if (!list.length) {
+        el.innerHTML = '<div class="card"><p class="empty-state">No documents match the current filter.</p></div>';
+        return;
+      }
+      var visible = list.slice(0, docsLimit);
+      var autoOpen = visible.length <= 10;
+      var remaining = list.length - visible.length;
+      var pager = remaining > 0
+        ? '<div class="card"><div class="form-actions">' +
+            '<button type="button" class="button button-small" id="verify-docs-more">Show ' + esc(Math.min(PAGE_SIZE, remaining)) + ' more documents (' + esc(remaining) + ' remaining)</button>' +
+            '<button type="button" class="button button-small button-quiet" id="verify-docs-all">Show all ' + esc(list.length) + '</button>' +
+          '</div></div>'
+        : '';
+      el.innerHTML = visible.map(function (d) { return verificationDocumentDetailsHtml(d, autoOpen); }).join('') + pager;
+      var moreBtn = document.getElementById('verify-docs-more');
+      if (moreBtn) moreBtn.addEventListener('click', function () { docsLimit += PAGE_SIZE; renderDocs(); });
+      var allBtn = document.getElementById('verify-docs-all');
+      if (allBtn) allBtn.addEventListener('click', function () { docsLimit = list.length; renderDocs(); });
     }
-
-    var issuesHtml = issues.length
-      ? '<ul class="issue-list">' + issues.map(issueHtml).join('') + '</ul>'
-      : '<p class="empty-state">No verification issues.</p>';
 
     var statusCardClass = !report.ok ? ' stat-card--alert' : (noValidatedRules ? ' stat-card--warn' : ' stat-card--ok');
     var statusLabel = !report.ok ? 'Gaps' : (noValidatedRules ? 'Unvalidated' : 'Pass');
@@ -4927,7 +5031,7 @@
           '<div class="stat-card"><div class="stat-head"><span>Malformed</span></div><p class="stat-value">' + esc(report.malformed_count || 0) + '</p></div>' +
         '</section>' +
 
-        (issues.length ? '<section class="card"><h2>Issues <span class="badge badge-missing">' + esc(issues.length) + '</span></h2>' + issuesHtml + '</section>' : '') +
+        (issues.length ? '<section class="card"><h2>Issues <span class="badge badge-missing">' + esc(issues.length) + '</span></h2><div id="verify-issues-body"></div></section>' : '') +
 
         '<section class="card">' +
           '<div class="toolbar-row" style="margin-bottom:0">' +
@@ -4942,21 +5046,24 @@
       '</div>';
 
     bindRefreshButtons();
+    if (issues.length) renderIssues();
     renderDocs();
 
     Array.prototype.forEach.call(app.querySelectorAll('[data-ver-mode]'), function (btn) {
       btn.addEventListener('click', function () {
         filterMode = btn.getAttribute('data-ver-mode');
+        docsLimit = PAGE_SIZE;
         Array.prototype.forEach.call(app.querySelectorAll('[data-ver-mode]'), function (b) {
           b.setAttribute('aria-selected', String(b === btn));
         });
         renderDocs();
       });
     });
-    document.getElementById('verify-search').addEventListener('input', function (e) {
+    document.getElementById('verify-search').addEventListener('input', debounce(function (e) {
       searchQuery = e.target.value;
+      docsLimit = PAGE_SIZE;
       renderDocs();
-    });
+    }, 150));
   }
 
   // ---------------------------------------------------------------------------
@@ -5259,9 +5366,9 @@
       });
     });
 
-    document.getElementById('glossary-search').addEventListener('input', function (e) {
+    document.getElementById('glossary-search').addEventListener('input', debounce(function (e) {
       document.getElementById('domain-glossary-list').innerHTML = renderGlossaryList(e.target.value);
-    });
+    }, 120));
 
     Array.prototype.forEach.call(app.querySelectorAll('[data-dom-rule]'), function (a) {
       a.addEventListener('click', function () {
@@ -5521,6 +5628,9 @@
       }).join('');
     }
 
+    var REPORT_PAGE_SIZE = 50;
+    var reportRuleLimit = REPORT_PAGE_SIZE;
+
     function renderRuleRows() {
       var q = current.search.trim().toLowerCase();
       var list = analyzed.filter(function (entry) {
@@ -5542,12 +5652,16 @@
 
       if (!list.length) return '<div class="card"><p class="empty-state">No rules match the current implementation filters.</p></div>';
 
-      return list.map(function (entry) {
+      var visible = list.slice(0, reportRuleLimit);
+      var autoOpen = visible.length <= 10;
+      var remaining = list.length - visible.length;
+
+      var cardsHtml = visible.map(function (entry) {
         var r = entry.rule;
         var s = entry.stats;
         var implTags = (r.tags || []).filter(function (t) { return t.kind === 'implements'; });
         var implSnippet = '// @implements(' + r.id + '#' + (r.hash || '') + ')';
-        var shouldOpen = s.outdatedCount > 0 || s.unpinnedCount > 0;
+        var shouldOpen = autoOpen && (s.outdatedCount > 0 || s.unpinnedCount > 0);
 
         var implLocationsHtml = implTags.length
           ? '<ul class="plain-list">' + implTags.map(function (t) {
@@ -5601,6 +5715,14 @@
           '</div>' +
         '</details>';
       }).join('');
+
+      if (remaining > 0) {
+        cardsHtml += '<div class="card"><div class="form-actions">' +
+          '<button type="button" class="button button-small" id="report-rules-more">Show ' + esc(Math.min(REPORT_PAGE_SIZE, remaining)) + ' more rules (' + esc(remaining) + ' remaining)</button>' +
+          '<button type="button" class="button button-small button-quiet" id="report-rules-all">Show all ' + esc(list.length) + '</button>' +
+        '</div></div>';
+      }
+      return cardsHtml;
     }
 
     function renderIngressRows() {
@@ -5643,7 +5765,13 @@
         q: current.search.trim()
       });
       var el = document.getElementById('report-matrix');
-      if (el) el.innerHTML = current.tab === 'ingresses' ? renderIngressRows() : renderRuleRows();
+      if (el) {
+        el.innerHTML = current.tab === 'ingresses' ? renderIngressRows() : renderRuleRows();
+        var moreBtn = document.getElementById('report-rules-more');
+        if (moreBtn) moreBtn.addEventListener('click', function () { reportRuleLimit += REPORT_PAGE_SIZE; renderMatrix(); });
+        var allBtn = document.getElementById('report-rules-all');
+        if (allBtn) allBtn.addEventListener('click', function () { reportRuleLimit = analyzed.length; renderMatrix(); });
+      }
       renderDomainBars();
       var domSel = document.getElementById('report-domain');
       if (domSel) domSel.value = current.domain;
@@ -5770,6 +5898,7 @@
     Array.prototype.forEach.call(app.querySelectorAll('[data-rep-filter]'), function (btn) {
       btn.addEventListener('click', function () {
         current.filter = btn.getAttribute('data-rep-filter') || 'all';
+        reportRuleLimit = REPORT_PAGE_SIZE;
         Array.prototype.forEach.call(app.querySelectorAll('[data-rep-filter]'), function (b) {
           b.setAttribute('aria-selected', String(b === btn));
         });
@@ -5789,18 +5918,21 @@
 
     document.getElementById('report-domain').addEventListener('change', function (e) {
       current.domain = e.target.value;
+      reportRuleLimit = REPORT_PAGE_SIZE;
       renderMatrix();
     });
-    document.getElementById('report-search').addEventListener('input', function (e) {
+    document.getElementById('report-search').addEventListener('input', debounce(function (e) {
       current.search = e.target.value;
+      reportRuleLimit = REPORT_PAGE_SIZE;
       renderMatrix();
-    });
+    }, 150));
 
     document.getElementById('report-domain-bars').addEventListener('click', function (e) {
       var card = e.target.closest('[data-rep-dom]');
       if (!card) return;
       var dn = card.getAttribute('data-rep-dom');
       current.domain = current.domain === dn ? '' : dn;
+      reportRuleLimit = REPORT_PAGE_SIZE;
       renderMatrix();
     });
   }
@@ -6009,7 +6141,11 @@
       });
     }
 
-    await refreshNavCounts();
+    var initialRoute = parseHash();
+    var initialName = initialRoute.parts[0] || 'overview';
+    if (initialName !== 'overview') {
+      refreshNavCounts();
+    }
     await renderRoute({ preserveScroll: false });
   }
 

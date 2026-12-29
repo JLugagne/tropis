@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"sort"
 	"strings"
 
@@ -140,9 +141,31 @@ func RuleCanonical(r *Rule) any {
 	return m
 }
 
+func computeRuleHashCache(r *Rule) *ruleHashCache {
+	if c := r.hashCache.Load(); c != nil {
+		return c
+	}
+	units := make(map[string]string, len(r.invariants)+len(r.scenarios)+len(r.errors))
+	for _, u := range r.invariants {
+		units[shortSuffix(u.ID)] = HashInvariant(u.Text)
+	}
+	for _, u := range r.scenarios {
+		units[shortSuffix(u.ID)] = HashScenario(u)
+	}
+	for _, u := range r.errors {
+		units[shortSuffix(u.ID)] = HashErrorCase(u)
+	}
+	c := &ruleHashCache{
+		semantic: CanonicalHash(RuleCanonical(r)),
+		units:    units,
+	}
+	r.hashCache.Store(c)
+	return c
+}
+
 // HashRule returns the semantic hash of a rule.
 // @implements(MDL-HASH-001#5b90b869)
-func HashRule(r *Rule) string { return CanonicalHash(RuleCanonical(r)) }
+func HashRule(r *Rule) string { return computeRuleHashCache(r).semantic }
 
 // HashInvariant returns the unit hash of an invariant text.
 func HashInvariant(text string) string {
@@ -170,22 +193,16 @@ func HashErrorCase(ec ErrorCase) string {
 // keyed by its short suffix such as I1, S1 or E1.
 // @implements(MDL-HASH-002#c5fb3b42)
 func UnitHashes(r *Rule) map[string]string {
-	out := map[string]string{}
-	for _, u := range r.invariants {
-		out[shortSuffix(u.ID)] = HashInvariant(u.Text)
+	cached := computeRuleHashCache(r).units
+	if len(cached) == 0 {
+		return map[string]string{}
 	}
-	for _, u := range r.scenarios {
-		out[shortSuffix(u.ID)] = HashScenario(u)
-	}
-	for _, u := range r.errors {
-		out[shortSuffix(u.ID)] = HashErrorCase(u)
-	}
-	return out
+	return maps.Clone(cached)
 }
 
 // UnitHashFor returns the current unit hash for suffix of rule r.
 func UnitHashFor(r *Rule, suffix string) (string, bool) {
-	h, ok := UnitHashes(r)[suffix]
+	h, ok := computeRuleHashCache(r).units[suffix]
 	return h, ok
 }
 
@@ -262,7 +279,14 @@ func IngressCanonical(i *Ingress) any {
 }
 
 // HashIngress returns the semantic hash of an ingress point.
-func HashIngress(i *Ingress) string { return CanonicalHash(IngressCanonical(i)) }
+func HashIngress(i *Ingress) string {
+	if c := i.hashCache.Load(); c != nil {
+		return *c
+	}
+	h := CanonicalHash(IngressCanonical(i))
+	i.hashCache.Store(&h)
+	return h
+}
 
 // DecisionCanonical returns the canonical JSON value of a decision record.
 func DecisionCanonical(d *Decision) any {
@@ -293,4 +317,11 @@ func DecisionCanonical(d *Decision) any {
 }
 
 // HashDecision returns the semantic hash of a decision record.
-func HashDecision(d *Decision) string { return CanonicalHash(DecisionCanonical(d)) }
+func HashDecision(d *Decision) string {
+	if c := d.hashCache.Load(); c != nil {
+		return *c
+	}
+	h := CanonicalHash(DecisionCanonical(d))
+	d.hashCache.Store(&h)
+	return h
+}

@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"sync/atomic"
+	"time"
+)
 
 // IngressData carries every field of an ingress point.
 type IngressData struct {
@@ -22,6 +25,8 @@ type Ingress struct {
 	rules         []string
 	authorization []string
 	errors        []string
+
+	hashCache atomic.Pointer[string]
 }
 
 var ingressKinds = map[string]bool{"http": true, "event": true, "cli": true, "webhook": true}

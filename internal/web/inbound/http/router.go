@@ -3,6 +3,7 @@ package http
 import (
 	"io/fs"
 	nethttp "net/http"
+	"sync"
 
 	"github.com/JLugagne/tropis/internal/pkg/httpjson"
 	"github.com/JLugagne/tropis/internal/web/domain"
@@ -16,8 +17,9 @@ type App interface {
 }
 
 type server struct {
-	app    App
-	assets fs.FS
+	app        App
+	assets     fs.FS
+	assetCache sync.Map
 }
 
 // SetupRouter mounts the API and the embedded UI with the security policy cfg.
@@ -66,7 +68,7 @@ func SetupRouter(app App, assets fs.FS, cfg domain.SecurityConfig) nethttp.Handl
 	mux.HandleFunc("/", func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		httpjson.Error(w, r, nethttp.StatusNotFound, "NOT_FOUND", "route not found")
 	})
-	return withSecurity(mux, cfg)
+	return withSecurity(withGzip(mux), cfg)
 }
 
 func pathID(w nethttp.ResponseWriter, r *nethttp.Request) (string, bool) {

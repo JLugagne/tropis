@@ -157,4 +157,49 @@ func TestScannerUnreadableFileWarning(t *testing.T) {
 	}
 }
 
+func TestScannerParallelOrderAndLargeFiles(t *testing.T) {
+	root := t.TempDir()
+	// Create many files with and without '@' plus CRLF and files larger than 8 KiB.
+	pad := make([]byte, 16*1024)
+	for i := range pad {
+		pad[i] = 'x'
+		if i%80 == 79 {
+			pad[i] = '\n'
+		}
+	}
+	pad[len(pad)-1] = '\n'
+	for i := range 24 {
+		name := filepath.Join("pkg", string(rune('a'+i/6)), string(rune('0'+i%6))+".go")
+		if i%3 == 0 {
+			content := string(pad) + "// @test(ABC-DEF-001.S1#11223344)\r\n"
+			writeFile(t, root, name, content)
+		} else {
+			writeFile(t, root, name, string(pad))
+		}
+	}
+	scanner := repofs.NewScanner(root)
+	first, _, _, err := scanner.Scan(context.Background(), "docs/specs", nil, testKinds)
+	if err != nil {
+		t.Fatalf("first Scan: %v", err)
+	}
+	if len(first) != 8 {
+		t.Fatalf("want 8 tags, got %d", len(first))
+	}
+	second, _, _, err := scanner.Scan(context.Background(), "docs/specs", nil, testKinds)
+	if err != nil {
+		t.Fatalf("second Scan: %v", err)
+	}
+	if len(first) != len(second) {
+		t.Fatalf("tag counts differ across runs: %d vs %d", len(first), len(second))
+	}
+	for i := range first {
+		if first[i] != second[i] {
+			t.Fatalf("tag[%d] differs across runs: %+v vs %+v", i, first[i], second[i])
+		}
+		if first[i].Line != 206 {
+			t.Fatalf("tag[%d] line = %d, want 206", i, first[i].Line)
+		}
+	}
+}
+
 var _ sourcescan.Scanner = repofs.NewScanner(".")
