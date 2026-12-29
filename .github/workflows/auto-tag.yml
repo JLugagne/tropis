@@ -1,4 +1,4 @@
-name: Dependabot Auto-tag
+name: Auto-tag
 
 on:
   workflow_run:
@@ -10,22 +10,36 @@ permissions:
   actions: write
   pull-requests: read
 
+concurrency:
+  group: auto-tag
+  cancel-in-progress: false
+
 jobs:
   auto-tag:
-    name: Tag patch release
+    name: Tag release
     runs-on: ubuntu-latest
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.pull_requests[0].number != null
+      github.event.workflow_run.conclusion == 'success' && (
+        (github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'main') ||
+        (github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.pull_requests[0].number != null)
+      )
     steps:
-      - name: Wait for merged Dependabot PR
-        id: pr
+      - name: Resolve target commit
+        id: target
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
           set -euo pipefail
+          if [[ "$RUN_EVENT" == "push" ]]; then
+            echo "sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           deadline=$((SECONDS + 600))
           while (( SECONDS < deadline )); do
             pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")
@@ -35,13 +49,13 @@ jobs:
             head_repo=$(jq -r '.head.repo.full_name' <<<"$pr")
 
             if [[ "$author" != "dependabot[bot]" || "$head_repo" != "$GITHUB_REPOSITORY" ]]; then
-              echo "PR #${PR_NUMBER} is not an internal Dependabot PR; skipping."
+              echo "PR #${PR_NUMBER} is not an internal Dependabot PR; push on main handles tagging."
               exit 0
             fi
 
             if [[ "$state" == "closed" && "$merged" == "true" ]]; then
               merge_sha=$(jq -r '.merge_commit_sha' <<<"$pr")
-              echo "merge_sha=${merge_sha}" >> "$GITHUB_OUTPUT"
+              echo "sha=${merge_sha}" >> "$GITHUB_OUTPUT"
               exit 0
             fi
 
@@ -53,41 +67,58 @@ jobs:
             sleep 10
           done
           echo "Timed out waiting for PR #${PR_NUMBER} to merge; skipping." >&2
-          echo "merge_sha=" >> "$GITHUB_OUTPUT"
+          echo "sha=" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout merged commit
-        if: steps.pr.outputs.merge_sha != ''
+      - name: Checkout target commit
+        if: steps.target.outputs.sha != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.pr.outputs.merge_sha }}
+          ref: ${{ steps.target.outputs.sha }}
           fetch-depth: 0
 
-      - name: Create and push next patch tag
+      - name: Create and push next semver tag
         id: tag
-        if: steps.pr.outputs.merge_sha != ''
+        if: steps.target.outputs.sha != ''
         env:
-          MERGE_SHA: ${{ steps.pr.outputs.merge_sha }}
+          TARGET_SHA: ${{ steps.target.outputs.sha }}
         run: |
           set -euo pipefail
           tag=""
           for _ in 1 2 3; do
             git fetch --tags --force origin
 
-            existing=$(git tag --points-at "$MERGE_SHA" --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
-            if [[ -n "$existing" ]]; then
-              tag="$existing"
+            existing_exact=$(git tag --points-at "$TARGET_SHA" --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+            if [[ -n "$existing_exact" ]]; then
+              echo "Commit ${TARGET_SHA} already tagged as ${existing_exact}."
+              tag="$existing_exact"
               break
+            fi
+
+            existing_containing=$(git tag --contains "$TARGET_SHA" --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+            if [[ -n "$existing_containing" ]]; then
+              echo "Commit ${TARGET_SHA} is already included in newer tag ${existing_containing}; skipping."
+              exit 0
             fi
 
             latest=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
             if [[ -z "$latest" ]]; then
-              tag="v0.0.1"
+              tag="v0.1.0"
             else
               IFS=. read -r major minor patch <<< "${latest#v}"
-              tag="v${major}.${minor}.$((10#$patch + 1))"
+              subjects=$(git log "${latest}..${TARGET_SHA}" --format='%s')
+              bodies=$(git log "${latest}..${TARGET_SHA}" --format='%b')
+
+              if grep -Eq '^[a-zA-Z0-9_-]+(\([^)]*\))?!:' <<<"$subjects" || grep -Eq '^BREAKING[ -]CHANGE:' <<<"$bodies"; then
+                tag="v$((10#$major + 1)).0.0"
+              elif grep -Eq '^feat(\([^)]*\))?:' <<<"$subjects"; then
+                tag="v${major}.$((10#$minor + 1)).0"
+              else
+                tag="v${major}.${minor}.$((10#$patch + 1))"
+              fi
             fi
 
-            git tag "$tag" "$MERGE_SHA"
+            echo "Creating tag ${tag} at ${TARGET_SHA} (previous: ${latest:-none})."
+            git tag "$tag" "$TARGET_SHA"
             if git push origin "refs/tags/$tag"; then
               break
             fi
