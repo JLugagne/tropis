@@ -215,6 +215,9 @@ func (r *repository) FileExists(ctx context.Context, relPath string) (bool, erro
 	if err != nil {
 		return false, nil
 	}
+	if !filepath.IsLocal(clean) {
+		return false, nil
+	}
 	if hasGitSegment(clean) {
 		return false, nil
 	}

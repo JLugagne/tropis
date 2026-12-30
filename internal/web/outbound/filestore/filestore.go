@@ -106,6 +106,9 @@ func (f *fileStore) Read(ctx context.Context, relPath, tropisRoot string, exclud
 	if err != nil {
 		return nil, resolveError(err, relPath)
 	}
+	if !filepath.IsLocal(clean) {
+		return nil, resolveError(atomicfile.ErrOutsideRoot, relPath)
+	}
 	if hasGitSegment(clean) {
 		return nil, domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)
 	}
@@ -173,6 +176,9 @@ func (f *fileStore) Save(ctx context.Context, relPath, tropisRoot string, data [
 		clean, err := atomicfile.CleanRelative(relPath)
 		if err != nil {
 			return resolveError(err, relPath)
+		}
+		if !filepath.IsLocal(clean) {
+			return resolveError(atomicfile.ErrOutsideRoot, relPath)
 		}
 		if hasGitSegment(clean) {
 			return domain.Wrap(domain.ErrFileExcluded, "FILE_EXCLUDED", "file path is protected: "+relPath)

@@ -2300,7 +2300,7 @@
           '<strong class="mono" id="gd-id"></strong>' +
         '</div>' +
         '<div class="form-actions">' +
-          '<a class="button button-small button-primary" id="gd-open" href="#/">Open page &#8599;</a>' +
+          '<button type="button" class="button button-small button-primary" id="gd-open">Open page &#8599;</button>' +
           '<button type="button" class="button button-small button-quiet" id="gd-close" aria-label="Close inspector" title="Close (Esc)">&#x2715;</button>' +
         '</div>' +
       '</div>' +
@@ -2318,7 +2318,9 @@
     el.querySelector('#gd-open').addEventListener('click', function () {
       var fsWidget = document.querySelector('.mermaid-widget.is-fullscreen');
       if (fsWidget) setMermaidFullscreen(fsWidget, false);
+      var route = drawerState.currentRoute;
       closeGraphDrawer();
+      if (route) window.location.hash = route;
     });
     el.addEventListener('click', function (ev) {
       var drBtn = ev.target && ev.target.closest ? ev.target.closest('[data-drawer-route]') : null;
@@ -2535,7 +2537,6 @@
     var kindLabels = { rule: 'Rule', domain: 'Domain', ingress: 'Ingress', decision: 'Decision', inbox: 'Inbox' };
     el.querySelector('#gd-kind').textContent = kindLabels[parsed.kind] || parsed.kind;
     el.querySelector('#gd-id').textContent = parsed.id;
-    el.querySelector('#gd-open').setAttribute('href', parsed.route);
     el.querySelector('#gd-back').hidden = drawerState.history.length <= 1;
     var body = el.querySelector('#gd-body');
     body.innerHTML = '<p class="loading" role="status">Loading ' + esc(parsed.id) + '...</p>';

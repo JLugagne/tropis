@@ -38,7 +38,11 @@ func CleanRelative(rel string) (string, error) {
 			return "", ErrTraversal
 		}
 	}
-	return path.Clean(rel), nil
+	clean := path.Clean(rel)
+	if !filepath.IsLocal(clean) {
+		return "", ErrOutsideRoot
+	}
+	return clean, nil
 }
 
 // ResolveRoot returns the canonical absolute form of root. When root does not
@@ -59,6 +63,9 @@ func ResolveWithin(root, rel string) (string, error) {
 	clean, err := CleanRelative(rel)
 	if err != nil {
 		return "", err
+	}
+	if !filepath.IsLocal(clean) {
+		return "", ErrOutsideRoot
 	}
 	rootReal, err := ResolveRoot(root)
 	if err != nil {
