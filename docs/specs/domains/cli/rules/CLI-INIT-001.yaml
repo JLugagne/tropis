@@ -1,9 +1,9 @@
 id: CLI-INIT-001
 domain: cli
 title: The init command scaffolds a new tropis repository and keeps files that exist
-status: draft
-rev: 2
-validated_hash: e660acb4
+status: validated
+rev: 3
+validated_hash: f1557a7f
 glossary_hash: 93f70e6d
 statement: The init command creates the configuration file, the tropis root with JSON schemas and directory layout, and the agent skill in a target directory. It skips each path that exists and reports what it did. It is idempotent.
 terms:

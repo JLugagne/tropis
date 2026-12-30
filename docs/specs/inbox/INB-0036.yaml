@@ -2,7 +2,7 @@ id: INB-0036
 kind: change_request
 target:
   - CLI-INIT-001
-status: open
+status: resolved
 blocking: false
 opened_by: agent
 assigned_to: human
@@ -11,3 +11,9 @@ thread:
   - by: agent
     at: "2026-12-29T22:58:11Z"
     text: The current semantic hash differs from the recorded hash.
+  - by: human
+    at: "2026-12-30T23:42:35Z"
+    text: Rule validated.
+resolution:
+  action: rule_updated
+  ref: CLI-INIT-001

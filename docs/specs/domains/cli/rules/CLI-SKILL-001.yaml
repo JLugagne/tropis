@@ -1,9 +1,9 @@
 id: CLI-SKILL-001
 domain: cli
 title: The skill command emits or installs the embedded agent instructions
-status: draft
-rev: 2
-validated_hash: 37a52f6e
+status: validated
+rev: 3
+validated_hash: 562f3515
 glossary_hash: b302d8eb
 statement: The skill command prints the agent skill in the binary to standard output. With --install, it writes the skill to the agent skill directories. It creates directories as necessary and needs no package manager, script or network access.
 terms:
