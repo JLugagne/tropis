@@ -39,6 +39,14 @@ func (f *fakeQueries) Describe(ctx context.Context, id string) (*modeldomain.Des
 	return nil, nil
 }
 
+func (f *fakeQueries) List(ctx context.Context, kind string) ([]modeldomain.ListItem, error) {
+	return nil, nil
+}
+
+func (f *fakeQueries) Glossaries(ctx context.Context, domainName string) ([]modeldomain.GlossaryView, error) {
+	return nil, nil
+}
+
 func (f *fakeQueries) Hashes(ctx context.Context, id string) (*modeldomain.HashView, error) {
 	return nil, nil
 }

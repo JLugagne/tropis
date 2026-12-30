@@ -47,38 +47,60 @@ type alternativeDTO struct {
 }
 
 type descriptionDTO struct {
-	Kind          string            `json:"kind"`
-	ID            string            `json:"id"`
-	Title         string            `json:"title,omitempty"`
-	Status        string            `json:"status,omitempty"`
-	Fresh         bool              `json:"fresh"`
-	Rev           int               `json:"rev,omitempty"`
-	Domain        string            `json:"domain,omitempty"`
-	SemanticHash  string            `json:"semantic_hash"`
-	GlossaryHash  string            `json:"glossary_hash,omitempty"`
-	ValidatedHash string            `json:"validated_hash,omitempty"`
-	Units         map[string]string `json:"units"`
-	Statement     string            `json:"statement,omitempty"`
-	Terms         []termDTO         `json:"terms,omitempty"`
-	Invariants    []invariantDTO    `json:"invariants,omitempty"`
-	Scenarios     []scenarioDTO     `json:"scenarios,omitempty"`
-	Errors        []errorCaseDTO    `json:"errors,omitempty"`
-	Links         []linkDTO         `json:"links,omitempty"`
-	Interaction   string            `json:"interaction,omitempty"`
-	IngressKind   string            `json:"ingress_kind,omitempty"`
-	Operation     string            `json:"operation,omitempty"`
-	Actor         string            `json:"actor,omitempty"`
-	Rules         []string          `json:"rules,omitempty"`
-	Authorization []string          `json:"authorization,omitempty"`
-	IngressErrors []string          `json:"ingress_errors,omitempty"`
-	DecisionType  string            `json:"decision_kind,omitempty"`
-	Date          string            `json:"date,omitempty"`
-	Context       string            `json:"context,omitempty"`
-	DecisionText  string            `json:"decision,omitempty"`
-	Consequences  string            `json:"consequences,omitempty"`
-	Alternatives  []alternativeDTO  `json:"alternatives,omitempty"`
-	Supersedes    string            `json:"supersedes,omitempty"`
-	Inbox         *inboxDTO         `json:"inbox,omitempty"`
+	Kind              string            `json:"kind"`
+	ID                string            `json:"id"`
+	Title             string            `json:"title,omitempty"`
+	Status            string            `json:"status,omitempty"`
+	File              string            `json:"file,omitempty"`
+	Fresh             bool              `json:"fresh"`
+	Rev               int               `json:"rev,omitempty"`
+	Domain            string            `json:"domain,omitempty"`
+	DomainPrefix      string            `json:"domain_prefix,omitempty"`
+	DomainDescription string            `json:"domain_description,omitempty"`
+	DomainDependsOn   []string          `json:"depends_on,omitempty"`
+	SemanticHash      string            `json:"semantic_hash"`
+	GlossaryHash      string            `json:"glossary_hash,omitempty"`
+	ValidatedHash     string            `json:"validated_hash,omitempty"`
+	Units             map[string]string `json:"units"`
+	Statement         string            `json:"statement,omitempty"`
+	Terms             []termDTO         `json:"terms,omitempty"`
+	Invariants        []invariantDTO    `json:"invariants,omitempty"`
+	Scenarios         []scenarioDTO     `json:"scenarios,omitempty"`
+	Errors            []errorCaseDTO    `json:"errors,omitempty"`
+	Links             []linkDTO         `json:"links,omitempty"`
+	Interaction       string            `json:"interaction,omitempty"`
+	IngressKind       string            `json:"ingress_kind,omitempty"`
+	Operation         string            `json:"operation,omitempty"`
+	Actor             string            `json:"actor,omitempty"`
+	Rules             []string          `json:"rules,omitempty"`
+	Authorization     []string          `json:"authorization,omitempty"`
+	IngressErrors     []string          `json:"ingress_errors,omitempty"`
+	DecisionType      string            `json:"decision_kind,omitempty"`
+	Date              string            `json:"date,omitempty"`
+	Context           string            `json:"context,omitempty"`
+	DecisionText      string            `json:"decision,omitempty"`
+	Consequences      string            `json:"consequences,omitempty"`
+	Alternatives      []alternativeDTO  `json:"alternatives,omitempty"`
+	Supersedes        string            `json:"supersedes,omitempty"`
+	Inbox             *inboxDTO         `json:"inbox,omitempty"`
+}
+
+type listItemDTO struct {
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Title  string `json:"title,omitempty"`
+	Status string `json:"status,omitempty"`
+	Domain string `json:"domain,omitempty"`
+	File   string `json:"file,omitempty"`
+}
+
+type glossaryDTO struct {
+	Domain       string    `json:"domain"`
+	Title        string    `json:"title,omitempty"`
+	Description  string    `json:"description,omitempty"`
+	File         string    `json:"file,omitempty"`
+	GlossaryFile string    `json:"glossary_file,omitempty"`
+	Terms        []termDTO `json:"terms"`
 }
 
 type checkFindingDTO struct {

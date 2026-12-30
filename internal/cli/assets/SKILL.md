@@ -13,8 +13,13 @@ Markdown page, diagram or web view by hand.
 
 1. Read the inbox. Run `tropis inbox list --assigned agent --status answered` and
    apply the human answers. Also read each open blocking inbox item.
-2. Read each related rule with `tropis describe <id>`. Markdown is the default
-   format. Use `--format json` for structured output.
+2. Find documents with `tropis list [--kind rule|decision|ingress|domain]`.
+   Read one or more documents with `tropis describe <id>...`. Markdown is the
+   default format. Use `--format json` for structured output. Use
+   `tropis describe <domain>` or `tropis glossary [<domain>]` for domain
+   definitions and glossaries. Do not run `find`, `ls`, `grep` or `cat` on the
+   tropis root to discover documents or glossary definitions. The `File:` line
+   gives the source path when you must read the YAML file.
 3. Implement only rules with status `validated`, a `validated_hash` equal to the
    current semantic hash and a `glossary_hash` equal to the current glossary
    hash. Do not implement a rule with an open or answered blocking inbox item.
@@ -27,10 +32,11 @@ Markdown page, diagram or web view by hand.
 5. Get verification hashes from the CLI only:
 
    ```
-   tropis hash <rule-id>
+   tropis hash <rule-id>...
    ```
 
-   Never compute a hash yourself.
+   Add `--with-hashes` to `tropis describe` when you need the document hashes
+   and unit hashes with the description. Never compute a hash yourself.
 6. Add comment-line tags to the code and tests with the hashes from `tropis hash`.
    The tag kinds are in `.tropis.yaml`: `@implements`, `@test`, `@integration`,
    `@e2e` and `@contract`. A target has the form `DOCUMENT[.UNIT][#HASH]`.
@@ -92,12 +98,14 @@ gives the complete style rules.
 
 ```
 tropis init [dir]
-tropis describe <id> [--format md|json]
+tropis describe <id>... [--with-hashes] [--format md|json]
+tropis list [--kind rule|decision|ingress|domain] [--format md|json]
+tropis glossary [<domain>] [--format md|json]
 tropis check [--format md|json]
 tropis ready [<id>] [--format md|json]
 tropis verify [--format md|json]
 tropis report [<id>] [--format md|json]
-tropis hash <id>
+tropis hash <id>... [--format md|json]
 tropis validate <id>
 tropis reject <id> --reason "<why>"
 tropis ack <id|unit> --file <path>
@@ -114,5 +122,5 @@ tropis version [--format md|json]
 
 Output is compact JSON by default. The `describe` command outputs Markdown by
 default, and the `skill` command prints text. Use `--format md` for a readable
-report. Exit codes: `0` success, `1` failed check, gate or operation, `2` bad
-usage.
+report. Multiple identifiers are accepted by `describe` and `hash`. Exit codes:
+`0` success, `1` failed check, gate or operation, `2` bad usage.

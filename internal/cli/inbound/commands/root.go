@@ -96,6 +96,8 @@ func Root(q cliuc.Queries, c cliuc.Commands, out, errw io.Writer) *cobra.Command
 	root.SetOut(out)
 	root.SetErr(errw)
 	root.AddCommand(r.describeCmd())
+	root.AddCommand(r.listCmd())
+	root.AddCommand(r.glossaryCmd())
 	root.AddCommand(r.checkCmd())
 	root.AddCommand(r.readyCmd())
 	root.AddCommand(r.verifyCmd())
@@ -178,11 +180,54 @@ func (r *runner) formatValue(cmd *cobra.Command, def string, allowed ...string) 
 	return v, nil
 }
 
-func outputDescription(r *runner, format string, d *domain.Description) error {
-	if format == "md" {
-		return r.writeText(renderDescription(d))
+func outputDescriptions(r *runner, format string, ds []*domain.Description, withHashes bool) error {
+	if format == "json" {
+		if len(ds) == 1 {
+			return r.writeJSON(descriptionToDTO(ds[0]))
+		}
+		out := make([]descriptionDTO, 0, len(ds))
+		for _, d := range ds {
+			out = append(out, descriptionToDTO(d))
+		}
+		return r.writeJSON(out)
 	}
-	return r.writeJSON(descriptionToDTO(d))
+	if len(ds) == 1 {
+		return r.writeText(renderDescriptionWithHashes(ds[0], withHashes))
+	}
+	var b strings.Builder
+	for i, d := range ds {
+		if i > 0 {
+			b.WriteString("\n---\n\n")
+		}
+		b.WriteString(strings.TrimRight(renderDescriptionWithHashes(d, withHashes), "\n"))
+		b.WriteString("\n")
+	}
+	return r.writeText(b.String())
+}
+
+func outputHashes(r *runner, format string, hs []*domain.HashView) error {
+	if format == "json" {
+		if len(hs) == 1 {
+			return r.writeJSON(hashToDTO(hs[0]))
+		}
+		out := make([]hashDTO, 0, len(hs))
+		for _, h := range hs {
+			out = append(out, hashToDTO(h))
+		}
+		return r.writeJSON(out)
+	}
+	if len(hs) == 1 {
+		return r.writeText(renderHash(hs[0]))
+	}
+	var b strings.Builder
+	for i, h := range hs {
+		if i > 0 {
+			b.WriteString("\n---\n\n")
+		}
+		b.WriteString(strings.TrimRight(renderHash(h), "\n"))
+		b.WriteString("\n")
+	}
+	return r.writeText(b.String())
 }
 
 // ensure domain is referenced for documentation.

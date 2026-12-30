@@ -35,6 +35,7 @@ type TermDefinition struct {
 type Description struct {
 	Kind         string
 	ID           string
+	File         string
 	Rule         *Rule
 	Ingress      *Ingress
 	Decision     *Decision
@@ -45,6 +46,26 @@ type Description struct {
 	GlossaryHash string
 	UnitHashes   map[string]string
 	Fresh        bool
+}
+
+// ListItem is one document entry of the list use case.
+type ListItem struct {
+	ID     string
+	Kind   string
+	Title  string
+	Status string
+	Domain string
+	File   string
+}
+
+// GlossaryView is one domain glossary with its domain metadata.
+type GlossaryView struct {
+	Domain       string
+	Title        string
+	Description  string
+	File         string
+	GlossaryFile string
+	Terms        []TermDefinition
 }
 
 // CreatedDocument describes a document created by the new use cases.

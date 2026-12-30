@@ -9,19 +9,23 @@ import (
 
 func descriptionToDTO(d *domain.Description) descriptionDTO {
 	out := descriptionDTO{
-		Kind:          d.Kind,
-		ID:            d.ID,
-		Title:         d.Title,
-		Status:        d.Status,
-		Fresh:         d.Fresh,
-		Rev:           d.Rev,
-		Domain:        d.Domain,
-		SemanticHash:  d.SemanticHash,
-		GlossaryHash:  d.GlossaryHash,
-		ValidatedHash: d.ValidatedHash,
-		Units:         d.Units,
-		Statement:     d.Statement,
-		Interaction:   d.Interaction,
+		Kind:              d.Kind,
+		ID:                d.ID,
+		Title:             d.Title,
+		Status:            d.Status,
+		File:              d.File,
+		Fresh:             d.Fresh,
+		Rev:               d.Rev,
+		Domain:            d.Domain,
+		DomainPrefix:      d.DomainPrefix,
+		DomainDescription: d.DomainDescription,
+		DomainDependsOn:   d.DomainDependsOn,
+		SemanticHash:      d.SemanticHash,
+		GlossaryHash:      d.GlossaryHash,
+		ValidatedHash:     d.ValidatedHash,
+		Units:             d.Units,
+		Statement:         d.Statement,
+		Interaction:       d.Interaction,
 	}
 	if out.Units == nil {
 		out.Units = map[string]string{}
@@ -244,6 +248,10 @@ func skillToDTO(r *domain.SkillReport) skillDTO {
 // ---- Markdown renderers ----
 
 func renderDescription(d *domain.Description) string {
+	return renderDescriptionWithHashes(d, false)
+}
+
+func renderDescriptionWithHashes(d *domain.Description, withHashes bool) string {
 	var b strings.Builder
 	title := d.Title
 	if title == "" {
@@ -261,24 +269,45 @@ func renderDescription(d *domain.Description) string {
 	if d.Status != "" {
 		fmt.Fprintf(&b, "- Status: %s\n", d.Status)
 	}
-	if d.Rev > 0 {
-		fmt.Fprintf(&b, "- Revision: %d\n", d.Rev)
+	if d.File != "" {
+		fmt.Fprintf(&b, "- File: `%s`\n", d.File)
 	}
-	if d.Kind == "rule" || d.Kind == "decision" || d.Kind == "ingress" {
-		freshness := "stale"
-		if d.Fresh {
-			freshness = "fresh"
+	if withHashes {
+		if d.SemanticHash != "" {
+			fmt.Fprintf(&b, "- Semantic hash: `%s`\n", d.SemanticHash)
 		}
-		fmt.Fprintf(&b, "- Freshness: %s\n", freshness)
+		if d.GlossaryHash != "" {
+			fmt.Fprintf(&b, "- Glossary hash: `%s`\n", d.GlossaryHash)
+		}
+		if d.ValidatedHash != "" {
+			fmt.Fprintf(&b, "- Validated hash: `%s`\n", d.ValidatedHash)
+		}
 	}
-	if d.SemanticHash != "" {
-		fmt.Fprintf(&b, "- Semantic hash: `%s`\n", d.SemanticHash)
+	if withHashes && len(d.Units) > 0 {
+		b.WriteString("\n## Unit hashes\n\n")
+		keys := make([]string, 0, len(d.Units))
+		for k := range d.Units {
+			keys = append(keys, k)
+		}
+		sortStrings(keys)
+		for _, k := range keys {
+			fmt.Fprintf(&b, "- %s: `%s`\n", k, d.Units[k])
+		}
 	}
-	if d.GlossaryHash != "" {
-		fmt.Fprintf(&b, "- Glossary hash: `%s`\n", d.GlossaryHash)
-	}
-	if d.ValidatedHash != "" {
-		fmt.Fprintf(&b, "- Validated hash: `%s`\n", d.ValidatedHash)
+	if d.Kind == "domain" {
+		if d.DomainPrefix != "" {
+			fmt.Fprintf(&b, "- Prefix: %s\n", d.DomainPrefix)
+		}
+		if len(d.DomainDependsOn) > 0 {
+			fmt.Fprintf(&b, "- Depends on: %s\n", strings.Join(d.DomainDependsOn, ", "))
+		}
+		if d.DomainDescription != "" {
+			fmt.Fprintf(&b, "\n## Description\n\n%s\n", d.DomainDescription)
+		}
+		if len(d.Terms) > 0 {
+			b.WriteString("\n## Glossary\n\n")
+			writeTerms(&b, d.Terms)
+		}
 	}
 	if d.Kind == "rule" {
 		if d.Statement != "" {
@@ -286,19 +315,13 @@ func renderDescription(d *domain.Description) string {
 		}
 		if len(d.Terms) > 0 {
 			b.WriteString("\n## Terms\n\n")
-			for _, t := range d.Terms {
-				fmt.Fprintf(&b, "- **%s**: %s", t.Term, t.Definition)
-				if len(t.Not) > 0 {
-					fmt.Fprintf(&b, " (not: %s)", strings.Join(t.Not, ", "))
-				}
-				b.WriteString("\n")
-			}
+			writeTerms(&b, d.Terms)
 		}
 		if len(d.Invariants) > 0 {
 			b.WriteString("\n## Invariants\n\n")
 			for _, inv := range d.Invariants {
 				if len(inv.Verify) > 0 {
-					fmt.Fprintf(&b, "- `%s` %s (verify: %s)\n", inv.ID, inv.Text, strings.Join(inv.Verify, ", "))
+					fmt.Fprintf(&b, "- `%s` %s (verify: [%s])\n", inv.ID, inv.Text, strings.Join(inv.Verify, ", "))
 				} else {
 					fmt.Fprintf(&b, "- `%s` %s\n", inv.ID, inv.Text)
 				}
@@ -378,6 +401,122 @@ func renderDescription(d *domain.Description) string {
 		b.WriteString(renderInboxMarkdown(d.Inbox))
 	}
 	return b.String()
+}
+
+func writeTerms(b *strings.Builder, terms []domain.Term) {
+	for _, t := range terms {
+		fmt.Fprintf(b, "- **%s**: %s", t.Term, t.Definition)
+		if len(t.Not) > 0 {
+			fmt.Fprintf(b, " (not: %s)", strings.Join(t.Not, ", "))
+		}
+		b.WriteString("\n")
+	}
+}
+
+func renderList(items []domain.ListItem) string {
+	var b strings.Builder
+	b.WriteString("# Documents\n")
+	if len(items) == 0 {
+		b.WriteString("\nNo document.\n")
+		return b.String()
+	}
+	for _, it := range items {
+		fmt.Fprintf(&b, "\n- `%s` %s", it.ID, it.Kind)
+		if it.Title != "" {
+			fmt.Fprintf(&b, ": %s", it.Title)
+		}
+		var meta []string
+		if it.Status != "" {
+			meta = append(meta, it.Status)
+		}
+		if it.Domain != "" && it.Domain != it.ID {
+			meta = append(meta, it.Domain)
+		}
+		if len(meta) > 0 {
+			fmt.Fprintf(&b, " (%s)", strings.Join(meta, ", "))
+		}
+		if it.File != "" {
+			fmt.Fprintf(&b, " — `%s`", it.File)
+		}
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+func renderGlossaries(views []domain.GlossaryView) string {
+	if len(views) == 0 {
+		return "# Glossaries\n\nNo glossary.\n"
+	}
+	if len(views) == 1 {
+		return renderGlossary(views[0], "#")
+	}
+	var b strings.Builder
+	b.WriteString("# Glossaries\n")
+	for _, v := range views {
+		b.WriteString("\n")
+		b.WriteString(renderGlossary(v, "##"))
+	}
+	return b.String()
+}
+
+func renderGlossary(v domain.GlossaryView, heading string) string {
+	var b strings.Builder
+	title := v.Domain
+	if v.Title != "" {
+		title += " — " + v.Title
+	}
+	fmt.Fprintf(&b, "%s %s\n\n", heading, title)
+	fmt.Fprintf(&b, "- Domain: %s\n", v.Domain)
+	if v.File != "" {
+		fmt.Fprintf(&b, "- File: `%s`\n", v.File)
+	}
+	if v.GlossaryFile != "" {
+		fmt.Fprintf(&b, "- Glossary file: `%s`\n", v.GlossaryFile)
+	}
+	if v.Description != "" {
+		fmt.Fprintf(&b, "\n%s\n", v.Description)
+	}
+	if len(v.Terms) > 0 {
+		termsHeading := "##"
+		if heading == "##" {
+			termsHeading = "###"
+		}
+		fmt.Fprintf(&b, "\n%s Terms\n\n", termsHeading)
+		writeTerms(&b, v.Terms)
+	}
+	return b.String()
+}
+
+func listItemsToDTO(items []domain.ListItem) []listItemDTO {
+	out := make([]listItemDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, listItemDTO{
+			ID: it.ID, Kind: it.Kind, Title: it.Title, Status: it.Status,
+			Domain: it.Domain, File: it.File,
+		})
+	}
+	return out
+}
+
+func glossaryToDTO(v domain.GlossaryView) glossaryDTO {
+	out := glossaryDTO{
+		Domain: v.Domain, Title: v.Title, Description: v.Description,
+		File: v.File, GlossaryFile: v.GlossaryFile, Terms: []termDTO{},
+	}
+	for _, t := range v.Terms {
+		out.Terms = append(out.Terms, termDTO{
+			Term: t.Term, Definition: t.Definition, Not: stringsOrEmpty(t.Not),
+		})
+	}
+	return out
+}
+
+func glossariesToDTO(views []domain.GlossaryView) []glossaryDTO {
+	out := make([]glossaryDTO, 0, len(views))
+	for _, v := range views {
+		out = append(out, glossaryToDTO(v))
+	}
+	return out
 }
 
 func renderCheck(r *domain.CheckReport) string {

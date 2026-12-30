@@ -104,6 +104,7 @@ type Description struct {
 	ID           string
 	Title        string
 	Status       string
+	File         string
 	Fresh        bool
 	Rev          int
 	Domain       string
@@ -117,6 +118,10 @@ type Description struct {
 	Errors       []ErrorCase
 	Links        []Link
 	Interaction  string
+	// Domain fields.
+	DomainPrefix      string
+	DomainDescription string
+	DomainDependsOn   []string
 	// Ingress fields.
 	IngressKind   string
 	Operation     string
@@ -135,6 +140,26 @@ type Description struct {
 	ValidatedHash string
 	// Inbox field.
 	Inbox *InboxItem
+}
+
+// ListItem is one document entry of the list command.
+type ListItem struct {
+	ID     string
+	Kind   string
+	Title  string
+	Status string
+	Domain string
+	File   string
+}
+
+// GlossaryView is one domain glossary with its domain metadata.
+type GlossaryView struct {
+	Domain       string
+	Title        string
+	Description  string
+	File         string
+	GlossaryFile string
+	Terms        []Term
 }
 
 type HashView struct {

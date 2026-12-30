@@ -73,12 +73,35 @@ func TestCheckFailureReportAndExitOne(t *testing.T) {
 func TestDescribeDefaultsToMarkdownAndJSONOnRequest(t *testing.T) {
 	model := &modelporttest.MockModel{
 		DescribeFn: func(ctx context.Context, id string) (*domain.Description, error) {
-			return &domain.Description{Kind: "rule", ID: id, Title: "Rule title", Status: "draft", Statement: "Text.", Fresh: false}, nil
+			return &domain.Description{
+				Kind: "rule", ID: id, Title: "Rule title", Status: "draft", File: "docs/specs/domains/x/rules/MDL-TEXT-001.yaml",
+				Statement: "Text.", Fresh: false,
+				Rev: 3, SemanticHash: "abc12345", GlossaryHash: "def67890", ValidatedHash: "0123abcd",
+			}, nil
 		},
 	}
 	code, out, _ := runCLI(t, model, "describe", "MDL-TEXT-001")
 	if code != 0 || !strings.HasPrefix(out, "# MDL-TEXT-001") {
 		t.Fatalf("default describe = %d %q", code, out)
+	}
+	for _, want := range []string{"- Kind: rule", "- Status: draft", "- File: `docs/specs/domains/x/rules/MDL-TEXT-001.yaml`"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("describe markdown missing %q:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"Freshness", "Revision", "Semantic hash", "Glossary hash", "Validated hash"} {
+		if strings.Contains(out, unwanted) {
+			t.Fatalf("describe markdown must not contain %q:\n%s", unwanted, out)
+		}
+	}
+	code, out, _ = runCLI(t, model, "describe", "MDL-TEXT-001", "--with-hashes")
+	if code != 0 {
+		t.Fatalf("describe with hashes exit = %d", code)
+	}
+	for _, want := range []string{"- Semantic hash: `abc12345`", "- Glossary hash: `def67890`", "- Validated hash: `0123abcd`"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("describe --with-hashes missing %q:\n%s", want, out)
+		}
 	}
 	code, out, _ = runCLI(t, model, "describe", "MDL-TEXT-001", "--format", "json")
 	if code != 0 {

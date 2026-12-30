@@ -108,6 +108,7 @@ func (a *adapter) Describe(ctx context.Context, id string) (*clidom.Description,
 	out := &clidom.Description{
 		Kind:         d.Kind,
 		ID:           d.ID,
+		File:         d.File,
 		SemanticHash: d.SemanticHash,
 		GlossaryHash: d.GlossaryHash,
 		Units:        cloneMap(d.UnitHashes),
@@ -178,6 +179,52 @@ func (a *adapter) Describe(ctx context.Context, id string) (*clidom.Description,
 		out.ID = string(it.ID())
 		out.Title = it.Title()
 		out.Status = string(it.Status())
+	}
+	if dom := d.Domain; dom != nil && d.Kind == "domain" {
+		out.Domain = dom.Domain
+		out.Title = dom.Title
+		out.DomainPrefix = dom.Prefix
+		out.DomainDescription = dom.Description
+		out.DomainDependsOn = append([]string(nil), dom.DependsOn...)
+	}
+	return out, nil
+}
+
+func (a *adapter) List(ctx context.Context, kind string) ([]clidom.ListItem, error) {
+	items, err := a.queries.List(ctx, kind)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	out := make([]clidom.ListItem, 0, len(items))
+	for _, it := range items {
+		out = append(out, clidom.ListItem{
+			ID: it.ID, Kind: it.Kind, Title: it.Title, Status: it.Status,
+			Domain: it.Domain, File: it.File,
+		})
+	}
+	return out, nil
+}
+
+func (a *adapter) Glossaries(ctx context.Context, domainName string) ([]clidom.GlossaryView, error) {
+	views, err := a.queries.Glossaries(ctx, domainName)
+	if err != nil {
+		if e, ok := errors.AsType[*modeldom.Error](err); ok && e.Code == "UNKNOWN_DOCUMENT" {
+			return nil, &clidom.Error{Code: e.Code, Message: "unknown document " + domainName}
+		}
+		return nil, mapErr(err)
+	}
+	out := make([]clidom.GlossaryView, 0, len(views))
+	for _, v := range views {
+		gv := clidom.GlossaryView{
+			Domain: v.Domain, Title: v.Title, Description: v.Description,
+			File: v.File, GlossaryFile: v.GlossaryFile,
+		}
+		for _, t := range v.Terms {
+			gv.Terms = append(gv.Terms, clidom.Term{
+				Term: t.Term, Definition: t.Definition, Not: append([]string(nil), t.Not...),
+			})
+		}
+		out = append(out, gv)
 	}
 	return out, nil
 }

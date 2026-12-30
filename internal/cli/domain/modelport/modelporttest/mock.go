@@ -12,6 +12,8 @@ type MockModel struct {
 	ConfigFn       func(ctx context.Context) (domain.Config, error)
 	CheckFn        func(ctx context.Context) (*domain.CheckReport, error)
 	DescribeFn     func(ctx context.Context, id string) (*domain.Description, error)
+	ListFn         func(ctx context.Context, kind string) ([]domain.ListItem, error)
+	GlossariesFn   func(ctx context.Context, domainName string) ([]domain.GlossaryView, error)
 	HashFn         func(ctx context.Context, id string) (*domain.HashView, error)
 	DocumentKindFn func(ctx context.Context, id string) (string, error)
 	NewRuleFn      func(ctx context.Context, in domain.NewRuleInput) (*domain.Created, error)
@@ -40,6 +42,20 @@ func (m *MockModel) Describe(ctx context.Context, id string) (*domain.Descriptio
 		panic("MockModel.DescribeFn not set")
 	}
 	return m.DescribeFn(ctx, id)
+}
+
+func (m *MockModel) List(ctx context.Context, kind string) ([]domain.ListItem, error) {
+	if m.ListFn == nil {
+		panic("MockModel.ListFn not set")
+	}
+	return m.ListFn(ctx, kind)
+}
+
+func (m *MockModel) Glossaries(ctx context.Context, domainName string) ([]domain.GlossaryView, error) {
+	if m.GlossariesFn == nil {
+		panic("MockModel.GlossariesFn not set")
+	}
+	return m.GlossariesFn(ctx, domainName)
 }
 
 func (m *MockModel) Hash(ctx context.Context, id string) (*domain.HashView, error) {

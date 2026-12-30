@@ -10,6 +10,8 @@ import (
 // Queries read from the referential and return reports.
 type Queries interface {
 	Describe(ctx context.Context, id string) (*domain.Description, error)
+	List(ctx context.Context, kind string) ([]domain.ListItem, error)
+	Glossaries(ctx context.Context, domain string) ([]domain.GlossaryView, error)
 	Check(ctx context.Context) (*domain.CheckReport, error)
 	Ready(ctx context.Context, id string) (*domain.ReadyReport, error)
 	Verify(ctx context.Context) (*domain.VerifyReport, error)

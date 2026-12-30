@@ -18,26 +18,100 @@ func requireOne(args []string, usage string) error {
 // @implements(CLI-DESC-001#afe6513f, CLI-IN-002#932c4d6e)
 func (r *runner) describeCmd() *cobra.Command {
 	var format string
+	var withHashes bool
 	cmd := &cobra.Command{
-		Use:   "describe <id>",
-		Short: "Show a document and its context",
+		Use:   "describe <id> [<id> ...]",
+		Short: "Show one or more documents and their context",
 		Args:  cobra.ArbitraryArgs,
 		RunE: run(func(cmd *cobra.Command, args []string) error {
-			if err := requireOne(args, "describe needs one document identifier"); err != nil {
-				return err
+			if len(args) == 0 {
+				return usagef("describe needs at least one document identifier")
 			}
 			f, err := r.formatValue(cmd, "md", "md", "json")
 			if err != nil {
 				return err
 			}
-			d, err := r.q.Describe(cmd.Context(), args[0])
-			if err != nil {
-				return err
+			ds := make([]*domain.Description, 0, len(args))
+			for _, id := range args {
+				d, err := r.q.Describe(cmd.Context(), id)
+				if err != nil {
+					return err
+				}
+				ds = append(ds, d)
 			}
-			return outputDescription(r, f, d)
+			return outputDescriptions(r, f, ds, withHashes)
 		}),
 	}
 	cmd.Flags().StringVar(&format, "format", "md", "output format: md or json")
+	cmd.Flags().BoolVar(&withHashes, "with-hashes", false, "include semantic, glossary and unit hashes in Markdown output")
+	return cmd
+}
+
+// @implements(CLI-DESC-001#afe6513f)
+func (r *runner) listCmd() *cobra.Command {
+	var kind, format string
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List documents in the referential",
+		Args:  cobra.NoArgs,
+		RunE: run(func(cmd *cobra.Command, args []string) error {
+			switch kind {
+			case "", "rule", "decision", "ingress", "domain":
+			default:
+				return usagef("unsupported kind %q: accepted kinds are rule, decision, ingress, domain", kind)
+			}
+			f, err := r.formatValue(cmd, "json", "json", "md")
+			if err != nil {
+				return err
+			}
+			items, err := r.q.List(cmd.Context(), kind)
+			if err != nil {
+				return err
+			}
+			if f == "md" {
+				return r.writeText(renderList(items))
+			}
+			return r.writeJSON(listItemsToDTO(items))
+		}),
+	}
+	cmd.Flags().StringVar(&kind, "kind", "", "filter by kind: rule, decision, ingress or domain")
+	cmd.Flags().StringVar(&format, "format", "json", "output format: json or md")
+	return cmd
+}
+
+// @implements(CLI-DESC-001#afe6513f)
+func (r *runner) glossaryCmd() *cobra.Command {
+	var format string
+	cmd := &cobra.Command{
+		Use:   "glossary [<domain>]",
+		Short: "Show one or all domain glossaries",
+		Args:  cobra.ArbitraryArgs,
+		RunE: run(func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				return usagef("glossary accepts at most one domain name")
+			}
+			f, err := r.formatValue(cmd, "json", "json", "md")
+			if err != nil {
+				return err
+			}
+			domainName := ""
+			if len(args) == 1 {
+				domainName = args[0]
+			}
+			views, err := r.q.Glossaries(cmd.Context(), domainName)
+			if err != nil {
+				return err
+			}
+			if f == "md" {
+				return r.writeText(renderGlossaries(views))
+			}
+			if domainName != "" && len(views) == 1 {
+				return r.writeJSON(glossaryToDTO(views[0]))
+			}
+			return r.writeJSON(glossariesToDTO(views))
+		}),
+	}
+	cmd.Flags().StringVar(&format, "format", "json", "output format: json or md")
 	return cmd
 }
 
@@ -161,25 +235,26 @@ func (r *runner) verifyCmd() *cobra.Command {
 func (r *runner) hashCmd() *cobra.Command {
 	var format string
 	cmd := &cobra.Command{
-		Use:   "hash <id>",
-		Short: "Print current semantic hashes of a document",
+		Use:   "hash <id> [<id> ...]",
+		Short: "Print current semantic hashes of one or more documents",
 		Args:  cobra.ArbitraryArgs,
 		RunE: run(func(cmd *cobra.Command, args []string) error {
-			if err := requireOne(args, "hash needs one document identifier"); err != nil {
-				return err
+			if len(args) == 0 {
+				return usagef("hash needs at least one document identifier")
 			}
 			f, err := r.formatValue(cmd, "json", "json", "md")
 			if err != nil {
 				return err
 			}
-			h, err := r.q.Hash(cmd.Context(), args[0])
-			if err != nil {
-				return err
+			hs := make([]*domain.HashView, 0, len(args))
+			for _, id := range args {
+				h, err := r.q.Hash(cmd.Context(), id)
+				if err != nil {
+					return err
+				}
+				hs = append(hs, h)
 			}
-			if f == "md" {
-				return r.writeText(renderHash(h))
-			}
-			return r.writeJSON(hashToDTO(h))
+			return outputHashes(r, f, hs)
 		}),
 	}
 	cmd.Flags().StringVar(&format, "format", "json", "output format: json or md")

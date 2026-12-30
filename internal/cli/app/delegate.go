@@ -10,6 +10,14 @@ func (a *App) Describe(ctx context.Context, id string) (*domain.Description, err
 	return a.model.Describe(ctx, id)
 }
 
+func (a *App) List(ctx context.Context, kind string) ([]domain.ListItem, error) {
+	return a.model.List(ctx, kind)
+}
+
+func (a *App) Glossaries(ctx context.Context, domainName string) ([]domain.GlossaryView, error) {
+	return a.model.Glossaries(ctx, domainName)
+}
+
 func (a *App) Check(ctx context.Context) (*domain.CheckReport, error) {
 	return a.model.Check(ctx)
 }

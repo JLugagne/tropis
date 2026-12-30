@@ -26,6 +26,12 @@ type TropisQueries interface {
 	CheckOverride(ctx context.Context, path string, content []byte) (*domain.CheckReport, error)
 	// Describe returns the resolved view of a document.
 	Describe(ctx context.Context, id string) (*domain.Description, error)
+	// List returns the documents of the referential, optionally filtered by
+	// kind (rule, decision, ingress or domain).
+	List(ctx context.Context, kind string) ([]domain.ListItem, error)
+	// Glossaries returns the glossaries of the referential, optionally
+	// restricted to one domain.
+	Glossaries(ctx context.Context, domain string) ([]domain.GlossaryView, error)
 	// Hashes returns the current semantic hash, unit hashes and, for rules, the
 	// glossary hash of a document.
 	Hashes(ctx context.Context, id string) (*domain.HashView, error)
