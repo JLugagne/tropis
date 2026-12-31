@@ -1,16 +1,17 @@
 package http_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -137,31 +138,38 @@ func TestMermaidInteractionDoesNotInjectHTMLOrCSS(t *testing.T) {
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve debugging port: %v", err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-
 	profileDir, err := os.MkdirTemp("", "tropis-mermaid-chrome-")
 	if err != nil {
 		t.Fatalf("create chrome profile directory: %v", err)
 	}
+	var chromeLog bytes.Buffer
 	cmd := exec.Command(chromePath,
 		"--headless=new",
 		"--no-sandbox",
 		"--disable-gpu",
-		fmt.Sprintf("--remote-debugging-port=%d", port),
+		"--disable-dev-shm-usage",
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--remote-debugging-port=0",
 		"--user-data-dir="+profileDir,
 		"about:blank",
 	)
+	cmd.Stdout = &chromeLog
+	cmd.Stderr = &chromeLog
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start chrome: %v", err)
 	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	chromeExited := false
 	defer func() {
 		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
+		if !chromeExited {
+			select {
+			case <-exited:
+			case <-time.After(5 * time.Second):
+			}
+		}
 		for range 20 {
 			if err := os.RemoveAll(profileDir); err == nil {
 				return
@@ -171,7 +179,30 @@ func TestMermaidInteractionDoesNotInjectHTMLOrCSS(t *testing.T) {
 		_ = os.RemoveAll(profileDir)
 	}()
 
-	deadline := time.Now().Add(15 * time.Second)
+	port := 0
+	deadline := time.Now().Add(30 * time.Second)
+	for port == 0 {
+		data, readErr := os.ReadFile(filepath.Join(profileDir, "DevToolsActivePort"))
+		if readErr == nil {
+			firstLine, _, _ := strings.Cut(string(data), "\n")
+			if parsed, parseErr := strconv.Atoi(strings.TrimSpace(firstLine)); parseErr == nil && parsed > 0 {
+				port = parsed
+				break
+			}
+		}
+		select {
+		case exitErr := <-exited:
+			chromeExited = true
+			t.Fatalf("chrome exited before devtools started: %v\n%s", exitErr, chromeLog.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("chrome devtools endpoint did not start: %v\n%s", readErr, chromeLog.String())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	deadline = time.Now().Add(15 * time.Second)
 	for {
 		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", port))
 		if err == nil {
@@ -179,7 +210,7 @@ func TestMermaidInteractionDoesNotInjectHTMLOrCSS(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("chrome devtools endpoint did not start: %v", err)
+			t.Fatalf("chrome devtools endpoint did not answer: %v\n%s", err, chromeLog.String())
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
